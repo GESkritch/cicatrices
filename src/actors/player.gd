@@ -78,6 +78,7 @@ func _ready() -> void:
 	rig.add_child(arm)
 	camera = Camera3D.new()
 	camera.fov = 70.0
+	camera.near = 0.2  # más precisión a lo lejos: menos parpadeos entre cosas juntas
 	arm.add_child(camera)
 	camera.current = true
 	_update_camera(1.0)

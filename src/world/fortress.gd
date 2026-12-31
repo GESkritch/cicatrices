@@ -157,8 +157,10 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 				piece = "wall_cracked"
 			elif roll < 0.2:
 				piece = "wall_arched"
-			# Las paredes del sur son bajas para que la cámara vea bien.
-			_piece(piece, edge + along * (i * 4 - 8), yaw, Vector3(1, 0.4 if d.y == 1 else 0.85, 0.6))
+			# Las paredes del sur son bajas para que la cámara vea bien. Las de los costados, un pelo más
+			# altas: en las esquinas se cruzan y, a la misma altura, parpadearían.
+			var height := 0.4 if d.y == 1 else (0.85 if d.x == 0 else 0.857)
+			_piece(piece, edge + along * (i * 4 - 8), yaw, Vector3(1, height, 0.6))
 		var thick := Vector3(absf(d.x) * 0.6, 0, absf(d.y) * 0.6)
 		if door:
 			for s in [-1.0, 1.0]:
@@ -237,7 +239,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 func _add_spikes(cell: Vector2i, offsets: Array) -> void:
 	for off in offsets:
 		var p: Vector3 = center(cell) + off * 0.7
-		Body.box(self, Vector3(2.4, 0.04, 2.4), p + Vector3(0, 0.02, 0), Body.material(Color(0.1, 0.1, 0.1)))
+		Body.box(self, Vector3(2.4, 0.04, 2.4), p + Vector3(0, 0.05, 0), Body.material(Color(0.1, 0.1, 0.1)))
 		var group := Node3D.new()
 		group.position = p
 		add_child(group)

@@ -53,7 +53,7 @@ func _scatter(c: Vector3, r: RandomNumberGenerator) -> void:
 	_many(pebble, _mat(stone), c, r, 26, 0.045, 0.5, 1.6)
 	var chip := PrismMesh.new()
 	chip.size = Vector3(0.26, 0.06, 0.2)
-	_many(chip, _mat(stone.darkened(0.3)), c, r, 18, 0.03, 0.6, 1.4)
+	_many(chip, _mat(stone.darkened(0.3)), c, r, 18, 0.055, 0.6, 1.4)
 	var bone := CapsuleMesh.new()
 	bone.radius = 0.045
 	bone.height = 0.55
@@ -86,17 +86,19 @@ func _many(mesh: Mesh, mat: Material, c: Vector3, r: RandomNumberGenerator, amou
 
 
 ## Alfombra gastada que señala el camino hacia las puertas.
+## La cara del suelo está a 0,05: todo lo plano va por encima, y sin dos piezas a la misma altura,
+## o parpadean al mover la cámara.
 func _carpet(c: Vector3, info: Dictionary, color: Color) -> void:
 	var edge := _mat(Color(0.6, 0.45, 0.18))
 	for d in info["doors"]:
 		var dir := Vector3(d.x, 0, d.y)
 		var side := Vector3(absf(d.y), 0, absf(d.x))
 		var along := Vector3(absf(d.x), 0, absf(d.y))
-		var mid := c + dir * 5.0
-		Body.box(f, along * 9.4 + side * 2.6 + Vector3(0, 0.03, 0), mid + Vector3(0, 0.035, 0), _mat(color))
+		var mid := c + dir * 5.5  # empieza donde acaba el cuadro central
+		Body.box(f, along * 8.4 + side * 2.6 + Vector3(0, 0.02, 0), mid + Vector3(0, 0.06, 0), _mat(color))
 		for s in [-1.0, 1.0]:
-			Body.box(f, along * 9.4 + side * 0.14 + Vector3(0, 0.032, 0), mid + side * s * 1.18 + Vector3(0, 0.038, 0), edge)
-	Body.box(f, Vector3(2.6, 0.034, 2.6), c + Vector3(0, 0.037, 0), _mat(color.darkened(0.15)))
+			Body.box(f, along * 8.4 + side * 0.14 + Vector3(0, 0.03, 0), mid + side * s * 1.18 + Vector3(0, 0.067, 0), edge)
+	Body.box(f, Vector3(2.6, 0.02, 2.6), c + Vector3(0, 0.06, 0), _mat(color.darkened(0.15)))
 
 
 # --- paredes ---
@@ -317,9 +319,9 @@ func _throne(cell: Vector2i, c: Vector3) -> void:
 	var gold := _mat(Color(0.75, 0.55, 0.18), 0.25)
 	var cloth := _mat(Color(0.35, 0.04, 0.05))
 	# Alfombra larga desde la entrada hasta el trono.
-	Body.box(f, Vector3(3.4, 0.03, 16.0), c + Vector3(0, 0.035, 0.6), cloth)
+	Body.box(f, Vector3(3.4, 0.02, 16.0), c + Vector3(0, 0.06, 0.6), cloth)
 	for x in [-1.55, 1.55]:
-		Body.box(f, Vector3(0.18, 0.033, 16.0), c + Vector3(x, 0.038, 0.6), gold)
+		Body.box(f, Vector3(0.18, 0.03, 16.0), c + Vector3(x, 0.067, 0.6), gold)
 	var back := c + Vector3(0, 0, -8.3)
 	Body.box(f, Vector3(4.6, 0.3, 2.4), back + Vector3(0, 0.15, 0), stone)
 	f._solid(back + Vector3(0, 1.2, -0.3), Vector3(2.4, 2.4, 1.6))
@@ -358,7 +360,7 @@ func _theme_touch(cell: Vector2i, type: String, c: Vector3, r: RandomNumberGener
 				var at := c + _near_wall(r)
 				var yaw := r.randf() * 360.0
 				for step in 3:
-					Body.box(f, Vector3(0.09, 0.02, r.randf_range(0.4, 0.9)), at + Vector3(step * 0.2, 0.04, step * 0.35), lava,
+					Body.box(f, Vector3(0.09, 0.02, r.randf_range(0.4, 0.9)), at + Vector3(step * 0.2, 0.055, step * 0.35), lava,
 						Vector3(0, yaw + step * r.randf_range(-35, 35), 0))
 			if r.randf() < 0.4 and type != "trono":
 				_anvil(c + Vector3(8.4 * (1.0 if r.randf() < 0.5 else -1.0), 0, 6.4))
@@ -391,7 +393,7 @@ func _patch(at: Vector3, radius: float, mat: Material) -> void:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = mat
-	node.position = at + Vector3(0, 0.028, 0)
+	node.position = at + Vector3(0, 0.056, 0)
 	node.scale.z = 0.7
 	f.add_child(node)
 
