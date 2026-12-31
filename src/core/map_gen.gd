@@ -3,6 +3,7 @@
 extends RefCounted
 
 const SeedUtil = preload("res://src/core/seed_util.gd")
+const Levels = preload("res://src/core/levels.gd")
 
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const MIDDLE := ["patio", "columnas", "cuartel", "almacen", "armeria", "fuente", "pinchos", "capilla", "murallas"]
@@ -15,10 +16,11 @@ const NAMES := {
 
 
 ## Devuelve {rooms: {celda: {type, doors, index, main}}, start, boss, path}
-static func generate(seed_text: String) -> Dictionary:
+static func generate(seed_text: String, level := 1) -> Dictionary:
 	var r := SeedUtil.rng(seed_text, "mapa")
 	var path: Array = []
-	var length := r.randi_range(6, 8)
+	var sizes := Levels.path_rooms(level)
+	var length := r.randi_range(sizes[0], sizes[1])
 	while path.size() < length:
 		path = [Vector2i.ZERO]
 		while path.size() < length:
@@ -37,7 +39,8 @@ static func generate(seed_text: String) -> Dictionary:
 		if i > 0:
 			_connect(rooms, path[i - 1], path[i])
 
-	var extra := r.randi_range(3, 5)
+	var branches := Levels.branches(level)
+	var extra := r.randi_range(branches[0], branches[1])
 	var tries := 0
 	while extra > 0 and tries < 200:
 		tries += 1

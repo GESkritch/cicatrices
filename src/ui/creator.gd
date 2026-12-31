@@ -1,4 +1,4 @@
-## Pantalla "Mi personaje": opciones con flechas y vista previa girando.
+## Pantalla "Mi personaje": opciones con flechas y vista previa que se gira con el ratón.
 extends Control
 
 const Hero = preload("res://src/core/hero.gd")
@@ -55,6 +55,11 @@ func _ready() -> void:
 		_refresh(), 140))
 	buttons.add_child(_button("Guardar y volver", func(): done.emit(), 260))
 	box.add_child(buttons)
+	var hint := Label.new()
+	hint.text = "Arrastra con el ratón para girar tu personaje."
+	hint.add_theme_font_size_override("font_size", 14)
+	hint.add_theme_color_override("font_color", Color(0.6, 0.56, 0.5))
+	box.add_child(hint)
 	_refresh()
 
 

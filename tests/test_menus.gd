@@ -8,6 +8,8 @@ var frames := 0
 func _initialize() -> void:
 	main = load("res://main.tscn").instantiate()
 	main.chronicle.path = "user://prueba_menus.json"
+	main.hero_path = "user://prueba_menus_heroe.json"
+	main.profile.path = ""
 	root.add_child(main)
 
 
@@ -21,6 +23,13 @@ func _physics_process(_delta: float) -> bool:
 		7:
 			main.confirm_wipe()
 		9:
+			main.show_main()
+			main.show_creator()
+		10:
+			main.net.use_upnp = false
+			main.net.use_discovery = false
+			main.show_lobby()
+			main.show_forge(main.show_main)
 			main.show_main()
 		11:
 			main.start("menu", false)

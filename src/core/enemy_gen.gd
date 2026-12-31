@@ -45,4 +45,5 @@ static func make(seed_text: String, id: String, captain := false, level := 0) ->
 		"fortaleza": strength, "debilidad": SeedUtil.pick(r, weaknesses),
 		"capitan": captain, "nivel": level, "vivo": true, "azar": r.randi(),
 		"victorias": 0, "heridas": [], "huidas": 0, "sabe_debilidad": false, "sabe_fortaleza": false,
+		"tipo": "soldado", "afijos": [],
 	}

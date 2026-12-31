@@ -45,11 +45,12 @@ func _make_archer() -> void:
 	var data := {}
 	for i in 200:
 		data = EnemyGen.make("NOVEDADES", "tirador%d" % i)
-		if int(data["azar"]) % 3 == 0 and data["cuerpo"] != "mole":
+		if data["cuerpo"] != "mole":
 			break
+	data["tipo"] = "ballestero"
 	archer = run._spawn(data, run.map["start"], Vector3(0, 0, -4))
 	archer.awake = true
-	_check(archer.is_archer(), "no se creó un ballestero")
+	_check(archer.kind() == "ballestero", "no se creó un ballestero")
 
 
 func _physics_process(_delta: float) -> bool:

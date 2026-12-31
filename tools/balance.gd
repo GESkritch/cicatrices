@@ -1,11 +1,13 @@
 ## Mide la dificultad: un robot que juega como una persona (reacciona tarde y a veces falla).
-## Uso: godot --headless --fixed-fps 60 -s res://tools/balance.gd -- <arma> <reflejos 0-1> <dificultad> <semillas...>
+## Uso: godot --headless --fixed-fps 60 -s res://tools/balance.gd -- <arma> <reflejos 0-1> <dificultad> <nivel> <semillas...>
+## El robot lleva las mejoras de La Forja que tendría alguien que ya llegó a ese nivel.
 extends SceneTree
 
 const Run = preload("res://src/world/run.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
 const Fortress = preload("res://src/world/fortress.gd")
 const Settings = preload("res://src/core/settings.gd")
+const Profile = preload("res://src/core/profile.gd")
 
 var run
 var args: Array
@@ -24,7 +26,7 @@ var at_boss := -1.0
 
 func _initialize() -> void:
 	args = OS.get_cmdline_user_args()
-	seeds = args.slice(3)
+	seeds = args.slice(4)
 	Settings.loaded = true
 	Settings.values["dificultad"] = args[2]
 	_start()
@@ -35,7 +37,17 @@ func _start() -> void:
 	var chronicle := Chronicle.new()
 	chronicle.path = ""
 	chronicle.new_world(seeds[index])
+	var level := int(args[3])
+	chronicle.data["nivel"] = level
+	var profile := Profile.new()
+	profile.path = ""
+	profile.data["nivel"] = level
+	for id in Profile.UPGRADES:
+		var rank := mini(Profile.UPGRADES[id][2], (level - 1) / 3)
+		if rank > 0:
+			profile.data["forja"][id] = rank
 	run = Run.new()
+	run.profile = profile
 	run.chronicle = chronicle
 	run.seed_text = seeds[index]
 	root.add_child(run)
@@ -128,10 +140,11 @@ func _physics_process(_delta: float) -> bool:
 		var room_of := step
 		results.append("%s %s jefe=%.2f sala %d/%d %.0fs vida=%.0f/%.0f" % [seeds[index], "GANA" if run.won else ("muere" if not p.is_alive() else "atascado"), at_boss,
 			room_of, route.size() - 1, frames / 60.0, p.hp if not run.won else -1.0, p.max_hp if not run.won else -1.0])
+		var boss_left: float = run.boss.hp / run.boss.max_hp if run.boss and is_instance_valid(run.boss) else -1.0
+		print("nivel %s: %s comandante=%.2f %s" % [args[3], results[-1], boss_left, str(run.lore.get("k", 0.0))])
 		run.free()
 		index += 1
 		if index >= seeds.size():
-			print(args[0], " reflejos=", args[1], " ", args[2], " | ", " | ".join(results))
 			quit(0)
 			return false
 		_start()

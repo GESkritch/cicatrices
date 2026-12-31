@@ -1,14 +1,22 @@
-## Minimapa: salas visitadas, vecinas conocidas y la del jefe.
+## Minimapa: salas visitadas, vecinas conocidas, la del jefe, los cofres y tus compañeros.
 extends Control
 
 var map: Dictionary
 var visited := {}
 var current := Vector2i.ZERO
+var chests: Array = []:
+	set(v):
+		if v != chests:
+			chests = v
+			queue_redraw()
+var allies: Array = []  # posiciones de los compañeros
 
 
 func _draw() -> void:
 	if map.is_empty():
 		return
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.025, 0.55))
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.83, 0.64, 0.3, 0.35), false, 1.0)
 	var known := visited.duplicate()
 	for c in visited:
 		for d in map["rooms"][c]["doors"]:
@@ -27,3 +35,8 @@ func _draw() -> void:
 		for d in map["rooms"][c]["doors"]:
 			draw_line(p, p + Vector2(d) * 11.0, Color(0.6, 0.6, 0.6), 3.0)
 		draw_rect(Rect2(p - Vector2(8, 8), Vector2(16, 16)), col)
+		if c in chests and visited.has(c):
+			draw_rect(Rect2(p - Vector2(4, 3), Vector2(8, 6)), Color(1.0, 0.78, 0.2))
+	for pos in allies:
+		var at: Vector2 = mid + (Vector2(pos.x, pos.z) / 20.0 - Vector2(current)) * 22.0
+		draw_circle(at.clamp(Vector2(4, 4), size - Vector2(4, 4)), 3.5, Color(0.45, 1.0, 0.55))

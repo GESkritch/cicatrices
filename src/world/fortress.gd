@@ -4,8 +4,10 @@ extends Node3D
 const MapGen = preload("res://src/core/map_gen.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
 const Body = preload("res://src/actors/body.gd")
+const Decor = preload("res://src/world/decor.gd")
 
 const SIZE := 20.0
+const FAR := 46.0  # más lejos que esto, el contenido de las salas no se dibuja
 const PIECES := "res://assets/kaykit/piezas/"
 
 var map: Dictionary
@@ -14,6 +16,10 @@ var spikes := {}  # celda -> [posiciones]
 var spike_nodes: Array = []
 var banner := "banner_red"
 var lights := {}  # celda -> [luces], solo se encienden cerca del jugador
+var effects := {}  # celda -> [fuegos y motas], igual que las luces
+var torch_color := Color(1.0, 0.6, 0.25)
+var theme := 0  # aire de la zona (cada tres niveles)
+var fountains := {}  # celda -> dónde está el pilón
 
 
 static func center(cell: Vector2i) -> Vector3:
@@ -26,14 +32,37 @@ static func cell_of(pos: Vector3) -> Vector2i:
 
 func build(map_data: Dictionary, seed_text: String, traits: Array = []) -> void:
 	map = map_data
+	var decor = Decor.new()
+	decor.f = self
+	decor.theme = theme
+	decor.outside(map)
+	var backdrop := get_child_count()  # el paisaje de fuera se ve siempre
 	for cell in map["rooms"]:
-		_room(cell, map["rooms"][cell], SeedUtil.rng(seed_text, "sala %d" % map["rooms"][cell]["index"]), traits)
+		var info: Dictionary = map["rooms"][cell]
+		_room(cell, info, SeedUtil.rng(seed_text, "sala %d" % info["index"]), traits)
+		decor.room(cell, info, SeedUtil.rng(seed_text, "adorno %d" % info["index"]))
+	_trim(backdrop)
+
+
+## Lo lejano no se dibuja y lo plano o menudo no proyecta sombra: mismo aspecto, menos trabajo.
+func _trim(first: int) -> void:
+	for i in range(first, get_child_count()):
+		var node := get_child(i)
+		var shapes: Array = node.find_children("*", "GeometryInstance3D", true, false)
+		if node is GeometryInstance3D:
+			shapes.append(node)
+		for shape in shapes:
+			shape.visibility_range_end = FAR
+			var size: Vector3 = shape.get_aabb().size
+			if shape is MultiMeshInstance3D or size.y < 0.35 or size.length() < 0.8:
+				shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 ## Caja que bloquea el paso. Si `visible_color` tiene alfa 0, no se dibuja.
-func _solid(pos: Vector3, size: Vector3, visible_color := Color(0, 0, 0, 0)) -> void:
+func _solid(pos: Vector3, size: Vector3, visible_color := Color(0, 0, 0, 0), yaw := 0.0) -> void:
 	var sb := StaticBody3D.new()
 	sb.position = pos
+	sb.rotation.y = yaw
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
@@ -53,17 +82,37 @@ func _piece(name: String, pos: Vector3, yaw := 0.0, scale := Vector3.ONE) -> Nod
 	return n
 
 
-## Obstáculo: modelo + caja de colisión.
-func _prop(name: String, pos: Vector3, size: Vector3, yaw := 0.0, scale := Vector3.ONE) -> void:
-	_piece(name, pos, yaw, scale)
-	_solid(pos + Vector3(0, size.y / 2, 0), size)
+## La caja que envuelve un modelo, en sus propias medidas.
+static func _bounds(node: Node3D) -> AABB:
+	var meshes: Array = node.find_children("*", "MeshInstance3D", true, false)
+	if node is MeshInstance3D:
+		meshes.append(node)
+	var out := AABB()
+	var first := true
+	for mesh in meshes:
+		var place := Transform3D.IDENTITY
+		var step: Node = mesh
+		while step != node:
+			place = (step as Node3D).transform * place
+			step = step.get_parent()
+		var part: AABB = place * (mesh as MeshInstance3D).get_aabb()
+		out = part if first else out.merge(part)
+		first = false
+	return out
+
+
+## Obstáculo: el modelo y una caja de colisión de su tamaño real.
+func _prop(name: String, pos: Vector3, yaw := 0.0, scale := Vector3.ONE) -> void:
+	var box := _bounds(_piece(name, pos, yaw, scale))
+	var middle: Vector3 = box.get_center() * scale
+	_solid(pos + middle.rotated(Vector3.UP, yaw), box.size * scale, Color(0, 0, 0, 0), yaw)
 
 
 func _torch(cell: Vector2i, pos: Vector3, yaw: float) -> void:
 	_piece("torch_mounted", pos, yaw)
 	var light := OmniLight3D.new()
 	light.position = pos + Vector3(0, 0.8, 0) + Vector3(0, 0, 0.7).rotated(Vector3.UP, yaw)
-	light.light_color = Color(1.0, 0.6, 0.25)
+	light.light_color = torch_color
 	light.light_energy = 1.3
 	light.omni_range = 9.0
 	light.visible = false
@@ -74,9 +123,10 @@ func _torch(cell: Vector2i, pos: Vector3, yaw: float) -> void:
 
 
 func light_around(cell: Vector2i) -> void:
-	for c in lights:
-		for l in lights[c]:
-			l.visible = c.distance_to(cell) < 1.5
+	for group in [lights, effects]:
+		for c in group:
+			for node in group[c]:
+				node.visible = c.distance_to(cell) < 1.5
 
 
 func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: Array) -> void:
@@ -113,7 +163,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 		if door:
 			for s in [-1.0, 1.0]:
 				_solid(edge + along * s * 6.0 + Vector3(0, 1.7, 0), along * 8.0 + thick + Vector3(0, 3.4, 0))
-				_prop("pillar", edge + along * s * 2.6, Vector3(1.1, 3.4, 1.1), 0.0, Vector3(0.75, 0.9, 0.75))
+				_prop("pillar", edge + along * s * 2.6, 0.0, Vector3(0.75, 0.9, 0.75))
 		else:
 			_solid(edge + Vector3(0, 1.7, 0), along * SIZE + thick + Vector3(0, 3.4, 0))
 		if d.y != 1:
@@ -127,43 +177,52 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 	match type:
 		"columnas":
 			for q in quadrants:
-				_prop("pillar_decorated" if r.randf() < 0.5 else "pillar", c + q, Vector3(1.5, 4, 1.5))
+				_prop("pillar_decorated" if r.randf() < 0.5 else "pillar", c + q)
 		"capilla":
 			for q in quadrants:
-				_prop("column", c + q, Vector3(1.0, 2.2, 1.0), 0.0, Vector3(1.4, 1.6, 1.4))
-				_piece("candle_triple", c + q * 0.75, r.randf() * TAU, Vector3(1.6, 1.6, 1.6))
+				_prop("column", c + q, 0.0, Vector3(1.4, 1.6, 1.4))
+				_prop("candle_triple", c + q * 0.75, r.randf() * TAU, Vector3(1.6, 1.6, 1.6))
 		"almacen":
 			var goods := ["crates_stacked", "barrel_large", "box_stacked", "keg", "barrel_small_stack"]
 			for q in quadrants:
-				_prop(SeedUtil.pick(r, goods), c + q, Vector3(2.0, 1.8, 2.0), r.randi_range(0, 3) * PI / 2)
+				_prop(SeedUtil.pick(r, goods), c + q, r.randi_range(0, 3) * PI / 2)
 		"cuartel":
 			for q in quadrants:
-				_prop("bed_decorated", c + q * 1.15, Vector3(1.6, 0.8, 2.8), 0.0, Vector3(0.75, 0.75, 0.75))
-			_prop("table_long_decorated_A", c + quadrants[r.randi_range(0, 3)] * 0.6, Vector3(1.8, 1.0, 1.8), r.randf() * TAU, Vector3(0.6, 0.8, 0.6))
+				_prop("bed_decorated", c + q * 1.15, 0.0, Vector3(0.75, 0.75, 0.75))
+			_prop("table_long_decorated_A", c + quadrants[r.randi_range(0, 3)] * 0.6, r.randf() * TAU, Vector3(0.6, 0.8, 0.6))
 		"armeria":
 			for q in [quadrants[0], quadrants[1]]:
-				_prop("shelf_large", c + Vector3(q.x, 1.2, -8.4), Vector3(3.6, 1.0, 1.0))
-				_prop("barrel_large", c + q, Vector3(1.6, 1.8, 1.6))
-			_piece("sword_shield", c + Vector3(0, 0.1, 0), PI, Vector3(1.3, 1.3, 1.3))
+				_prop("shelf_large", c + Vector3(q.x, 1.2, -8.4))
+				_prop("barrel_large", c + q)
+			_prop("table_medium_broken", c + quadrants[2], r.randf() * TAU, Vector3(0.8, 0.8, 0.8))
+			_piece("sword_shield", c + quadrants[2] + Vector3(0, 0.9, 0), r.randf() * TAU)
+			_prop("crates_stacked", c + quadrants[3], r.randi_range(0, 3) * PI / 2, Vector3(0.8, 0.8, 0.8))
 		"fuente":
-			Body.box(self, Vector3(2.6, 0.35, 2.6), c + Vector3(0, 0.17, 0), Body.material(Color(0.45, 0.45, 0.52)))
-			Body.box(self, Vector3(2.0, 0.4, 2.0), c + Vector3(0, 0.2, 0), Body.material(Color(0.2, 0.7, 1.0), 1.4))
-			for q in quadrants:
-				_prop("column", c + q, Vector3(1.0, 2.0, 1.0), 0.0, Vector3(1.4, 1.5, 1.4))
+			# En un lado, para no cortar el paso entre puertas.
+			var spot: Vector3 = c + Vector3(-4.4, 0, -4.4)
+			fountains[cell] = spot
+			Body.box(self, Vector3(2.6, 0.35, 2.6), spot + Vector3(0, 0.17, 0), Body.material(Color(0.45, 0.45, 0.52)))
+			Body.box(self, Vector3(2.0, 0.4, 2.0), spot + Vector3(0, 0.2, 0), Body.material(Color(0.2, 0.7, 1.0), 1.4))
+			Body.box(self, Vector3(0.45, 1.5, 0.45), spot + Vector3(0, 0.75, 0), Body.material(Color(0.4, 0.4, 0.47)))
+			Body.box(self, Vector3(0.75, 0.2, 0.75), spot + Vector3(0, 1.55, 0), Body.material(Color(0.5, 0.85, 1.0), 2.0))
+			_solid(spot + Vector3(0, 0.6, 0), Vector3(2.6, 1.2, 2.6))
+			for q in quadrants.slice(1):
+				_prop("column", c + q, 0.0, Vector3(1.4, 1.5, 1.4))
 		"murallas":
 			for q in quadrants:
-				_prop("barrier", c + q, Vector3(3.2, 1.2, 0.8) if r.randf() < 0.5 else Vector3(3.2, 1.2, 0.8), 0.0, Vector3(0.8, 0.8, 0.8))
-				_piece("rubble_large" if r.randf() < 0.5 else "rubble_half", c + q * 1.45, r.randf() * TAU, Vector3(0.6, 0.6, 0.6))
+				_prop("barrier", c + q, 0.0, Vector3(0.8, 0.8, 0.8))
+				_prop("rubble_large" if r.randf() < 0.5 else "rubble_half", c + q * 1.42, r.randi_range(0, 3) * PI / 2, Vector3(0.45, 0.45, 0.45))
 		"trono":
 			for x in [-6.5, 6.5]:
-				_prop("pillar_decorated", c + Vector3(x, 0, -6.5), Vector3(1.5, 4, 1.5))
-				_prop("pillar_decorated", c + Vector3(x, 0, 6.5), Vector3(1.5, 4, 1.5))
-			_piece("chest_gold", c + Vector3(0, 0, -8), 0.0, Vector3(1.4, 1.4, 1.4))
+				_prop("pillar_decorated", c + Vector3(x, 0, -6.5))
+				_prop("pillar_decorated", c + Vector3(x, 0, 6.5))
+			# El botín del comandante, a un lado del trono.
+			_prop("chest_gold", c + Vector3(-8.0, 0, -4.2), PI / 2, Vector3(1.4, 1.4, 1.4))
 			_piece(banner, c + Vector3(0, 0.1, -8.9), 0.0, Vector3(2.0, 1.2, 1.0))
 		"patio", "entrada":
 			for q in quadrants:
 				if r.randf() < 0.55:
-					_prop("barrel_large" if r.randf() < 0.5 else "crates_stacked", c + q * 1.2, Vector3(1.8, 1.8, 1.8))
+					_prop("barrel_large" if r.randf() < 0.5 else "crates_stacked", c + q * 1.2)
 
 	if type == "pinchos":
 		_add_spikes(cell, quadrants)
@@ -172,7 +231,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 	if "barricadas" in traits and type not in ["entrada", "trono"]:
 		for q in quadrants:
 			if r.randf() < 0.4:
-				_prop("barrier", c + q * 1.4, Vector3(2.4, 1.0, 0.7), 0.0, Vector3(0.6, 0.7, 0.7))
+				_prop("barrier", c + q * 1.4, 0.0, Vector3(0.6, 0.7, 0.7))
 
 
 func _add_spikes(cell: Vector2i, offsets: Array) -> void:

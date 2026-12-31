@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Cicatrices"
-config/version="2.2"
+config/version="3.0"
 run/main_scene="res://main.tscn"
 config/icon="res://assets/icon.svg"
 
@@ -13,6 +13,11 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
+
+[physics]
+
+common/physics_interpolation=true
+common/physics_jitter_fix=0.0
 
 [rendering]
 

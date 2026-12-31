@@ -5,9 +5,11 @@ extends RefCounted
 const SeedUtil = preload("res://src/core/seed_util.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
+const Habits = preload("res://src/core/habits.gd")
 
 const PATH := "user://cronica.json"
 const ROSTER := 6  # capitanes vivos, comandante incluido
+const RUN_FORMAT := 3  # un asalto guardado con otro formato ya no encaja en el mapa
 const PLACES := ["Umbral Pálido", "Torre de la Vigilia", "Bastión Hundido", "Alcázar de Sal", "La Campana Rota", "Fuerte Insomne"]
 
 var path := PATH
@@ -16,11 +18,19 @@ var data: Dictionary = {}
 
 func new_world(world_seed: String) -> void:
 	data = {"version": 1, "semilla_mundo": world_seed, "siguiente": 0, "comandante": "", "enemigos": {},
-		"relaciones": [], "historia": [], "asalto": null, "victorias": 0, "muertes": 0,
+		"relaciones": [], "historia": [], "asalto": null, "victorias": 0, "muertes": 0, "nivel": 1,
 		"fortaleza": {"nivel": 0, "nombre": PLACES[0], "rasgos": [], "color": "carmesí"}}
 	_replenish()
 	_crown(_strongest())
 	log_event("Comienza la crónica. %s manda en %s." % [commander()["nombre"], data["fortaleza"]["nombre"]])
+
+
+## Nivel de campaña: sube al vencer al comandante.
+func level() -> int:
+	var saved = data.get("nivel")
+	if saved is float or saved is int:
+		return maxi(1, int(saved))
+	return int(data.get("victorias", 0)) + 1
 
 
 func exists() -> bool:
@@ -31,12 +41,64 @@ func load_file() -> bool:
 	if not exists():
 		return false
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	_upgrade(parsed)
 	if not _valid(parsed):
 		# Archivo dañado: se guarda aparte para no perderlo.
 		DirAccess.copy_absolute(path, path + ".dañado")
 		return false
 	data = parsed
 	return true
+
+
+## Las crónicas de versiones anteriores no traían oficios ni rarezas.
+func _upgrade(d) -> void:
+	if not (d is Dictionary and d.get("enemigos") is Dictionary):
+		return
+	for e in d["enemigos"].values():
+		if e is Dictionary:
+			if not e.has("tipo"):
+				e["tipo"] = "soldado"
+			if not e.has("afijos"):
+				e["afijos"] = []
+
+
+func _knowledge() -> Dictionary:
+	var known = data.get("saber")
+	if not known is Dictionary:
+		known = {}
+	var reports = known.get("informes", 0.0)
+	return {"habitos": Habits.clean(known.get("habitos")), "informes": float(reports) if reports is float or reports is int else 0.0}
+
+
+## Alguien que vio cómo peleas lo cuenta. Desde ahí, los demás se preparan.
+func learn(seen: Dictionary) -> void:
+	var known := _knowledge()
+	data["saber"] = {"habitos": Habits.merge(known["habitos"], seen), "informes": minf(known["informes"] + 1.0, Habits.FULL + 1.0)}
+
+
+## Lo que la fortaleza sabe de ti.
+func lore() -> Dictionary:
+	var known := _knowledge()
+	return Habits.lore(known["habitos"], known["informes"])
+
+
+## Alguien derroca al comandante sin ayuda tuya y se queda con el mando.
+func usurp(e: Dictionary) -> void:
+	var old: Dictionary = commander()
+	old["vivo"] = false
+	e["nivel"] = mini(maxi(int(e["nivel"]) + 1, int(old["nivel"])), level() + 3)
+	_crown(e)
+	log_event("%s derrocó a %s y tomó el mando." % [e["nombre"], old["nombre"]])
+	_replenish()
+	save()
+
+
+## Dos de los suyos pelearon y uno cayó: el otro sale más fuerte.
+func duel(winner: Dictionary, loser: Dictionary) -> void:
+	winner["nivel"] = mini(int(winner["nivel"]) + 1, level() + 3)
+	loser["vivo"] = false
+	log_event("%s acabó con %s en una pelea entre ellos." % [winner["nombre"], loser["nombre"]])
+	save()
 
 
 ## Comprueba que el guardado esté completo. Un asalto a medias dañado solo se descarta.
@@ -59,7 +121,8 @@ func _valid(d) -> bool:
 		if not (rel is Dictionary) or not rel.has_all(["a", "b", "tipo"]):
 			return false
 	var run = d.get("asalto")
-	if not (run is Dictionary) or not run.has_all(["semilla", "vida", "vida_max", "dano", "arma", "muertos", "usados", "visitadas", "sala"]):
+	if not (run is Dictionary) or not run.has_all(["semilla", "vida", "vida_max", "dano", "arma", "muertos", "usados", "visitadas", "sala"]) \
+			or int(run.get("formato", 0)) != RUN_FORMAT:
 		d["asalto"] = null
 	return true
 
@@ -100,7 +163,7 @@ func _replenish() -> void:
 		var id := "c%d" % int(data["siguiente"])
 		data["siguiente"] = int(data["siguiente"]) + 1
 		var others: Array = living().map(func(e): return e["id"])
-		data["enemigos"][id] = EnemyGen.make(data["semilla_mundo"], id, true, int(data["fortaleza"]["nivel"]) / 2)
+		data["enemigos"][id] = EnemyGen.make(data["semilla_mundo"], id, true)
 		Relations.link(data["relaciones"], data["semilla_mundo"], id, others)
 
 
@@ -131,6 +194,9 @@ func remember(e: Dictionary) -> Dictionary:
 	var copy: Dictionary = e.duplicate(true)
 	copy["id"] = id
 	copy["capitan"] = true
+	copy.erase("invocado")
+	if copy.get("tipo") == "portabrasas":  # quien vive para estallar no llega a capitán así
+		copy["tipo"] = "soldado"
 	var r := SeedUtil.rng(data["semilla_mundo"], "apodo " + id)
 	copy["nombre"] = "%s %s" % [e["nombre"], SeedUtil.pick(r, EnemyGen.EPITHETS)]
 	data["enemigos"][id] = copy
@@ -173,10 +239,11 @@ func player_died(killer: Dictionary) -> String:
 		var victor := remember(killer)
 		victor["victorias"] = int(victor["victorias"]) + 1
 		if victor["id"] == old["id"]:
-			victor["nivel"] = int(victor["nivel"]) + 1
+			victor["nivel"] = mini(int(victor["nivel"]) + 1, level() + 3)
 			text = "%s te ha vuelto a vencer y se hace más fuerte (nivel %d)." % [victor["nombre"], victor["nivel"]]
 		else:
-			victor["nivel"] = maxi(int(victor["nivel"]) + 2, int(old["nivel"]) + 1)
+			# Se hace más fuerte, pero sin dispararse: si no, tras varias muertes sería imposible.
+			victor["nivel"] = mini(maxi(int(victor["nivel"]) + 2, int(old["nivel"]) + 1), level() + 3)
 			text = "%s te mató y asciende a comandante. %s queda relegado." % [victor["nombre"], old["nombre"]]
 		_crown(victor)
 	fort["nivel"] = int(fort["nivel"]) + 1
@@ -191,7 +258,10 @@ func player_died(killer: Dictionary) -> String:
 func victory() -> String:
 	var old: Dictionary = commander()
 	old["vivo"] = false
+	data["nivel"] = level() + 1
 	data["victorias"] = int(data["victorias"]) + 1
+	var known := _knowledge()  # con el comandante se pierde parte de lo que sabían
+	data["saber"] = {"habitos": known["habitos"], "informes": known["informes"] * 0.5}
 	data["asalto"] = null
 	var fort: Dictionary = data["fortaleza"]
 	fort["nivel"] = int(fort["nivel"]) + 1

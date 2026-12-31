@@ -12,6 +12,7 @@ var hostile := false  # disparada por un enemigo: roja y más lenta, se puede es
 
 
 func _ready() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	var mat := Body.material(Color(1.0, 0.3, 0.15) if hostile else Color(0.4, 0.9, 1.0), 2.5)
 	Body.box(self, Vector3(0.1, 0.1, 1.1), Vector3.ZERO, mat)
 	Body.box(self, Vector3(0.28, 0.28, 0.28), Vector3(0, 0, -0.55), mat)

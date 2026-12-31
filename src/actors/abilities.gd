@@ -1,26 +1,52 @@
-## Las cuatro habilidades del jugador y la Furia que las paga. Sin azar.
+## Las habilidades del jugador y la Furia que las paga. Sin azar.
 extends RefCounted
 
-const ORDER := ["onda", "remate", "embate", "saeta"]
-## preparar: cuándo ocurre el efecto. dura: cuánto ocupa al personaje.
+const ORDER := ["onda", "remate", "embate", "saeta", "manto", "torbellino", "grito", "sombra", "meteoro"]
+const KEYS := ["Q", "E", "R", "F"]  # la tecla la da la ranura, no la habilidad
+## preparar: cuándo ocurre el efecto. dura: cuánto ocupa al personaje. nivel: cuándo se desbloquea.
 const DATA := {
-	"onda": {"nombre": "Rompefilas", "tecla": "Q", "coste": 35.0, "espera": 8.0, "preparar": 0.35, "dura": 0.75, "anim": "2H_Melee_Attack_Spin"},
-	"remate": {"nombre": "Remate", "tecla": "E", "coste": 45.0, "espera": 4.0, "preparar": 0.4, "dura": 0.9, "anim": "2H_Melee_Attack_Chop"},
-	"embate": {"nombre": "Carga del cuervo", "tecla": "R", "coste": 30.0, "espera": 5.0, "preparar": 0.22, "dura": 0.55, "anim": "1H_Melee_Attack_Stab"},
-	"frasco": {"nombre": "Frasco", "tecla": "H", "coste": 0.0, "espera": 1.0, "preparar": 0.55, "dura": 0.9, "anim": "Use_Item"},
-	"saeta": {"nombre": "Saeta espectral", "tecla": "F", "coste": 20.0, "espera": 2.5, "preparar": 0.25, "dura": 0.55, "anim": "Spellcast_Shoot"},
+	"onda": {"nombre": "Rompefilas", "nivel": 1, "desc": "Onda que daña, aparta y aturde a quienes te rodean.",
+		"coste": 35.0, "espera": 8.0, "preparar": 0.35, "dura": 0.75, "anim": "2H_Melee_Attack_Spin"},
+	"remate": {"nombre": "Remate", "nivel": 1, "desc": "Acaba con un enemigo muy herido o aturdido y te cura.",
+		"coste": 45.0, "espera": 4.0, "preparar": 0.4, "dura": 0.9, "anim": "2H_Melee_Attack_Chop"},
+	"embate": {"nombre": "Carga del cuervo", "nivel": 1, "desc": "Te lanzas sobre un enemigo lejano y lo aturdes.",
+		"coste": 30.0, "espera": 5.0, "preparar": 0.22, "dura": 0.55, "anim": "1H_Melee_Attack_Stab"},
+	"saeta": {"nombre": "Saeta espectral", "nivel": 1, "desc": "Un disparo a distancia.",
+		"coste": 20.0, "espera": 2.5, "preparar": 0.25, "dura": 0.55, "anim": "Spellcast_Shoot"},
+	"manto": {"nombre": "Manto de ceniza", "nivel": 2, "desc": "Un escudo que aguanta golpes durante 7 segundos.",
+		"coste": 30.0, "espera": 14.0, "preparar": 0.2, "dura": 0.5, "anim": "Spellcast_Raise"},
+	"torbellino": {"nombre": "Torbellino", "nivel": 4, "desc": "Giras con el arma mientras te mueves, cortando todo.",
+		"coste": 40.0, "espera": 10.0, "preparar": 0.15, "dura": 1.5, "anim": "2H_Melee_Attack_Spinning"},
+	"grito": {"nombre": "Grito de guerra", "nivel": 5, "desc": "Tú y tus compañeros hacen 35% más daño. Aturde a los cercanos.",
+		"coste": 35.0, "espera": 18.0, "preparar": 0.35, "dura": 0.8, "anim": "Cheer"},
+	"sombra": {"nombre": "Paso sombrío", "nivel": 7, "desc": "Apareces a la espalda de un enemigo y lo apuñalas.",
+		"coste": 30.0, "espera": 7.0, "preparar": 0.18, "dura": 0.6, "anim": "1H_Melee_Attack_Slice_Diagonal"},
+	"meteoro": {"nombre": "Meteoro", "nivel": 9, "desc": "Cae fuego sobre tu objetivo: enorme daño en área.",
+		"coste": 60.0, "espera": 16.0, "preparar": 0.5, "dura": 1.0, "anim": "Spellcast_Long"},
+	"frasco": {"nombre": "Frasco", "nivel": 1, "desc": "Bebes y recuperas vida.",
+		"coste": 0.0, "espera": 1.0, "preparar": 0.55, "dura": 0.9, "anim": "Use_Item"},
 }
 const MAX_FURY := 100.0
 const WAVE_RADIUS := 4.5
+const SPIN_RADIUS := 3.1
+const METEOR_RADIUS := 4.0
+const NEEDS_FOE := ["remate", "embate", "sombra"]
 
 var fury := 0.0
 var cooldowns := {}
 var current := ""
 var done := false
-var victim  # objetivo del remate o la carga
+var victim  # objetivo del remate, la carga o el paso sombrío
+var aim := Vector3.ZERO  # dónde caerá el meteoro
+var spin_t := 0.0
 var flasks := 2
 var max_flasks := 2
+var flask_heal := 0.4
 var cooldown_mult := 1.0
+
+
+static func unlocked(level: int) -> Array:
+	return ORDER.filter(func(id): return DATA[id]["nivel"] <= level)
 
 
 func gain(amount: float) -> void:
@@ -74,23 +100,29 @@ func try_use(user, id: String) -> String:
 	if fury < float(info["coste"]):
 		return "Te falta Furia: pelea para llenarla."
 	victim = null
-	if id == "remate" or id == "embate":
+	if id in NEEDS_FOE:
 		victim = pick(user, id)
 		if not victim:
 			return "No hay a quién rematar: hiérelo más o desvía su golpe." if id == "remate" else "No hay enemigos a tu alcance."
 		user.face(victim.global_position - user.global_position)
 		if id == "remate":
 			if victim.has_method("interrupt"):
-				victim.interrupt()  # corta el ataque especial del comandante
+				victim.interrupt()  # corta el ataque especial
 			victim.stun(1.2)
-	elif user.target:
-		user.face(user.target.global_position - user.global_position)
-	elif not user.brain.is_valid():
-		user.face(Vector3.FORWARD.rotated(Vector3.UP, user.cam_yaw))
+	else:
+		var foe = user.target if user.target else (pick(user, id) if id == "meteoro" else null)
+		if foe:
+			user.face(foe.global_position - user.global_position)
+		elif not user.brain.is_valid():
+			user.face(Vector3.FORWARD.rotated(Vector3.UP, user.cam_yaw))
+		aim = foe.global_position if foe else user.global_position + user.forward() * 6.0
 	fury -= float(info["coste"])
 	cooldowns[id] = float(info["espera"]) * cooldown_mult
+	if id != "frasco":
+		user.world.note(user, "habilidad", id)
 	current = id
 	done = false
+	spin_t = 0.0
 	user.state = "especial"
 	user.state_t = 0.0
 	user.blocking = false
@@ -108,6 +140,12 @@ func update(user, delta: float) -> Vector3:
 		to.y = 0
 		if to.length() > 1.5:
 			move = to.normalized() * (to.length() - 1.4) / maxf(float(info["preparar"]) - user.state_t, delta)
+	if current == "torbellino":
+		move = user.wish.limit_length(1.0) * user.base_speed * 0.85
+		spin_t -= delta
+		if done and spin_t <= 0.0:
+			spin_t = 0.28
+			_around(user, user.global_position, SPIN_RADIUS, 11.0 * user.damage_bonus(), 2.0, 0.0)
 	if not done and user.state_t >= float(info["preparar"]):
 		done = true
 		_effect(user)
@@ -118,17 +156,22 @@ func update(user, delta: float) -> Vector3:
 	return move
 
 
+func _around(user, at: Vector3, radius: float, amount: float, push: float, stun: float) -> void:
+	for f in user.world.fighters.duplicate():
+		if f.team != user.team and f.is_alive() and at.distance_to(f.global_position) <= radius:
+			_hit(user, f, amount, push)
+			if stun > 0.0:
+				f.stun(stun)
+
+
 func _effect(user) -> void:
 	match current:
 		"frasco":
 			flasks -= 1
-			user.heal(user.max_hp * 0.4)
+			user.heal(user.max_hp * flask_heal)
 		"onda":
 			user.world.shockwave(user.global_position, WAVE_RADIUS)
-			for f in user.world.fighters.duplicate():
-				if f.team != user.team and f.is_alive() and user.global_position.distance_to(f.global_position) <= WAVE_RADIUS:
-					_hit(user, f, 14.0 * user.damage_mult, 12.0)
-					f.stun(1.3)
+			_around(user, user.global_position, WAVE_RADIUS, 14.0 * user.damage_bonus(), 12.0, 1.3)
 		"remate":
 			if is_instance_valid(victim) and victim.is_alive():
 				# Un comandante no cae de un remate: pierde una buena parte de su vida.
@@ -138,10 +181,29 @@ func _effect(user) -> void:
 				user.heal(12.0)
 		"embate":
 			if is_instance_valid(victim) and victim.is_alive() and user.global_position.distance_to(victim.global_position) < 2.8:
-				_hit(user, victim, 26.0 * user.damage_mult, 5.0)
+				_hit(user, victim, 26.0 * user.damage_bonus(), 5.0)
 				victim.stun(0.6)
 		"saeta":
-			user.world.shoot(user, 22.0 * user.damage_mult)
+			user.world.shoot(user, 22.0 * user.damage_bonus())
+		"manto":
+			user.shield = user.max_hp * 0.35
+			user.shield_t = 7.0
+		"torbellino":
+			user.world.sound("golpe")
+		"grito":
+			for p in user.world.players:
+				if p.is_alive() and p.global_position.distance_to(user.global_position) <= 12.0:
+					p.buff_t = 8.0
+			user.world.shockwave(user.global_position, 6.0)
+			_around(user, user.global_position, 6.0, 1.0, 3.0, 0.7)
+		"sombra":
+			if is_instance_valid(victim) and victim.is_alive():
+				var behind: Vector3 = victim.global_position - victim.forward() * 1.3
+				user.global_position = user.world.safe_point(victim.global_position, behind)
+				user.face(victim.global_position - user.global_position)
+				_hit(user, victim, 36.0 * user.damage_bonus(), 3.0)
+		"meteoro":
+			user.world.meteor(user, aim, 70.0 * user.damage_bonus())
 
 
 ## Daño de habilidad: no rellena la Furia.

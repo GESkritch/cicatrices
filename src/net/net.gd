@@ -1,111 +1,243 @@
-## Partida con un amigo. El anfitrión simula todo; el invitado manda sus teclas y dibuja lo que recibe.
+## Sala online: el anfitrión simula el asalto y replica sus fotos y eventos.
 extends Node
 
 const Hero = preload("res://src/core/hero.gd")
+const Profile = preload("res://src/core/profile.gd")
 const Updater = preload("res://src/ui/updater.gd")
+const Check = preload("res://src/net/check.gd")
+const Invite = preload("res://src/net/invite.gd")
+const Codec = preload("res://src/net/codec.gd")
+const Discovery = preload("res://src/net/discovery.gd")
+
+const MAX_PLAYERS := 4
 const PORT := 24565
+const DISCOVERY_PORT := 24566
+const CONNECT_TIMEOUT := 3.8
 
 signal status(text: String)
-signal guest_joined(hero: Dictionary)
-signal guest_left
+signal lobby_changed(players: Array)
+signal guest_left(slot: int)
 signal host_left(reason: String)
 signal world_received(world: Dictionary)
+signal invite_ready(text: String)
 
-var role := ""  # "", "anfitrion", "invitado"
+var role := ""
 var code := ""
 var port := PORT
-var run  # asalto en curso
-var hero := {}  # el personaje de este PC
-var guest_hero := {}
-var guest_id := 0
+var slot := 0
+var run
+var hero := {}
+var profile := {}
 var use_upnp := true
+var use_discovery := true
+
 var upnp: UPNP
 var thread: Thread
 var send_t := 0.0
+var _id_to_slot := {}
+var _slot_to_id := {}
+var _guest_data := {}
+var _participants := {}
+var _roster_cache: Array = []
+var _accepted := false
+var _in_run := false
+var _closing := false
+var _search_addresses: Array[String] = []
+var _search_index := 0
+var _attempt_t := 0.0
+var _attempt_active := false
+var _public_address := ""
+var _discovery
+var _discovery_t := 0.0
+var _rooms: Array = []
+var _ping_t := 0.0
+var _ping_value := -1
+var _ping_by_slot := {}
+var _ping_stamps := {}
+var _event_queue: Array = []
+var _state_cache := {}
+var _state_repeat := {}
+var _full_snapshot_t := 0.0
+var _network_hooks := false
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	call_deferred("_connect_network_signals")
+
+
+func _connect_network_signals() -> void:
+	if _network_hooks:
+		return
+	_network_hooks = true
 	multiplayer.peer_disconnected.connect(_on_peer_left)
 	multiplayer.connected_to_server.connect(_on_connected)
-	multiplayer.connection_failed.connect(func(): _fail("No se pudo conectar. Revisa la dirección y que tu amigo tenga la sala abierta."))
-	multiplayer.server_disconnected.connect(func(): _fail("Se cortó la conexión con el anfitrión."))
+	multiplayer.connection_failed.connect(_on_connection_failed)
+	multiplayer.server_disconnected.connect(_on_server_disconnected)
 
 
 func host() -> bool:
 	close()
 	var peer := ENetMultiplayerPeer.new()
-	if peer.create_server(port, 1) != OK:
-		status.emit("No se pudo abrir la sala (¿ya hay otra abierta en este PC?).")
+	if peer.create_server(port, MAX_PLAYERS - 1) != OK:
+		status.emit("No se pudo abrir la sala. Revisa si el puerto ya está ocupado.")
 		return false
+	peer.get_host().compress(ENetConnection.COMPRESS_RANGE_CODER)
 	multiplayer.multiplayer_peer = peer
 	role = "anfitrion"
-	code = "%04d" % (randi() % 10000)
+	hero = Hero.clean(hero)
+	profile = Profile.clean(profile)
+	code = "%04d" % randi_range(0, 9999)
+	_guest_data[0] = {"heroe": hero.duplicate(true), "perfil": profile.duplicate(true)}
+	_roster_cache = roster()
+	_start_discovery()
+	invite_ready.emit(invite())
+	status.emit("Sala abierta. Comparte la invitación con tus amigos.")
 	if use_upnp and DisplayServer.get_name() != "headless":
 		thread = Thread.new()
 		thread.start(_open_router)
 	return true
 
 
-## Pide al router que deje entrar al amigo desde internet (si el router lo permite).
 func _open_router() -> void:
-	var u := UPNP.new()
+	var router := UPNP.new()
 	var address := ""
-	if u.discover(2000, 2, "InternetGatewayDevice") == UPNP.UPNP_RESULT_SUCCESS and u.get_gateway() and u.get_gateway().is_valid_gateway():
-		if u.add_port_mapping(port, port, "Cicatrices", "UDP", 7200) == UPNP.UPNP_RESULT_SUCCESS:
-			address = u.query_external_address()
-	_router_done.call_deferred(u, address)
+	if router.discover(2000, 2, "InternetGatewayDevice") == UPNP.UPNP_RESULT_SUCCESS \
+			and router.get_gateway() and router.get_gateway().is_valid_gateway():
+		if router.add_port_mapping(port, port, "Cicatrices", "UDP", 7200) == UPNP.UPNP_RESULT_SUCCESS:
+			address = router.query_external_address()
+	_router_done.call_deferred(router, address)
 
 
-func _router_done(u: UPNP, address: String) -> void:
+func _router_done(router: UPNP, address: String) -> void:
 	if thread:
 		thread.wait_to_finish()
 		thread = null
 	if role != "anfitrion":
 		if address != "":
-			u.delete_port_mapping(port, "UDP")
+			router.delete_port_mapping(port, "UDP")
 		return
-	upnp = u if address != "" else null
+	upnp = router if address != "" else null
+	_public_address = address
+	invite_ready.emit(invite())
 	if address != "":
-		status.emit("Desde internet: [b]%s[/b]" % address)
+		status.emit("Paso a internet listo. Copia la invitación actualizada.")
 	else:
-		status.emit("Tu router no abrió el paso automático. Desde otra casa, usen una red virtual (Tailscale o Radmin VPN).")
+		status.emit("El router no abrió el paso automático. Prueba una red virtual o una invitación por LAN.")
 
 
 static func local_addresses() -> Array:
+	var virtual: Array = []
+	var lan: Array = []
+	var other: Array = []
+	for address in IP.get_local_addresses():
+		if not address.contains(".") or address.begins_with("127.") or address.begins_with("169.254."):
+			continue
+		var parts := address.split(".")
+		if parts.size() != 4:
+			continue
+		var first := int(parts[0])
+		var second := int(parts[1])
+		if first == 26 or (first == 100 and second >= 64 and second <= 127):
+			virtual.append(address)
+		elif first == 10 or (first == 172 and second >= 16 and second <= 31) or (first == 192 and second == 168):
+			lan.append(address)
+		elif first > 0 and first < 224:
+			other.append(address)
 	var out: Array = []
-	for a in IP.get_local_addresses():
-		if a.contains(".") and not a.begins_with("127.") and not a.begins_with("169.254."):
-			out.append(a)
+	for address in virtual + lan + other:
+		if not address in out:
+			out.append(address)
 	return out
 
 
-func join(address: String, room_code: String) -> bool:
+func invite() -> String:
+	var addresses: Array = []
+	if not _public_address.is_empty():
+		addresses.append(_public_address)
+	addresses.append_array(local_addresses())
+	return Invite.encode(addresses, code, port)
+
+
+func join(addresses: Array, room_code: String) -> bool:
 	close()
-	var peer := ENetMultiplayerPeer.new()
-	if address.strip_edges() == "" or peer.create_client(address.strip_edges(), port) != OK:
-		status.emit("Esa dirección no es válida.")
+	if not (room_code is String and room_code.length() == 4 and room_code.is_valid_int()):
+		status.emit("El código debe tener cuatro cifras.")
 		return false
-	multiplayer.multiplayer_peer = peer
+	for address in addresses:
+		if address is String and not address.strip_edges().is_empty() and address.strip_edges() not in _search_addresses:
+			_search_addresses.append(address.strip_edges())
+	if _search_addresses.is_empty():
+		status.emit("La invitación no trae ninguna dirección válida.")
+		return false
+	code = room_code
 	role = "invitado"
-	code = room_code.strip_edges()
-	status.emit("Conectando...")
+	hero = Hero.clean(hero)
+	profile = Profile.clean(profile)
+	_search_index = 0
+	if not _try_next_address():
+		close()
+		return false
+	_start_discovery()
+	return true
+
+
+func _try_next_address() -> bool:
+	_attempt_active = false
+	if _search_index >= _search_addresses.size():
+		_fail("No se pudo conectar con ninguna dirección de la invitación.")
+		return false
+	var address: String = _search_addresses[_search_index]
+	_search_index += 1
+	var peer := ENetMultiplayerPeer.new()
+	var result := peer.create_client(address, port)
+	if result != OK:
+		return _try_next_address()
+	peer.get_host().compress(ENetConnection.COMPRESS_RANGE_CODER)
+	multiplayer.multiplayer_peer = peer
+	_attempt_active = true
+	_attempt_t = CONNECT_TIMEOUT
+	status.emit("Conectando con la sala...")
 	return true
 
 
 func close() -> void:
+	_closing = true
 	if thread:
 		thread.wait_to_finish()
 		thread = null
 	if upnp:
 		upnp.delete_port_mapping(port, "UDP")
 		upnp = null
+	_public_address = ""
+	if _discovery:
+		_discovery.stop()
+		_discovery = null
 	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	role = ""
-	guest_id = 0
-	guest_hero = {}
+	code = ""
+	slot = 0
+	run = null
+	_id_to_slot.clear()
+	_slot_to_id.clear()
+	_guest_data.clear()
+	_participants.clear()
+	_roster_cache.clear()
+	_rooms.clear()
+	_search_addresses.clear()
+	_search_index = 0
+	_attempt_active = false
+	_accepted = false
+	_in_run = false
+	_ping_value = -1
+	_ping_by_slot.clear()
+	_ping_stamps.clear()
+	_event_queue.clear()
+	_state_cache.clear()
+	_state_repeat.clear()
+	_closing = false
 
 
 func _exit_tree() -> void:
@@ -113,109 +245,545 @@ func _exit_tree() -> void:
 
 
 func connected() -> bool:
-	return guest_id != 0 if role == "anfitrion" else role == "invitado"
+	return not _slot_to_id.is_empty() if role == "anfitrion" else role == "invitado" and _accepted
 
 
-func _fail(reason: String) -> void:
-	if role == "":
+## Actualiza el aspecto y el perfil después de cambiar equipo.
+func send_loadout() -> void:
+	hero = Hero.clean(hero)
+	profile = Profile.clean(profile)
+	if role == "invitado" and _accepted:
+		_loadout.rpc_id(1, hero, profile)
+	elif role == "anfitrion":
+		_guest_data[0] = {"heroe": hero.duplicate(true), "perfil": profile.duplicate(true)}
+		_broadcast_roster()
+
+
+func roster() -> Array:
+	if role != "anfitrion":
+		return _roster_cache.duplicate(true)
+	var out: Array = [{"slot": 0, "nombre": str(hero.get("nombre", "Viajero"))}]
+	for player_slot in _slot_to_id.keys():
+		var details: Dictionary = _guest_data[player_slot]
+		out.append({"slot": player_slot, "nombre": str(details["heroe"].get("nombre", "Invitado"))})
+	out.sort_custom(func(a, b): return a["slot"] < b["slot"])
+	return out
+
+
+func guests() -> Array:
+	var out: Array = []
+	if role != "anfitrion":
+		return out
+	for player_slot in _slot_to_id.keys():
+		var details: Dictionary = _guest_data[player_slot]
+		out.append({"slot": player_slot, "hero": details["heroe"].duplicate(true), "perfil": details["perfil"].duplicate(true)})
+	out.sort_custom(func(a, b): return a["slot"] < b["slot"])
+	return out
+
+
+func kick(player_slot: int) -> void:
+	if role != "anfitrion" or not _slot_to_id.has(player_slot):
 		return
-	close.call_deferred()
-	host_left.emit(reason)
+	var id: int = _slot_to_id[player_slot]
+	if _peer_present(id):
+		_kicked.rpc_id(id, "El anfitrión te sacó de la sala.")
+	_drop_guest(id)
 
 
-func _on_connected() -> void:
-	_hello.rpc_id(1, Updater.current(), code, hero)
-	status.emit("Conectado. Esperando a que el anfitrión empiece el asalto...")
+func begin_run() -> Array:
+	if role != "anfitrion":
+		return []
+	_participants.clear()
+	for player_slot in _slot_to_id:
+		_participants[player_slot] = true
+	_in_run = true
+	_event_queue.clear()
+	_state_cache.clear()
+	_state_repeat.clear()
+	_full_snapshot_t = 0.0
+	for id in _slot_to_id.values():
+		if _peer_present(id):
+			_run_state.rpc_id(id, true)
+	return guests()
 
 
-func _on_peer_left(id: int) -> void:
-	if role == "anfitrion" and id == guest_id:
-		guest_id = 0
-		guest_hero = {}
-		guest_left.emit()
-
-
-@rpc("any_peer", "call_remote", "reliable")
-func _hello(version: String, room_code: String, look: Dictionary) -> void:
+func end_run() -> void:
 	if role != "anfitrion":
 		return
-	var id := multiplayer.get_remote_sender_id()
-	var reason := ""
-	if version != Updater.current():
-		reason = "Versiones distintas: tú tienes la %s y el anfitrión la %s. Actualicen los dos." % [version, Updater.current()]
-	elif room_code != code:
-		reason = "El código de la sala no es correcto."
-	elif guest_id != 0:
-		reason = "La sala está llena."
-	if reason != "":
-		_rejected.rpc_id(id, reason)
-		return
-	guest_id = id
-	guest_hero = Hero.clean(look)
-	guest_joined.emit(guest_hero)
+	_flush_events()  # el aviso del final sale antes de cerrar el asalto
+	_in_run = false
+	_participants.clear()
+	_state_cache.clear()
+	_state_repeat.clear()
+	for id in _slot_to_id.values():
+		if _peer_present(id):
+			_run_state.rpc_id(id, false)
 
 
-@rpc("authority", "call_remote", "reliable")
-func _rejected(reason: String) -> void:
-	_fail(reason)
+func in_run() -> bool:
+	return role == "invitado" and _in_run
 
-
-# --- anfitrión → invitado ---
 
 func send_world(world: Dictionary) -> void:
-	if guest_id:
-		_world.rpc_id(guest_id, world)
+	if role != "anfitrion" or not _in_run:
+		return
+	for player_slot in _participants.keys():
+		var id: int = _slot_to_id.get(player_slot, 0)
+		if id == 0 or not _peer_present(id):
+			continue
+		var copy := world.duplicate(true)
+		copy["yo"] = player_slot
+		_world.rpc_id(id, copy)
 
 
 func send_event(name: String, args: Array) -> void:
-	if guest_id:
-		_event.rpc_id(guest_id, name, args)
+	if role == "anfitrion" and _in_run and Check.event(name, args) and _event_queue.size() < 256:
+		_event_queue.append([name, args.duplicate(true)])
 
-
-@rpc("authority", "call_remote", "reliable")
-func _world(world: Dictionary) -> void:
-	world_received.emit(world)
-
-
-@rpc("authority", "call_remote", "reliable")
-func _event(name: String, args: Array) -> void:
-	if run:
-		run.on_event(name, args)
-
-
-@rpc("authority", "call_remote", "unreliable_ordered")
-func _snapshot(state: Dictionary) -> void:
-	if run:
-		run.apply_snapshot(state)
-
-
-# --- invitado → anfitrión ---
 
 func send_action(action: String, arg = null) -> void:
+	if role != "invitado" or not _accepted or not _in_run or not _valid_action(action, arg):
+		return
 	_action.rpc_id(1, action, arg)
 
 
-@rpc("any_peer", "call_remote", "reliable")
-func _action(action: String, arg) -> void:
-	if run and role == "anfitrion" and multiplayer.get_remote_sender_id() == guest_id:
-		run.guest_action(action, arg)
+func _valid_action(action, arg) -> bool:
+	if not (action is String and not action.is_empty() and action.length() <= 48):
+		return false
+	if arg == null:
+		return true
+	if arg is int:
+		return true
+	if arg is Vector3:
+		return Check.point(arg)
+	return arg is String and arg.length() <= 128
 
 
-@rpc("any_peer", "call_remote", "unreliable_ordered")
-func _input_state(move: Vector3, sprint: bool, block: bool, yaw: float) -> void:
-	if run and role == "anfitrion" and multiplayer.get_remote_sender_id() == guest_id:
-		run.guest_input(move, sprint, block, yaw)
+func ping_ms() -> int:
+	if role == "invitado":
+		return _ping_value if _accepted else -1
+	if role != "anfitrion" or _ping_by_slot.is_empty():
+		return -1
+	var worst := 0
+	var measured := 0
+	for player_slot in _slot_to_id.keys():
+		if _ping_by_slot.has(player_slot):
+			measured += 1
+			worst = maxi(worst, int(_ping_by_slot[player_slot]))
+	return worst if measured > 0 else -1
+
+
+func discovered_rooms() -> Array:
+	return _rooms.duplicate(true)
+
+
+func start_discovery() -> void:
+	if not _discovery:
+		_start_discovery()
+
+
+func stop_discovery() -> void:
+	if _discovery:
+		_discovery.stop()
+		_discovery = null
+	_rooms.clear()
+
+
+func refresh_discovery() -> void:
+	if _discovery:
+		_rooms = _discovery.poll()
+
+
+func _start_discovery() -> void:
+	if not use_discovery:
+		return
+	_discovery = Discovery.new()
+	if not _discovery.start():
+		_discovery = null
+		status.emit("No se pudo escuchar la búsqueda de salas en esta red.")
+		return
+	_discovery_t = 0.0
+	_rooms.clear()
+
+
+func _discovery_announcement() -> void:
+	if not _discovery or role != "anfitrion":
+		return
+	_discovery.announce({"juego": "Cicatrices", "version": Updater.current(), "nombre": str(hero.get("nombre", "Viajero")),
+		"puerto": port, "codigo": code, "jugadores": roster().size(), "maximo": MAX_PLAYERS, "en_partida": _in_run})
+
+
+func _process(delta: float) -> void:
+	if role == "anfitrion" and multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		var active_peers := multiplayer.get_peers()
+		for id in _id_to_slot.keys():
+			if not id in active_peers:
+				_drop_guest(id)
+	if role == "invitado" and not _accepted and _attempt_active:
+		_attempt_t -= delta
+		if _attempt_t <= 0.0:
+			_try_next_address()
+	_discovery_t -= delta
+	if _discovery and _discovery_t <= 0.0:
+		_discovery_t = 1.0
+		if role == "anfitrion":
+			_discovery_announcement()
+		_rooms = _discovery.poll()
+	_ping_t -= delta
+	if _ping_t <= 0.0:
+		_ping_t = 1.0
+		if role == "invitado" and _accepted and multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
+			_ping_request.rpc_id(1, Time.get_ticks_msec())
+		elif role == "anfitrion":
+			for id in _slot_to_id.values():
+				if _peer_present(id):
+					_ping_probe.rpc_id(id, Time.get_ticks_msec())
 
 
 func _physics_process(delta: float) -> void:
-	if not run or not is_instance_valid(run) or not connected():
+	if role == "anfitrion" and _in_run:
+		_flush_events()
+	if not _has_live_run() or not connected() or not _in_run:
 		return
 	send_t -= delta
 	if send_t > 0.0:
 		return
 	send_t = 1.0 / 30.0
 	if role == "anfitrion":
-		_snapshot.rpc_id(guest_id, run.snapshot())
+		_send_snapshot()
 	elif multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
-		var i: Dictionary = run.player.read_keyboard()
-		_input_state.rpc_id(1, i["move"], i["sprint"], i["block"], i["yaw"])
+		var input_state = run.player.read_keyboard()
+		_input_state.rpc_id(1, input_state.get("move", Vector3.ZERO), input_state.get("sprint", false),
+			input_state.get("block", false), input_state.get("yaw", 0.0))
+
+
+func _has_live_run() -> bool:
+	return run is Object and is_instance_valid(run)
+
+
+func _peer_present(id: int) -> bool:
+	return id > 0 and multiplayer.multiplayer_peer is ENetMultiplayerPeer and id in multiplayer.get_peers()
+
+
+func _flush_events() -> void:
+	if _event_queue.is_empty():
+		return
+	var batch: Array = _event_queue
+	_event_queue = []
+	for player_slot in _participants.keys():
+		var id: int = _slot_to_id.get(player_slot, 0)
+		if id and _peer_present(id):
+			_events.rpc_id(id, batch)
+
+
+## Lo que hace falta mirar para saber si alguien cambió: sin los cronómetros, que corren solos
+## en los dos PC (si no, un enemigo quieto parecería cambiar en cada foto).
+static func _change_key(state) -> Variant:
+	if not (state is Array and state.size() >= 16):
+		return state
+	var key: Array = state.duplicate()
+	key[0] = state[0].snapped(Vector3.ONE * 0.02)
+	key[1] = snappedf(state[1], 0.02)
+	if state[2] == "libre" or state[2] == "muerto":
+		key[3] = 0.0
+	key[11] = state[11] > 0.0
+	key[14] = state[14] > 0.0
+	return key
+
+
+func _send_snapshot() -> void:
+	if not run.has_method("snapshot"):
+		return
+	var state = run.snapshot()
+	if not state is Dictionary:
+		return
+	if not (state.get("f") is Dictionary and (state.get("t") is int or state.get("t") is float)):
+		return
+	var all_f: Dictionary = state["f"]
+	var all_j: Variant = state.get("j", {})
+	if all_j is Array:
+		var converted := {}
+		for index in mini(all_j.size(), 4):
+			converted["p%d" % index] = all_j[index]
+		all_j = converted
+	if not all_j is Dictionary:
+		return
+	var now := Time.get_ticks_msec() / 1000.0
+	var full := now - _full_snapshot_t >= 1.0
+	if full:
+		_full_snapshot_t = now
+	var changed: Dictionary = {}
+	for fighter_id in all_f:
+		if not fighter_id is String:
+			continue
+		var fighter_state = all_f[fighter_id]
+		var encoded := var_to_bytes(_change_key(fighter_state))
+		if fighter_id.begins_with("p") or full or not _state_cache.has(fighter_id) or _state_cache[fighter_id] != encoded:
+			_state_repeat[fighter_id] = 3
+			_state_cache[fighter_id] = encoded
+		if int(_state_repeat.get(fighter_id, 0)) > 0:
+			changed[fighter_id] = fighter_state
+			_state_repeat[fighter_id] -= 1
+	for fighter_id in _state_cache.keys():
+		if not all_f.has(fighter_id):
+			_state_cache.erase(fighter_id)
+			_state_repeat.erase(fighter_id)
+	if full:
+		changed = all_f.duplicate(true)
+	var packet := Codec.encode({"t": float(state["t"]), "f": changed, "j": all_j})
+	if packet.is_empty():
+		return
+	for player_slot in _participants.keys():
+		var id: int = _slot_to_id.get(player_slot, 0)
+		if id and _peer_present(id):
+			_snapshot.rpc_id(id, packet)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _hello(version, room_code, look, profile_data) -> void:
+	if role != "anfitrion":
+		return
+	var id := multiplayer.get_remote_sender_id()
+	var reason := ""
+	if not (version is String and version.length() <= 32 and room_code is String and room_code.length() <= 4 \
+			and look is Dictionary and profile_data is Dictionary):
+		reason = "La invitación tenía datos dañados."
+	elif version != Updater.current():
+		reason = "Tienen versiones distintas. Actualicen el juego en los dos equipos."
+	elif room_code != code:
+		reason = "El código de la sala no coincide."
+	elif _id_to_slot.has(id):
+		return
+	elif _slot_to_id.size() >= MAX_PLAYERS - 1:
+		reason = "La sala está llena."
+	if reason != "":
+		_rejected.rpc_id(id, reason)
+		return
+	var free_slot := 1
+	while _slot_to_id.has(free_slot):
+		free_slot += 1
+	if free_slot >= MAX_PLAYERS:
+		_rejected.rpc_id(id, "La sala está llena.")
+		return
+	var safe_hero := Hero.clean(look)
+	var safe_profile := Profile.clean(profile_data)
+	_id_to_slot[id] = free_slot
+	_slot_to_id[free_slot] = id
+	_guest_data[free_slot] = {"heroe": safe_hero, "perfil": safe_profile}
+	_ping_by_slot.erase(free_slot)
+	var players := roster()
+	_roster_cache = players
+	_accept_room.rpc_id(id, free_slot, players, _in_run)
+	_broadcast_roster()
+	status.emit("[b]%s[/b] se unió a la sala." % safe_hero.get("nombre", "Un amigo"))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _accept_room(assigned_slot: int, players: Array, running: bool) -> void:
+	if role != "invitado" or assigned_slot < 1 or assigned_slot >= MAX_PLAYERS or not _valid_roster(players):
+		_fail("El anfitrión envió datos de sala dañados.")
+		return
+	slot = assigned_slot
+	_accepted = true
+	_attempt_active = false
+	_roster_cache = players.duplicate(true)
+	_in_run = running
+	lobby_changed.emit(roster())
+	status.emit("Conectado. " + ("El anfitrión ya está en un asalto; entrarás en el siguiente." if running else "Esperando en la sala."))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _rejected(reason) -> void:
+	_fail(str(reason).left(240))
+
+
+@rpc("authority", "call_remote", "reliable")
+func _kicked(reason) -> void:
+	if role == "invitado":
+		_fail(str(reason).left(240))
+
+
+func _valid_roster(players: Array) -> bool:
+	if players.is_empty() or players.size() > MAX_PLAYERS:
+		return false
+	var found_host := false
+	var slots := {}
+	for player in players:
+		if not (player is Dictionary and player.get("slot") is int and player["slot"] >= 0 and player["slot"] < MAX_PLAYERS \
+				and player.get("nombre") is String and player["nombre"].length() <= 18 and not slots.has(player["slot"])):
+			return false
+		slots[player["slot"]] = true
+		found_host = found_host or player["slot"] == 0
+	return found_host
+
+
+func _broadcast_roster() -> void:
+	var players := roster()
+	_roster_cache = players
+	for id in _slot_to_id.values():
+		if _peer_present(id):
+			_lobby_update.rpc_id(id, players)
+	lobby_changed.emit(players)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _lobby_update(players: Array) -> void:
+	if role == "invitado" and _valid_roster(players):
+		_roster_cache = players.duplicate(true)
+		lobby_changed.emit(roster())
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _loadout(look, profile_data) -> void:
+	if role != "anfitrion" or not (look is Dictionary and profile_data is Dictionary):
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if not _id_to_slot.has(id):
+		return
+	var player_slot: int = _id_to_slot[id]
+	_guest_data[player_slot] = {"heroe": Hero.clean(look), "perfil": Profile.clean(profile_data)}
+	_broadcast_roster()
+
+
+func _on_peer_left(id: int) -> void:
+	if _closing or role != "anfitrion" or not _id_to_slot.has(id):
+		return
+	_drop_guest(id)
+
+
+func _drop_guest(id: int) -> void:
+	if not _id_to_slot.has(id):
+		return
+	var player_slot: int = _id_to_slot[id]
+	_id_to_slot.erase(id)
+	_slot_to_id.erase(player_slot)
+	_guest_data.erase(player_slot)
+	_participants.erase(player_slot)
+	_ping_by_slot.erase(player_slot)
+	guest_left.emit(player_slot)
+	_broadcast_roster()
+	status.emit("Un jugador salió de la sala.")
+
+
+func _on_connected() -> void:
+	if role != "invitado":
+		return
+	_attempt_active = false
+	_hello.rpc_id(1, Updater.current(), code, hero, profile)
+
+
+func _on_connection_failed() -> void:
+	if role == "invitado" and not _accepted:
+		_try_next_address()
+
+
+func _on_server_disconnected() -> void:
+	if role == "invitado":
+		_fail("Se cortó la conexión con el anfitrión.")
+
+
+func _fail(reason: String) -> void:
+	if role == "":
+		return
+	var was_guest := role == "invitado"
+	close()
+	status.emit(reason)
+	if was_guest:
+		host_left.emit(reason)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _run_state(running: bool) -> void:
+	if role == "invitado":
+		_in_run = running
+		status.emit("El anfitrión empezó un asalto. Entrarás en el siguiente." if running else "El asalto terminó. Esperando en la sala.")
+
+
+@rpc("authority", "call_remote", "reliable")
+func _world(world) -> void:
+	if role != "invitado" or not (world is Dictionary):
+		return
+	var safe := Check.world(world)
+	if safe.is_empty() or safe["yo"] != slot:
+		_fail("El anfitrión envió datos del mundo que no se entienden.")
+		return
+	world_received.emit(safe)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _events(batch: Array) -> void:
+	if role != "invitado" or batch.size() > 256:
+		return
+	for event in batch:
+		if not (event is Array and event.size() == 2 and event[0] is String and event[1] is Array and Check.event(event[0], event[1])):
+			continue
+		if _has_live_run() and run.has_method("on_event"):
+			run.on_event(event[0], event[1])
+
+
+@rpc("authority", "call_remote", "unreliable_ordered")
+func _snapshot(bytes) -> void:
+	if role != "invitado" or not _in_run or not (bytes is PackedByteArray):
+		return
+	var state := Codec.decode(bytes)
+	if state.is_empty():
+		return
+	if _has_live_run() and run.has_method("apply_snapshot"):
+		run.apply_snapshot(state)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _action(action, arg) -> void:
+	if role != "anfitrion" or not _in_run or not _valid_action(action, arg):
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if not _id_to_slot.has(id):
+		return
+	var player_slot: int = _id_to_slot[id]
+	if not _participants.has(player_slot) or not _has_live_run() or not run.has_method("guest_action"):
+		return
+	run.guest_action(player_slot, action, arg)
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered")
+func _input_state(move, sprint, block, yaw) -> void:
+	if role != "anfitrion" or not _in_run or not (move is Vector3 and move.is_finite() and sprint is bool \
+			and block is bool and (yaw is int or yaw is float) and is_finite(float(yaw)) and absf(float(yaw)) < 10000.0):
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if not _id_to_slot.has(id):
+		return
+	var player_slot: int = _id_to_slot[id]
+	if _participants.has(player_slot) and _has_live_run() and run.has_method("guest_input"):
+		run.guest_input(player_slot, Vector3(move.x, 0.0, move.z).limit_length(1.0), sprint, block, float(yaw))
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ping_request(stamp) -> void:
+	if role != "anfitrion" or not (stamp is int and absf(float(Time.get_ticks_msec() - stamp)) < 10000.0):
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if _id_to_slot.has(id):
+		_ping_answer.rpc_id(id, stamp)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _ping_answer(stamp: int) -> void:
+	if role == "invitado" and stamp >= 0 and absf(float(Time.get_ticks_msec() - stamp)) < 10000.0:
+		_ping_value = maxi(0, Time.get_ticks_msec() - stamp)
+
+
+@rpc("authority", "call_remote", "reliable")
+func _ping_probe(stamp: int) -> void:
+	if role == "invitado" and stamp >= 0:
+		_ping_probe_answer.rpc_id(1, stamp)
+
+
+@rpc("any_peer", "call_remote", "reliable")
+func _ping_probe_answer(stamp) -> void:
+	if role != "anfitrion" or not (stamp is int and stamp >= 0):
+		return
+	var id := multiplayer.get_remote_sender_id()
+	if _id_to_slot.has(id):
+		var player_slot: int = _id_to_slot[id]
+		_ping_by_slot[player_slot] = maxi(0, Time.get_ticks_msec() - stamp)

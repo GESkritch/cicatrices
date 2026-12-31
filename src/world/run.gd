@@ -1,10 +1,12 @@
-## Un asalto a la fortaleza: mapa, jugador, enemigos, memoria y reglas.
+## Un asalto a la fortaleza: mapa, jugadores, enemigos, memoria y reglas.
 extends Node
 
 const Player = preload("res://src/actors/player.gd")
 const Enemy = preload("res://src/actors/enemy.gd")
 const Boss = preload("res://src/actors/boss.gd")
 const Fortress = preload("res://src/world/fortress.gd")
+const Things = preload("res://src/world/things.gd")
+const Zone = preload("res://src/world/zone.gd")
 const Hud = preload("res://src/ui/hud.gd")
 const Sfx = preload("res://src/ui/sfx.gd")
 const Body = preload("res://src/actors/body.gd")
@@ -17,39 +19,70 @@ const Chronicle = preload("res://src/core/chronicle.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 const Settings = preload("res://src/core/settings.gd")
+const Levels = preload("res://src/core/levels.gd")
+const Foes = preload("res://src/core/foes.gd")
+const Habits = preload("res://src/core/habits.gd")
+const Perf = preload("res://src/core/perf.gd")
+const Profile = preload("res://src/core/profile.gd")
 const Check = preload("res://src/net/check.gd")
 const Boons = preload("res://src/core/boons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
+
+const JOBS := {
+	"ballestero": preload("res://src/actors/foes/ballestero.gd"), "escudero": preload("res://src/actors/foes/escudero.gd"),
+	"asesino": preload("res://src/actors/foes/asesino.gd"), "portabrasas": preload("res://src/actors/foes/portabrasas.gd"),
+	"bruto": preload("res://src/actors/foes/verdugo.gd"), "hechicero": preload("res://src/actors/foes/hechicero.gd"),
+	"chaman": preload("res://src/actors/foes/chaman.gd"), "nigromante": preload("res://src/actors/foes/nigromante.gd"),
+	"caballero": preload("res://src/actors/foes/caballero.gd"),
+}
+## Dónde se colocan los guardias dentro de su sala.
+const SPOTS := [Vector3(-3.0, 0, -1.5), Vector3(0, 0, -3.4), Vector3(3.0, 0, -1.5), Vector3(-2.2, 0, 2.6), Vector3(2.2, 0, 2.6),
+	Vector3(0, 0, 3.6)]
+const ALTAR_PRICE := 25.0
+## Por qué se pelean entre ellos: [lo que grita uno, lo que responde el otro].
+const QUARRELS := [
+	["¡El mando de esta fortaleza será mío!", "Sobre mi cadáver."],
+	["Me debes una desde la última guardia.", "Y te la pago con hierro."],
+	["Huiste y me dejaste solo.", "Tú habrías hecho lo mismo."],
+	["El intruso es mío, no te metas.", "Llegas tarde: su cabeza me la quedo yo."],
+	["Fuiste tú quien abrió la puerta.", "¡Mientes! Y lo vas a tragar."],
+	["Tu puesto me queda mejor a mí.", "Ven a quitármelo."],
+]
 
 signal ended(won: bool, summary: String)
 signal boss_fight
 
 var seed_text := "PRUEBA"
 var chronicle  # Chronicle
+var profile  # Profile de este PC (null en las pruebas)
 var resume := false  # continuar el asalto guardado
 var fighters: Array = []
 var player  # el de este PC
-var players: Array = []  # uno, o dos en partida con un amigo
-var net  # Net, solo en partida de dos
-var client := false  # PC del invitado: solo dibuja lo que manda el anfitrión
+var players: Array = []  # de uno a cuatro
+var net  # Net, solo en partida con amigos
+var client := false  # PC de un invitado: solo dibuja lo que manda el anfitrión
 var world_data: Dictionary = {}  # lo que mandó el anfitrión
 var hero: Dictionary = {}
-var guest_hero: Dictionary = {}
+var guests: Array = []  # anfitrión: [{"slot", "hero", "perfil"}]
+var level := 1  # nivel de campaña
+var lore: Dictionary = {}  # lo que la fortaleza sabe de tu estilo
+var habits := Habits.empty()  # lo que has hecho en este asalto
 var damage_factor := 1.0
 var hp_factor := 1.0
-var revive_t := 0.0
+var revive := {}  # caído -> segundos con un compañero al lado
 var last_killer: Dictionary = {}
 var cleared := {}  # salas ya limpiadas
 var kills := 0
 var ready_done := false
 var boss
 var fortress
+var things
 var hud
 var sfx
 var map: Dictionary
 var room := Vector2i(999, 999)
 var visited := {}
-var used := {}  # fuentes y armerías ya usadas
+var used := {}  # fuentes, armerías y altar ya usados
 var dead := {}  # enemigos que ya no están en este asalto
 var summary := ""
 var time := 0.0
@@ -63,10 +96,14 @@ var altar: Node3D
 var ember: Node3D  # la brasa que quedó donde caíste la última vez
 var ash: CPUParticles3D
 var freeze_until := 0  # pausa brevísima al conectar un golpe fuerte (milisegundos reales)
+var introduced := {}  # oficios ya presentados
+var duel_told := {}
+var summoned := 0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	if client:
 		_ready_client()
 		return
@@ -77,20 +114,23 @@ func _ready() -> void:
 	var saved = chronicle.data["asalto"] if resume else null
 	if saved:
 		seed_text = saved["semilla"]
+	level = chronicle.level()
+	lore = chronicle.lore()
 	var factors: Array = Settings.DIFFICULTY[Settings.get_value("dificultad")]
-	hp_factor = factors[0] * (1.5 if net else 1.0)  # dos jugadores: enemigos más duros
+	hp_factor = factors[0] * (1.0 + 0.45 * guests.size())  # más jugadores, enemigos más duros
 	damage_factor = factors[1]
 	_build()
-	player = _add_player(hero, "p0", true)
-	if net:
-		var friend = _add_player(guest_hero, "p1", false)
+	player = _add_player(hero, 0, true, _my_profile())
+	for guest in guests:
+		var friend = _add_player(guest["hero"], guest["slot"], false, guest["perfil"])
 		friend.remote = true
-		friend.global_position += Vector3(2.0, 0, 0)
 	if saved:
 		_restore(saved)
 	_spawn_enemies()
 	if saved:
 		_restore_enemies(saved)
+	else:
+		_stage_duels()
 	ready_done = true
 	if net:
 		net.send_world(_world())
@@ -101,30 +141,42 @@ func _ready() -> void:
 
 func _ready_client() -> void:
 	seed_text = world_data["semilla"]
+	level = int(world_data["nivel"])
 	chronicle = Chronicle.new()
 	chronicle.path = ""  # el invitado no guarda nada
 	chronicle.data = world_data["cronica"]
+	lore = chronicle.lore()
 	_build()
-	_add_player(world_data["heroes"][0], "p0", false).puppet = true
-	player = _add_player(world_data["heroes"][1], "p1", true)
-	player.puppet = true
-	player.send = net.send_action
+	for entry in world_data["jugadores"]:
+		var mine: bool = entry["slot"] == world_data["yo"]
+		var p = _add_player(entry["heroe"], entry["slot"], mine, entry["perfil"])
+		p.puppet = true
+		if mine:
+			player = p
+			p.send = net.send_action
 	for p in players:
 		p.net_pos = p.global_position
 	for entry in world_data["enemigos"]:
 		_spawn_puppet(entry)
+	for id in world_data["abiertos"]:
+		_mark_open(id, false)
 	ready_done = true
 	_welcome()
 
 
 func _build() -> void:
 	_environment()
-	map = MapGen.generate(seed_text)
+	map = MapGen.generate(seed_text, level)
 	fortress = Fortress.new()
 	add_child(fortress)
 	fortress.banner = {"carmesí": "banner_red", "esmeralda": "banner_green", "turquesa": "banner_blue", "violeta": "banner_blue",
 		"ocre": "banner_yellow", "óxido": "banner_brown", "hueso": "banner_white", "ceniza": "banner_white"}[chronicle.data["fortaleza"]["color"]]
+	fortress.torch_color = Levels.theme(level)["antorcha"]
+	fortress.theme = clampi((level - 1) / 3, 0, 3)
 	fortress.build(map, seed_text, chronicle.data["fortaleza"]["rasgos"])
+	things = Things.new()
+	add_child(things)
+	things.build(map, seed_text)
 	_build_altar()
 	_build_ember()
 	hud = Hud.new()
@@ -135,32 +187,50 @@ func _build() -> void:
 
 
 func _welcome() -> void:
+	var theme: Dictionary = Levels.theme(level)
+	hud.banner_local("NIVEL %d · %s" % [level, theme["nombre"].to_upper()], Color(0.9, 0.78, 0.5))
 	var traits: Array = chronicle.data["fortaleza"]["rasgos"]
-	hud.message_local("%s — nivel %d. Manda %s." % [chronicle.data["fortaleza"]["nombre"], chronicle.data["fortaleza"]["nivel"], chronicle.commander()["nombre"]])
+	hud.message_local("%s. Manda %s." % [chronicle.data["fortaleza"]["nombre"], chronicle.commander()["nombre"]])
 	if not traits.is_empty():
 		hud.message_local("Bajo su mando la fortaleza tiene: %s." % ", ".join(traits))
+	for line in Levels.news(level):
+		hud.message_local(line)
+	var known: Array = Habits.describe(lore)
+	if not known.is_empty():
+		hud.message_local("Ya te conocen: %s." % "; ".join(known))
 
 
-func _add_player(look: Dictionary, id: String, is_local: bool):
+func _my_profile() -> Dictionary:
+	if profile:
+		return profile.summary()
+	return {"nivel": level}
+
+
+func _add_player(look: Dictionary, slot: int, is_local: bool, loadout: Dictionary):
 	var p = Player.new()
 	p.hero = look
 	p.local = is_local
-	p.net_id = id
-	_add(p, Fortress.center(map["start"]) + Vector3(0, 0, 4))
+	p.net_id = "p%d" % slot
+	_add(p, Fortress.center(map["start"]) + Vector3([0.0, 2.0, -2.0, 4.0][slot % 4], 0, 4))
+	Profile.apply(p, loadout)
+	p.equip(p.weapons[0])
 	p.hit_landed.connect(_on_hit)
 	p.died.connect(_on_player_died)
 	players.append(p)
 	return p
 
 
-## Todo lo que el invitado necesita para montar la misma fortaleza.
+## Todo lo que un invitado necesita para montar la misma fortaleza.
 func _world() -> Dictionary:
 	var list: Array = []
 	for f in fighters:
-		if not f in players:
+		if not f in players and f.is_alive():
 			list.append(_entry(f))
-	return {"semilla": seed_text, "cronica": chronicle.data.duplicate(true), "enemigos": list,
-		"heroes": [hero, guest_hero]}
+	var team: Array = [{"slot": 0, "heroe": hero, "perfil": _my_profile()}]
+	for guest in guests:
+		team.append({"slot": guest["slot"], "heroe": guest["hero"], "perfil": guest["perfil"]})
+	return {"semilla": seed_text, "nivel": level, "cronica": chronicle.data.duplicate(true), "enemigos": list,
+		"jugadores": team, "abiertos": _opened()}
 
 
 func _entry(f) -> Dictionary:
@@ -168,9 +238,15 @@ func _entry(f) -> Dictionary:
 		"pos": f.global_position, "vida": f.hp, "vida_max": f.max_hp}
 
 
+func _new_foe(data: Dictionary, as_boss: bool):
+	if as_boss:
+		return Boss.new()
+	return JOBS.get(data.get("tipo", "soldado"), Enemy).new()
+
+
 func _spawn_puppet(entry: Dictionary) -> void:
-	var foe = Boss.new() if entry["jefe"] else Enemy.new()
-	foe.setup(entry["datos"], entry["tacticas"])
+	var foe = _new_foe(entry["datos"], entry["jefe"])
+	foe.setup(entry["datos"], entry["tacticas"], level)
 	foe.puppet = true
 	_add(foe, entry["pos"])
 	foe.net_pos = entry["pos"]
@@ -189,23 +265,28 @@ func _restore(saved: Dictionary) -> void:
 	player.rebirth = int(saved.get("brasa", player.rebirth))
 	player.offer = saved.get("oferta", []).filter(func(id): return Boons.DATA.has(id))
 	player.pending = int(saved.get("en_cola", 0))
+	player.ash = int(saved.get("ceniza", 0))
 	kills = int(saved.get("bajas", 0))
 	time = float(saved.get("duracion", 0.0))
+	habits = Habits.clean(saved.get("habitos"))
 	for key in saved.get("limpias", []):
 		cleared[str_to_var(key)] = true
 	player.max_hp = saved["vida_max"]
 	player.hp = saved["vida"]
 	player.damage_mult = saved["dano"]
-	player.equip(saved["arma"])
+	if saved["arma"] in player.weapons:
+		player.equip(saved["arma"])
 	player.abilities.flasks = int(saved.get("frascos", 2))
 	for id in saved["muertos"]:
 		dead[id] = true
 	for key in saved["usados"]:
 		used[str_to_var(key)] = true
+	for id in saved.get("abiertos", []):
+		_mark_open(id, false)
 	for key in saved["visitadas"]:
 		visited[str_to_var(key)] = true
 	var cell: Vector2i = str_to_var(saved["sala"])
-	if cell == map["boss"]:
+	if cell == map["boss"] or not map["rooms"].has(cell):
 		cell = map["path"][-2]
 	player.global_position = Fortress.center(cell) + Vector3(0, 0, 3)
 
@@ -213,19 +294,21 @@ func _restore(saved: Dictionary) -> void:
 func store() -> void:
 	if client or over or not player.is_alive():
 		return
-	chronicle.data["asalto"] = {"semilla": seed_text, "vida": player.hp, "vida_max": player.max_hp,
+	chronicle.data["asalto"] = {"formato": Chronicle.RUN_FORMAT, "semilla": seed_text, "vida": player.hp, "vida_max": player.max_hp,
 		"dano": player.damage_mult, "brasa": player.rebirth, "frascos": player.abilities.flasks, "mejoras": player.boons.duplicate(),
-		"oferta": player.offer.duplicate(), "en_cola": player.pending, "bajas": kills, "duracion": time,
+		"oferta": player.offer.duplicate(), "en_cola": player.pending, "bajas": kills, "duracion": time, "ceniza": player.ash,
 		"limpias": cleared.keys().map(func(c): return var_to_str(c)), "arma": player.weapon_id, "muertos": dead.keys(),
-		"usados": used.keys().map(func(c): return var_to_str(c)),
+		"usados": used.keys().map(func(c): return var_to_str(c)), "abiertos": _opened(), "habitos": habits.duplicate(true),
 		"visitadas": visited.keys().map(func(c): return var_to_str(c)),
 		"sala": var_to_str(room if map["rooms"].has(room) else map["start"]),
-		"vivos": _snapshot()}
+		"vivos": _alive_state()}
 	chronicle.save()
+	if profile:
+		profile.save()
 
 
 ## Vida y posición de los enemigos que siguen en pie, para que continuar no los cure.
-func _snapshot() -> Dictionary:
+func _alive_state() -> Dictionary:
 	var out := {}
 	for f in fighters:
 		if not f in players and f.is_alive():
@@ -254,16 +337,17 @@ func _environment() -> void:
 	var env := WorldEnvironment.new()
 	var e := Environment.new()
 	var grim: bool = Settings.get_value("estilo") == "sombrío"
+	var theme: Dictionary = Levels.theme(level)
 	e.background_mode = Environment.BG_COLOR
-	e.background_color = Color(0.018, 0.016, 0.018) if grim else Color(0.03, 0.035, 0.07)
+	e.background_color = theme["niebla"] * 0.18 if grim else Color(0.03, 0.035, 0.07)
 	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	e.ambient_light_color = Color(0.5, 0.47, 0.5) if grim else Color(0.48, 0.52, 0.72)
+	e.ambient_light_color = theme["ambiente"] if grim else Color(0.48, 0.52, 0.72)
 	e.ambient_light_energy = 0.32 if grim else 0.55
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	if grim:  # apagado y contrastado; los avisos rojos siguen destacando
 		e.tonemap_exposure = 0.68
 		e.adjustment_enabled = true
-		e.adjustment_saturation = 0.68
+		e.adjustment_saturation = 0.72
 		e.adjustment_contrast = 1.12
 	var high: bool = Settings.get_value("calidad") == "alta"
 	if is_inside_tree():
@@ -271,16 +355,23 @@ func _environment() -> void:
 	e.glow_enabled = high
 	e.glow_intensity = 0.6
 	e.fog_enabled = true
-	e.fog_light_color = Color(0.1, 0.085, 0.075) if grim else Color(0.07, 0.08, 0.15)
+	e.fog_light_color = theme["niebla"]
 	e.fog_density = 0.016 if grim else 0.008
 	env.environment = e
 	add_child(env)
 	var moon := DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-55, 30, 0)
-	moon.light_color = Color(0.82, 0.8, 0.82) if grim else Color(0.75, 0.82, 1.0)
+	moon.light_color = theme["luna"]
 	moon.light_energy = 0.25 if grim else 0.45
 	moon.shadow_enabled = high
+	# Sombras solo cerca y en una pasada: se ven igual y cuestan mucho menos.
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	moon.directional_shadow_max_distance = 34.0
 	add_child(moon)
+	if DisplayServer.get_name() != "headless":
+		var perf := Perf.new()
+		perf.sun = moon
+		add_child(perf)
 	if grim:
 		_build_ash(90 if high else 35)
 
@@ -289,19 +380,19 @@ func _add(f, pos: Vector3) -> void:
 	f.world = self
 	add_child(f)
 	f.global_position = pos
+	f.reset_physics_interpolation()
 	fighters.append(f)
 
 
 func _spawn(data: Dictionary, cell: Vector2i, offset: Vector3, as_boss := false):
 	if dead.has(data["id"]):
 		return null
-	var foe = Boss.new() if as_boss else Enemy.new()
-	var enemy_data := data
+	var foe = _new_foe(data, as_boss)
 	if as_boss:
 		data["es_comandante"] = true
 	else:
 		data.erase("es_comandante")
-	foe.setup(enemy_data, chronicle.tactics(enemy_data))
+	foe.setup(data, chronicle.tactics(data), level)
 	foe.max_hp *= hp_factor
 	foe.hp = foe.max_hp
 	foe.damage_mult *= damage_factor
@@ -315,6 +406,19 @@ func _spawn(data: Dictionary, cell: Vector2i, offset: Vector3, as_boss := false)
 	return foe
 
 
+## Un soldado cualquiera del nivel: oficio, cuerpo, arma y, a veces, una rareza.
+func _soldier(id: String, r: RandomNumberGenerator, job := "") -> Dictionary:
+	var data := EnemyGen.make(seed_text, id, false, 0)
+	var kind: String = job if job != "" else Foes.pick(r, level)
+	data["tipo"] = kind
+	if Foes.DATA[kind]["cuerpo"] != "":
+		data["cuerpo"] = Foes.DATA[kind]["cuerpo"]
+	data["arma"] = {"asesino": "dagas", "bruto": "hacha", "caballero": "espada", "escudero": "espada"}.get(kind, data["arma"])
+	if job == "" and r.randf() < Levels.affix_chance(level):
+		data["afijos"] = Foes.pick_affixes(r, Levels.affix_count(level))
+	return data
+
+
 func _spawn_enemies() -> void:
 	var r := SeedUtil.rng(seed_text, "capitanes")
 	var candidates: Array = map["rooms"].keys().filter(func(c): return not map["rooms"][c]["type"] in ["entrada", "trono", "fuente"])
@@ -322,7 +426,7 @@ func _spawn_enemies() -> void:
 	var captains: Array = chronicle.living().filter(func(e): return e["id"] != chronicle.data["comandante"])
 	captains.sort_custom(func(a, b): return a["id"] < b["id"])
 	var placed := {}  # id -> celda
-	for i in mini(4, captains.size()):
+	for i in mini(Levels.captains(level), captains.size()):
 		var e: Dictionary = captains.pop_at(r.randi_range(0, captains.size() - 1))
 		var cell = null
 		for friend in Relations.of(chronicle.data["relaciones"], e["id"], "aliado"):
@@ -335,18 +439,24 @@ func _spawn_enemies() -> void:
 		placed[e["id"]] = cell
 		_spawn(e, cell, Vector3(2.5 if placed.values().count(cell) > 1 else 0.0, 0, -3))
 
-	var level: int = chronicle.data["fortaleza"]["nivel"]
+	# El enemigo que se estrena en este nivel aparece seguro y pronto.
+	var newest := Foes.newest(level)
+	var showcase: Array = map["path"].filter(func(c): return c in candidates)
+	var sizes: Array = Levels.guards(level)
 	for cell in candidates:
 		var info: Dictionary = map["rooms"][cell]
 		var rr := SeedUtil.rng(seed_text, "guardia %d" % info["index"])
-		var amount := rr.randi_range(2, 3)
+		var amount := rr.randi_range(sizes[0], sizes[1])
 		if "guardias" in chronicle.data["fortaleza"]["rasgos"]:
+			amount += 1
+		if players.size() >= 3:
 			amount += 1
 		if cell in placed.values():
 			amount -= 1
-		for i in amount:
-			var soldier := EnemyGen.make(seed_text, "s%d_%d" % [info["index"], i], false, level / 2)
-			_spawn(soldier, cell, Vector3(-3.0 + 3.0 * i, 0, -1.5 - (i % 2) * 2.0))
+		for i in mini(amount, SPOTS.size()):
+			var job := newest if i == 0 and not showcase.is_empty() and cell == showcase[0] else ""
+			var soldier := _soldier("s%d_%d" % [info["index"], i], rr, job)
+			_spawn(soldier, cell, SPOTS[i])
 	boss = _spawn(chronicle.commander(), map["boss"], Vector3(0, 0, -4), true)
 
 
@@ -359,7 +469,11 @@ func summon_help(leader) -> void:
 
 
 func _spawn_helper(i: int) -> void:
-	var soldier := EnemyGen.make(seed_text, "ayuda_%d" % i, false, int(chronicle.data["fortaleza"]["nivel"]) / 2)
+	var r := SeedUtil.rng(seed_text, "ayuda %d" % i)
+	var job: String = Foes.pick(r, level)
+	if job in ["nigromante", "chaman", "portabrasas", "bruto", "caballero"]:
+		job = "soldado"
+	var soldier := _soldier("ayuda_%d" % i, r, job)
 	var foe = _spawn(soldier, map["boss"], Vector3(-6.0 + 12.0 * i, 0, 4))
 	if foe:
 		foe.awake = true
@@ -367,13 +481,57 @@ func _spawn_helper(i: int) -> void:
 			relay("aparece", [_entry(foe)])
 
 
-## Para no abrumar: como mucho dos enemigos atacando a la vez.
+## Esqueletos levantados por un nigromante.
+func summon(master, amount: int) -> void:
+	for i in amount:
+		summoned += 1
+		var data := _soldier("leva_%d" % summoned, master.rng, "soldado")
+		data["invocado"] = true
+		var cell := Fortress.cell_of(master.global_position)
+		var at := safe_point(master.global_position, master.global_position + Vector3(2.4, 0, 0).rotated(Vector3.UP, TAU * summoned / 5.0))
+		var foe = _spawn(data, cell, at - Fortress.center(cell))
+		if foe:
+			foe.awake = true
+			foe.master = master
+			foe.max_hp *= 0.6
+			foe.hp = foe.max_hp
+			sparks(at + Vector3(0, 0.6, 0), Color(0.65, 0.2, 1.0), 30, 5.0)
+			relay("aparece", [_entry(foe)])
+
+
+func minions_of(master) -> Array:
+	return fighters.filter(func(f): return not f in players and f.master == master and f.is_alive())
+
+
+func release_minions(master) -> void:
+	for f in minions_of(master):
+		f.hp = 0.0
+		f.die(null)
+
+
+func hurt_allies(who, radius: float) -> Array:
+	return fighters.filter(func(f): return not f in players and f != who and f.is_alive() and f.hp < f.max_hp * 0.85 \
+		and f.global_position.distance_to(who.global_position) < radius)
+
+
+## Un punto al que se puede saltar sin atravesar paredes ni muebles.
+func safe_point(from: Vector3, to: Vector3) -> Vector3:
+	var up := Vector3(0, 0.6, 0)
+	var space: PhysicsDirectSpaceState3D = player.get_world_3d().direct_space_state
+	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from + up, to + up, 1))
+	if not hit.is_empty():
+		to = hit["position"] - up - (to - from).normalized() * 0.7
+	var center := Fortress.center(Fortress.cell_of(from))
+	return Vector3(clampf(to.x, center.x - 8.7, center.x + 8.7), 0, clampf(to.z, center.z - 8.7, center.z + 8.7))
+
+
+## Para no abrumar: un tope de enemigos atacando a la vez (los que pelean entre sí no cuentan).
 func may_attack(who) -> bool:
 	var busy := 0
 	for f in fighters:
-		if f != who and f.team != 0 and f.state == "ataque":
+		if f != who and f.team != 0 and f.state == "ataque" and not f.dueling():
 			busy += 1
-	return busy < players.size() + 1
+	return busy < players.size() + Levels.attackers(level)
 
 
 func escape_point(who, from: Vector3) -> Vector3:
@@ -397,6 +555,13 @@ func _name_of(id: String) -> String:
 
 
 func on_enemy_awake(foe) -> void:
+	var job: String = foe.kind()
+	if foe != boss and job != "soldado" and not introduced.has(job):
+		introduced[job] = true
+		_hint("tipo_" + job, true, "%s: %s" % [Foes.DATA[job]["nombre"], Foes.DATA[job]["consejo"]])
+	if foe.dueling():
+		_announce_duel(foe, foe.duel)
+		return
 	var line: String = chronicle.greeting(foe.data)
 	if line != "":
 		hud.say(foe.display_name, line)
@@ -414,7 +579,12 @@ func on_enemy_awake(foe) -> void:
 
 
 func on_enemy_flees(foe) -> void:
-	hud.say(foe.display_name, "¡Esto no acaba aquí!")
+	if foe.informer:
+		hud.say(foe.display_name, "¡Voy a contar cómo peleas!")
+		hud.message("%s huye a dar parte. ¡Alcánzalo!" % foe.display_name)
+		float_text(foe.global_position + Vector3(0, 3.2, 0), "¡A dar parte!", Color(1.0, 0.35, 0.2))
+	else:
+		hud.say(foe.display_name, "¡Esto no acaba aquí!")
 
 
 func _on_enemy_escaped(foe) -> void:
@@ -423,11 +593,40 @@ func _on_enemy_escaped(foe) -> void:
 	dead[foe.data["id"]] = true
 	var kept: Dictionary = chronicle.fled(foe.data)
 	dead[kept["id"]] = true
-	hud.message("%s escapó y recordará lo ocurrido." % kept["nombre"])
+	_report()
+	var known: Array = Habits.describe(lore)
+	hud.banner("%s HA DADO PARTE" % kept["nombre"].to_upper(), Color(1.0, 0.5, 0.25))
+	hud.message("%s escapó y contó lo que vio. %s." % [kept["nombre"],
+		"Ahora " + "; ".join(known) if not known.is_empty() else "Todavía no sacan nada en claro"])
 	var home: Vector2i = foe.home
 	_remove(foe)
 	_check_cleared(home)
 	store()
+
+
+## La fortaleza aprende lo visto en este asalto.
+func _report() -> void:
+	chronicle.learn(habits)
+	lore = chronicle.lore()
+	chronicle.save()
+	relay("saber", ["fortaleza", JSON.stringify(lore)])
+
+
+func on_boss_reads(who, line: String) -> void:
+	if line != "":
+		hud.say(who.display_name, line)
+		float_text(who.global_position + Vector3(0, 3.6, 0), "¡Te ha leído!", Color(0.8, 0.4, 1.0))
+		sfx.play("aviso")
+	relay("saber", ["jefe", JSON.stringify(who.reading)])
+
+
+## Lo que hace cada jugador, para que la fortaleza aprenda.
+func note(p, kind: String, key := "") -> void:
+	if client or not p in players:
+		return
+	Habits.note(habits, kind, key)
+	if sealed and boss and is_instance_valid(boss):
+		Habits.note(boss.seen, kind, key)
 
 
 func _remove(foe) -> void:
@@ -443,6 +642,108 @@ func discover(foe, key: String, text: String) -> void:
 	float_text(foe.global_position + Vector3(0, 2.6, 0), text, Color(1.0, 0.85, 0.2) if key == "sabe_debilidad" else Color(0.7, 0.75, 0.85))
 	foe.data[key] = true
 	relay("sabe", [foe.net_id, key])
+
+
+# --- peleas entre ellos ---
+
+## Algunas veces, al llegar, ya hay dos peleando: capitanes entre sí, un soldado ambicioso,
+## o alguien disputándole el mando al comandante.
+func _stage_duels() -> void:
+	var r := SeedUtil.rng(seed_text, "duelos")
+	var foes: Array = fighters.filter(func(f): return not f in players and f != boss)
+	var captains: Array = foes.filter(func(f): return f.data["capitan"])
+	var soldiers: Array = foes.filter(func(f): return not f.data["capitan"] and f.kind() in ["soldado", "escudero", "asesino", "caballero"])
+	if boss and r.randf() < 0.3:
+		var pool: Array = captains if not captains.is_empty() and r.randf() < 0.6 else soldiers
+		if not pool.is_empty():
+			var challenger = pool[r.randi_range(0, pool.size() - 1)]
+			captains.erase(challenger)
+			soldiers.erase(challenger)
+			challenger.home = map["boss"]
+			_set_duel(boss, challenger, Fortress.center(map["boss"]) + Vector3(0, 0, -3))
+	if r.randf() < 0.55 and not captains.is_empty():
+		var one = captains.pop_at(r.randi_range(0, captains.size() - 1))
+		var rivals: Array = captains.filter(func(f): return one.related(f) == "rival")
+		var two = null
+		if not rivals.is_empty():
+			two = rivals[0]
+		elif not soldiers.is_empty() and (captains.is_empty() or r.randf() < 0.5):
+			two = soldiers[r.randi_range(0, soldiers.size() - 1)]
+		elif not captains.is_empty():
+			two = captains[r.randi_range(0, captains.size() - 1)]
+		if two:
+			two.home = one.home
+			_set_duel(one, two, Fortress.center(one.home) + Vector3(0, 0, -3))
+
+
+func _set_duel(a, b, at: Vector3) -> void:
+	a.duel = b
+	b.duel = a
+	a.global_position = at + Vector3(-1.5, 0, 0)
+	b.global_position = at + Vector3(1.5, 0, 0)
+	a.face(b.global_position - a.global_position)
+	b.face(a.global_position - b.global_position)
+
+
+func _announce_duel(a, b) -> void:
+	if duel_told.has(a) or duel_told.has(b):
+		return
+	duel_told[a] = true
+	var lines: Array = QUARRELS[absi(int(a.data["azar"])) % QUARRELS.size()]
+	b.awake = true
+	hud.banner("PELEA ENTRE ELLOS", Color(0.9, 0.55, 0.3))
+	hud.say(b.display_name, lines[0])
+	hud.say(a.display_name, lines[1])
+	hud.message("%s y %s se están matando. Puedes dejarlos... o meterte." % [a.display_name, b.display_name])
+
+
+## El jugador golpea a uno de los que peleaban: ese deja la pelea y va a por él.
+func break_duel(foe) -> void:
+	if not foe.duel:
+		return
+	foe.duel = null
+	hud.say(foe.display_name, "¡Ah, tú! Esto lo arreglamos después.")
+
+
+func _duel_won(winner, loser) -> void:
+	winner.duel = null
+	if loser == boss:
+		_usurp(winner)
+		return
+	if not (winner.data["capitan"] or loser.data["capitan"]):
+		return
+	if not winner.data.get("invocado", false):
+		if not winner.data["capitan"]:  # un soldado cualquiera gana nombre propio
+			_promote(winner)
+		chronicle.duel(winner.data, loser.data)
+	winner.heal(winner.max_hp * 0.5)
+	winner.damage_mult *= 1.2
+	hud.banner("%s SALE FORTALECIDO" % winner.display_name.to_upper(), Color(1.0, 0.6, 0.25))
+	hud.message("%s venció a %s y ahora manda más." % [winner.display_name, loser.display_name])
+
+
+func _promote(foe) -> void:
+	dead[foe.data["id"]] = true
+	foe.data = chronicle.remember(foe.data)
+	foe.display_name = foe.data["nombre"]
+
+
+## Quien mata al comandante se queda con su puesto.
+func _usurp(winner) -> void:
+	if not winner.data["capitan"]:
+		_promote(winner)
+	var new_data: Dictionary = winner.data
+	var at: Vector3 = winner.global_position
+	chronicle.usurp(new_data)
+	dead[new_data["id"]] = true  # deja su antiguo puesto en la sala
+	_remove(winner)
+	dead.erase(new_data["id"])
+	boss = _spawn(new_data, map["boss"], at - Fortress.center(map["boss"]), true)
+	boss.awake = true
+	relay("aparece", [_entry(boss)])
+	hud.banner("%s TOMA EL MANDO" % boss.display_name.to_upper(), Color(1.0, 0.76, 0.3))
+	hud.say(boss.display_name, "Ahora mando yo. Y tú eres lo primero que voy a resolver.")
+	sfx.play("golpazo")
 
 
 # --- mejoras ---
@@ -464,7 +765,7 @@ func _next_offer(p) -> void:
 	if not p.offer.is_empty() or p.pending <= 0:
 		return
 	p.pending -= 1
-	p.offer = Boons.offer(seed_text, p.boons.size(), p.net_id, p.boons)
+	p.offer = Boons.offer(seed_text, p.boons.size(), p.net_id, p.boons, level)
 
 
 func choose_boon(p, index: int) -> void:
@@ -473,16 +774,144 @@ func choose_boon(p, index: int) -> void:
 	var id: String = p.offer[index]
 	p.offer = []
 	Boons.apply(p, id)
-	tell(p, "Mejora: %s. %s." % Boons.DATA[id])
+	tell(p, "Mejora: %s. %s." % [Boons.DATA[id][0], Boons.DATA[id][1]])
 	sfx.play("desvio")
 	_next_offer(p)
 	store()
 
 
+# --- usar cosas (G): cofres, pergaminos y el altar ---
+
+func use(p) -> void:
+	if client or over or not p.is_alive():
+		return
+	var id: String = things.nearest(p.global_position)
+	if id == "":
+		use_altar(p)
+		return
+	var kind: String = things.list[id]["tipo"]
+	_mark_open(id)
+	relay("abrir", [id])
+	if kind == "cofre":
+		_chest_reward(p, id)
+	else:
+		_read_note(p)
+	store()
+
+
+func _mark_open(id: String, animate := true) -> void:
+	if id == "altar":
+		used[altar_cell] = true
+	elif id == "brasa":
+		_drop_ember()
+	else:
+		things.open(id, animate)
+
+
+func _opened() -> Array:
+	var out: Array = things.opened()
+	if used.has(altar_cell):
+		out.append("altar")
+	return out
+
+
+func _chest_reward(p, id: String) -> void:
+	var r := SeedUtil.rng(seed_text, "premio " + id)
+	var roll := r.randf()
+	var at: Vector3 = things.list[id]["pos"]
+	sparks(at + Vector3(0, 1.1, 0), Color(1.0, 0.85, 0.35), 40, 6.0)
+	sfx.play("desvio")
+	if roll < 0.14 and level >= 2:
+		var cell: Vector2i = things.list[id]["cell"]
+		hud.message("¡El cofre era una trampa!")
+		sfx.play("aviso")
+		for i in 2:
+			var soldier := _soldier("trampa_%s_%d" % [id, i], r)
+			var spot := safe_point(at, at + (Fortress.center(cell) - at).normalized().rotated(Vector3.UP, i * 1.4 - 0.7) * 3.5)
+			var foe = _spawn(soldier, cell, spot - Fortress.center(cell))
+			if foe:
+				foe.awake = true
+				relay("aparece", [_entry(foe)])
+	elif roll < 0.34:
+		for each in players:
+			each.pending += 1
+			_next_offer(each)
+		hud.message("Dentro había una reliquia: elijan una mejora.")
+	elif roll < 0.54:
+		for each in players:
+			each.heal(each.max_hp * 0.35)
+			each.abilities.flasks = each.abilities.max_flasks
+		hud.message("Dentro había frascos y vendas: vida y frascos repuestos.")
+	else:
+		var amount := 18 + 6 * level + r.randi_range(0, 10)
+		_reward(amount)
+		float_text(at + Vector3(0, 1.8, 0), "+%d ceniza" % amount, Color(1.0, 0.7, 0.35))
+		hud.message("El cofre guardaba ceniza.")
+
+
+## Un pergamino cuenta el punto débil de alguien, o lo que ellos saben de ti.
+func _read_note(p) -> void:
+	sfx.play("desvio")
+	var known: Array = Habits.describe(lore)
+	var targets: Array = chronicle.living().filter(func(e): return not e["sabe_debilidad"])
+	targets.sort_custom(func(a, b): return (a["id"] == chronicle.data["comandante"]) and b["id"] != chronicle.data["comandante"])
+	if not targets.is_empty():
+		var e: Dictionary = targets[0]
+		e["sabe_debilidad"] = true
+		for f in fighters:
+			if not f in players and f.data["id"] == e["id"]:
+				relay("sabe", [f.net_id, "sabe_debilidad"])
+		hud.message("Pergamino: «%s — %s»." % [e["nombre"], EnemyGen.WEAKNESSES[e["debilidad"]]])
+	else:
+		_reward(25 + 5 * level)
+		hud.message("El pergamino ya no dice nada nuevo, pero la ceniza que lo envolvía sirve.")
+	if not known.is_empty():
+		tell(p, "También hay un informe sobre ti: %s." % "; ".join(known))
+
+
+func _break_jar(id: String) -> void:
+	if not things.open(id):
+		return
+	relay("abrir", [id])
+	var at: Vector3 = things.list[id]["pos"]
+	sparks(at + Vector3(0, 0.6, 0), Color(0.65, 0.4, 0.25), 24, 4.0)
+	sound("golpe")
+	var roll := randf()
+	if roll < 0.55:
+		var amount := 2 + randi() % (3 + level)
+		_reward(amount)
+		float_text(at + Vector3(0, 1.3, 0), "+%d ceniza" % amount, Color(1.0, 0.7, 0.35))
+	elif roll < 0.68:
+		for p in players:
+			p.heal(10.0)
+		float_text(at + Vector3(0, 1.3, 0), "+vida", Color(0.45, 1.0, 0.5))
+
+
+# --- ceniza ---
+
+## Todos ganan lo mismo, cada uno con su bonificación.
+func _reward(amount: float) -> void:
+	for p in players:
+		var got := roundi(amount * p.ash_mult)
+		p.ash += got
+		if p == player and profile:
+			profile.earn(got)
+
+
+func _ash_for(foe) -> float:
+	if foe.data.get("invocado", false):
+		return 0.0
+	var base: float = Foes.DATA[foe.kind()]["ceniza"]
+	if foe == boss:
+		base = 60.0 + 15.0 * level
+	elif foe.data["capitan"]:
+		base = maxf(base, 15.0)
+	if foe.is_elite():
+		base *= 2.0
+	return base * (1.0 + 0.08 * (level - 1))
+
+
 # --- altar: vida máxima a cambio de una mejora ---
-
-const ALTAR_PRICE := 25.0
-
 
 func _build_altar() -> void:
 	var rooms: Array = map["rooms"].keys().filter(func(c): return not map["rooms"][c]["type"] in ["entrada", "trono", "fuente", "armeria"])
@@ -495,6 +924,14 @@ func _build_altar() -> void:
 	add_child(altar)
 	Body.box(altar, Vector3(1.4, 0.5, 1.4), Vector3(0, 0.25, 0), Body.material(Color(0.22, 0.2, 0.25)))
 	Body.box(altar, Vector3(0.8, 0.5, 0.8), Vector3(0, 0.75, 0), Body.material(Color(0.3, 0.27, 0.32)))
+	var solid := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1.4, 1.0, 1.4)
+	shape.shape = box
+	shape.position.y = 0.5
+	solid.add_child(shape)
+	altar.add_child(solid)
 	var glow := Node3D.new()
 	glow.name = "brillo"
 	altar.add_child(glow)
@@ -528,7 +965,7 @@ func use_altar(p) -> void:
 	store()
 
 
-# --- ceniza y brasa ---
+# --- ambiente y brasa ---
 
 ## Ceniza que cae siempre alrededor del jugador.
 func _build_ash(amount: int) -> void:
@@ -578,6 +1015,7 @@ func _take_ember(p) -> void:
 	p.heal(p.max_hp * 0.25)
 	p.pending += 1
 	_next_offer(p)
+	_reward(20 + 5 * level)
 	hud.message("%s recupera la brasa perdida: elige una mejora." % p.display_name)
 	sfx.play("desvio")
 	store()
@@ -599,7 +1037,62 @@ func _depth() -> int:
 	return depth
 
 
-# --- golpes de las mejoras ---
+# --- zonas y golpes extra ---
+
+## Marca en el suelo que estalla: hechizos, explosiones. `hurt_all` alcanza también a los suyos.
+func zone(at: Vector3, radius: float, delay: float, damage: float, hurt_all := false, source_id := "") -> void:
+	if client:
+		return
+	var node = _zone_node(at, radius, delay, true)
+	node.apply = _explode.bind(Vector3(at.x, 0, at.z), radius, damage, hurt_all, source_id)
+	relay("zona", [at, radius, delay, true])
+
+
+func _zone_node(at: Vector3, radius: float, delay: float, hostile: bool):
+	var node = Zone.new()
+	node.radius = radius
+	node.delay = delay
+	node.hostile = hostile
+	node.position = Vector3(at.x, 0, at.z)
+	add_child(node)
+	return node
+
+
+func _explode(at: Vector3, radius: float, damage: float, hurt_all: bool, source_id: String) -> void:
+	if over:
+		return
+	shockwave(at, radius)
+	var source = null
+	for f in fighters:
+		if f.net_id == source_id and f.is_alive():
+			source = f
+	for f in fighters.duplicate():
+		if not is_instance_valid(f) or not f.is_alive() or f == source or (not f in players and not hurt_all):
+			continue
+		var flat: Vector3 = f.global_position - at
+		flat.y = 0
+		if flat.length() > radius + 0.3:
+			continue
+		var result: String = f.take_hit(source, damage, {"arma": "habilidad", "sin_bloqueo": true, "empuje": 6.0})
+		if source:
+			_on_hit(source, f, result, damage)
+		elif result in ["golpe", "roto"]:
+			sound("golpe")
+			sparks(f.global_position + Vector3(0, 1.3, 0), Color(1.0, 0.25, 0.15))
+
+
+## El meteoro de un jugador.
+func meteor(user, at: Vector3, damage: float) -> void:
+	var node = _zone_node(at, Abilities.METEOR_RADIUS, 0.85, false)
+	relay("zona", [at, Abilities.METEOR_RADIUS, 0.85, false])
+	node.apply = func():
+		if not is_instance_valid(user) or over:
+			return
+		shockwave(at, Abilities.METEOR_RADIUS)
+		for f in fighters.duplicate():
+			if f.team != user.team and f.is_alive() and at.distance_to(f.global_position) <= Abilities.METEOR_RADIUS + 0.3:
+				strike_one(user, f, damage, 9.0)
+
 
 ## Un golpe extra (no rellena Furia ni vuelve a disparar otras mejoras).
 func strike_one(user, foe, amount: float, push: float) -> void:
@@ -626,7 +1119,7 @@ func on_rebirth(p) -> void:
 			f.stun(1.5)
 
 
-# --- dos jugadores ---
+# --- varios jugadores ---
 
 func nearest_player(from: Vector3):
 	var best = players[0]
@@ -642,6 +1135,13 @@ func player_in(cell: Vector2i) -> bool:
 	return players.any(func(p): return p.is_alive() and Fortress.cell_of(p.global_position) == cell)
 
 
+func _by_slot(slot: int):
+	for p in players:
+		if p.net_id == "p%d" % slot:
+			return p
+	return null
+
+
 ## Mensaje solo para un jugador.
 func tell(who, text: String) -> void:
 	if who == player:
@@ -655,26 +1155,32 @@ func relay(name: String, args: Array) -> void:
 		net.send_event(name, args)
 
 
-func guest_action(action: String, arg) -> void:
+func guest_action(slot: int, action: String, arg) -> void:
 	if arg is Vector3 and not arg.is_finite():
 		return
-	if players.size() > 1 and players[1].is_alive() and not over:
-		players[1].act(action, arg)
+	var friend = _by_slot(slot)
+	if friend and friend != player and friend.is_alive() and not over:
+		friend.act(action, arg)
 
 
-func guest_input(move: Vector3, sprint: bool, block: bool, yaw: float) -> void:
-	if players.size() > 1 and move.is_finite() and is_finite(yaw):
-		players[1].remote_input = {"move": Vector3(move.x, 0, move.z).limit_length(1.0), "sprint": sprint, "block": block, "yaw": yaw}
+func guest_input(slot: int, move: Vector3, sprint: bool, block: bool, yaw: float) -> void:
+	var friend = _by_slot(slot)
+	if friend and friend != player and move.is_finite() and is_finite(yaw):
+		friend.remote_input = {"move": Vector3(move.x, 0, move.z).limit_length(1.0), "sprint": sprint, "block": block, "yaw": yaw}
 
 
-func remove_guest() -> void:
-	if players.size() < 2:
+func remove_guest(slot: int) -> void:
+	var friend = _by_slot(slot)
+	if not friend or friend == player:
 		return
-	var friend = players.pop_back()
+	var gone: String = friend.display_name
+	players.erase(friend)
 	fighters.erase(friend)
+	revive.erase(friend)
+	relay("fuera", [friend.net_id])
 	friend.queue_free()
-	hud.message_local("Tu amigo salió de la partida.")
-	if not over and not player.is_alive():
+	hud.message("%s salió de la partida." % gone)
+	if not over and not players.any(func(p): return p.is_alive()):
 		_defeat()
 
 
@@ -682,36 +1188,51 @@ func snapshot() -> Dictionary:
 	var states := {}
 	for f in fighters:
 		states[f.net_id] = f.net_state()
-	var extra: Array = []
+	var extra := {}
 	for p in players:
 		var a = p.abilities
 		var target_id := ""
 		if p.target and is_instance_valid(p.target):
 			target_id = p.target.net_id
-		extra.append([a.fury, a.cooldowns, a.flasks, a.current, target_id, p.offer])
+		extra[p.net_id] = [a.fury, a.cooldowns, a.flasks, a.current, target_id, p.offer, p.ash, p.shield, p.buff_t]
 	return {"f": states, "j": extra, "t": time}
 
 
 func apply_snapshot(state: Dictionary) -> void:
-	if not (state.get("f") is Dictionary and state.get("j") is Array and Check.number(state.get("t"))):
+	if not (state.get("f") is Dictionary and state.get("j") is Dictionary and Check.number(state.get("t"))):
 		return
 	var by_id := {}
 	for f in fighters:
 		by_id[f.net_id] = f
-		if state["f"].has(f.net_id) and Check.fighter(state["f"][f.net_id], f == boss):
+		if state["f"].has(f.net_id) and Check.fighter(state["f"][f.net_id], not f in players):
 			f.net_apply(state["f"][f.net_id])
-	for i in mini(players.size(), state["j"].size()):
-		var a = players[i].abilities
-		if not Check.extra(state["j"][i]):
+	for p in players:
+		if not state["j"].has(p.net_id) or not Check.extra(state["j"][p.net_id]):
 			continue
-		var extra: Array = state["j"][i]
+		var extra: Array = state["j"][p.net_id]
+		var a = p.abilities
 		a.fury = extra[0]
 		a.cooldowns = extra[1]
-		a.flasks = extra[2]
+		a.flasks = int(extra[2])
 		a.current = extra[3]
-		players[i].target = by_id.get(extra[4])
-		players[i].offer = extra[5]
+		p.target = by_id.get(extra[4])
+		p.offer = extra[5]
+		if p == player:
+			_my_ash(int(extra[6]))
+			if net:
+				p.lag = clampf(net.ping_ms() / 1000.0 + 0.05, 0.05, 0.5)
+		p.shield = extra[7]
+		p.shield_t = 1.0 if extra[7] > 0.0 else 0.0
+		p.buff_t = extra[8]
 	time = state["t"]
+
+
+## Invitado: apunta en su perfil la ceniza nueva que dice el anfitrión.
+func _my_ash(total: int) -> void:
+	if total > player.ash:
+		if profile:
+			profile.earn(total - player.ash)
+		player.ash = total
 
 
 ## Lo que pasó en el PC del anfitrión y hay que ver u oír aquí.
@@ -740,8 +1261,14 @@ func on_event(name: String, args: Array) -> void:
 			used[altar_cell] = true
 		"brasa":
 			_drop_ember()
+		"abrir":
+			_mark_open(args[0])
+		"zona":
+			_zone_node(args[0], args[1], args[2], args[3])
+		"saber":
+			_hear(args[0], args[1])
 		"letrero":
-			hud.banner(args[0], args[1])
+			hud.banner_local(args[0], args[1])
 		"rejas":
 			if not map["rooms"].has(args[0]):
 				return
@@ -755,10 +1282,16 @@ func on_event(name: String, args: Array) -> void:
 			if boss:
 				boss.clear_mark()
 		"aparece":
-			_spawn_puppet(args[0])
+			if not by_id.has(args[0]["datos"]["id"]) or args[0]["jefe"]:
+				if by_id.has(args[0]["datos"]["id"]):
+					_remove(by_id[args[0]["datos"]["id"]])
+				_spawn_puppet(args[0])
 		"fuera":
-			if by_id.has(args[0]) and not by_id[args[0]] in players:
-				_remove(by_id[args[0]])
+			if by_id.has(args[0]):
+				var gone = by_id[args[0]]
+				players.erase(gone)
+				if gone != player:
+					_remove(gone)
 		"sabe":
 			if by_id.has(args[0]) and not by_id[args[0]] in players:
 				by_id[args[0]].data[args[1]] = true
@@ -767,7 +1300,30 @@ func on_event(name: String, args: Array) -> void:
 				by_id[args[0]].model._scars([args[1]])
 		"fin":
 			over = true
+			if player and args[2].has(player.net_id):
+				_my_ash(int(args[2][player.net_id]))
 			ended.emit(args[0], args[1])
+
+
+## Invitado: lo que ahora saben de ustedes.
+func _hear(who: String, text: String) -> void:
+	var parsed = JSON.parse_string(text)
+	if not parsed is Dictionary:
+		return
+	var out := {"arma": "", "esquivador": parsed.get("esquivador") == true, "muralla": parsed.get("muralla") == true}
+	var weapon = parsed.get("arma")
+	if weapon is String and Weapons.DATA.has(weapon):
+		out["arma"] = weapon
+	if who == "jefe":
+		if boss:
+			out["lejos"] = parsed.get("lejos") == true
+			boss.reading = out
+		return
+	out["desviador"] = parsed.get("desviador") == true
+	out["tirador"] = parsed.get("tirador") == true
+	var k = parsed.get("k")
+	out["k"] = clampf(float(k), 0.0, 1.0) if k is float or k is int else 0.0
+	lore = out
 
 
 func on_finisher(foe) -> void:
@@ -796,11 +1352,15 @@ func _bolt(from_fighter, damage: float, at: Vector3, direction: Vector3, hostile
 	add_child(bolt)
 
 
-## Como mucho un ballestero apuntando por cada jugador.
+func sound(name: String) -> void:
+	sfx.play(name)
+
+
+## Como mucho un tirador o hechicero apuntando por cada jugador.
 func may_shoot(who) -> bool:
 	var aiming := 0
 	for f in fighters:
-		if f != who and f != boss and f.team != 0 and f.state == "especial":
+		if f != who and f != boss and f.team != 0 and f.special in ["disparo", "hechizo"]:
 			aiming += 1
 	return aiming < players.size()
 
@@ -813,7 +1373,7 @@ func clear_line(from, to) -> bool:
 
 func hitstop(msec: int) -> void:
 	if net or DisplayServer.get_name() == "headless":
-		return  # con dos jugadores el tiempo no se detiene
+		return  # con amigos el tiempo no se detiene
 	freeze_until = maxi(freeze_until, Time.get_ticks_msec() + msec)
 	Engine.time_scale = 0.05
 
@@ -826,6 +1386,8 @@ func _exit_tree() -> void:
 func _gain_fury(attacker, victim, result: String) -> void:
 	if attacker in players and result in ["golpe", "roto"]:
 		attacker.heal(attacker.lifesteal)  # también con las habilidades
+		if not attacker.no_fury:
+			attacker.heal(float(attacker.weapon["robo"]))
 	if attacker in players and not attacker.no_fury and result in ["golpe", "roto"]:
 		attacker.abilities.gain(9.0 * attacker.fury_mult)
 	elif victim in players and result == "desvio":
@@ -836,9 +1398,26 @@ func _gain_fury(attacker, victim, result: String) -> void:
 
 func _on_hit(attacker, victim, result: String, amount: float) -> void:
 	_gain_fury(attacker, victim, result)
+	if result == "nada":
+		return
+	if attacker in players and attacker.state == "ataque" and not attacker.no_fury and result != "esquivado":
+		note(attacker, "arma", attacker.weapon_id)
+	if victim in players and result == "bloqueado":
+		note(victim, "bloqueo")
+	elif victim in players and result == "desvio":
+		note(victim, "desvio")
+	# Rarezas de quien pega.
+	if not attacker in players and victim in players and result in ["golpe", "roto"]:
+		if attacker.affix("vampirico"):
+			attacker.heal(amount * 1.5)
+		if attacker.affix("gelido"):
+			victim.slow_t = 2.5
 	if victim in players and result == "desvio" and victim.boons.has("trueno"):
 		# Al que fue desviado no se le toca: así no se le acorta el aturdimiento.
 		burst(victim, victim.global_position, 3.5, 18.0 * victim.damage_mult, 9.0, attacker)
+	if victim in players and not attacker in players and result in ["golpe", "roto", "bloqueado"] and victim.boons.has("espinas") \
+			and attacker.is_alive() and attacker.global_position.distance_to(victim.global_position) < 4.0:
+		strike_one(victim, attacker, 8.0 + amount * 0.3, 2.0)
 	if attacker in players and result in ["golpe", "roto"] and not attacker.no_fury and attacker.state == "ataque" \
 			and attacker.boons.has("estallido") and attacker.burst_swing != attacker.swing_id \
 			and attacker.combo_step == int(attacker.weapon["combo"]) - 1:
@@ -846,7 +1425,7 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 		burst(attacker, victim.global_position, 2.8, amount * 0.45, 5.0, victim)
 	if attacker == player and result in ["golpe", "roto"]:
 		var last: bool = player.combo_step == int(player.weapon["combo"]) - 1
-		hitstop(90 if player.weapon_id == "martillo" else (75 if last else 40))
+		hitstop(90 if player.weapon_id in ["martillo", "hacha"] else (75 if last else 35))
 	elif result == "desvio":
 		hitstop(90)
 	var at: Vector3 = victim.global_position + Vector3(0, 1.3, 0)
@@ -864,21 +1443,40 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 			float_text(at + Vector3(0, 0.7, 0), "¡Desvío!", Color(1.0, 0.9, 0.3))
 		"esquivado":
 			sfx.play("tajo")
-	if attacker in players and result in ["golpe", "roto"] and victim.is_alive() and not victim.wound_recorded and victim.hp < victim.max_hp * 0.6:
+	# Las heridas se recuerdan; solo los que tienen nombre quedan marcados a la vista.
+	if attacker in players and not victim in players and result in ["golpe", "roto"] and victim.is_alive() \
+			and not victim.wound_recorded and victim.hp < victim.max_hp * 0.6 and not victim.data.get("invocado", false):
 		victim.wound_recorded = true
 		chronicle.wounded(victim.data, attacker.weapon_id)
-		victim.model._scars([attacker.weapon_id])
-		relay("cicatriz", [victim.net_id, attacker.weapon_id])
-		hud.message("%s queda marcado: lo recordará." % victim.display_name)
-		if victim.data["capitan"]:
+		if victim.data["capitan"] or victim == boss:
+			victim.model._scars([attacker.weapon_id])
+			relay("cicatriz", [victim.net_id, attacker.weapon_id])
+			hud.message("%s queda marcado: lo recordará." % victim.display_name)
 			chronicle.save()
 
 
 func _on_enemy_died(foe, killer) -> void:
 	sfx.play("muerte")
 	dead[foe.data["id"]] = true
-	kills += 1
+	var by_enemy: bool = killer != null and is_instance_valid(killer) and not killer in players and killer.team != 0
+	if not by_enemy:
+		kills += 1
+	var reward := _ash_for(foe) * (0.5 if by_enemy else 1.0)
+	if reward > 0.0:
+		_reward(reward)
+		float_text(foe.global_position + Vector3(0, 1.9, 0), "+%d" % roundi(reward), Color(1.0, 0.68, 0.3))
+	if foe.duel and is_instance_valid(foe.duel):
+		foe.duel.duel = null
 	_check_cleared(foe.home)
+	if not by_enemy and killer in players and "ceniza_viva" in killer.boons:
+		# Diferido: el estallido puede matar a otros y no debe hacerlo a mitad de este golpe.
+		burst.call_deferred(killer, foe.global_position, 3.0, 20.0 * killer.damage_mult, 5.0, null)
+	if by_enemy:
+		if foe != boss:
+			chronicle.killed(foe.data)
+		_duel_won(killer, foe)
+		store()
+		return
 	chronicle.killed(foe.data)
 	if foe.data["capitan"] and foe != boss:
 		for p in players:
@@ -899,20 +1497,29 @@ func _on_enemy_died(foe, killer) -> void:
 					hud.say(other.display_name, "¡%s! Pagarás por esto." % foe.display_name)
 				"rival":
 					hud.say(other.display_name, "Por fin %s deja de estorbar. Gracias... ahora muere." % foe.display_name)
-	if foe == boss and killer:
-		won = true
-		end_t = 3.2
-		for p in players:
-			if not p.is_alive():
-				p.revive(1.0)
-			p.max_hp = 100000.0
-			p.hp = 100000.0
-		chronicle.data.erase("brasa_caida")
-		summary = chronicle.victory()
-		hud.banner("COMANDANTE CAÍDO", Color(0.95, 0.76, 0.32))
-		over = true
+	if foe == boss:
+		_victory()
 	else:
 		store()
+
+
+func _victory() -> void:
+	won = true
+	end_t = 3.2
+	for p in players:
+		if not p.is_alive():
+			p.revive(1.0)
+		p.max_hp = 100000.0
+		p.hp = 100000.0
+	chronicle.data.erase("brasa_caida")
+	_reward(40 + 10 * level)
+	summary = chronicle.victory()
+	var news: Array = Levels.news(chronicle.level())
+	summary += "\n\nSubes al nivel %d." % chronicle.level()
+	if not news.is_empty():
+		summary += "\n" + "\n".join(news)
+	hud.banner("COMANDANTE CAÍDO", Color(0.95, 0.76, 0.32))
+	over = true
 
 
 func _on_player_died(fallen, killer) -> void:
@@ -924,8 +1531,8 @@ func _on_player_died(fallen, killer) -> void:
 		last_killer = killer.data
 		hud.say(killer.display_name, "Recordaré tu cara.")
 	if players.any(func(p): return p.is_alive()):
-		revive_t = 0.0
-		hud.message("%s ha caído. Quédate a su lado para levantarlo." % fallen.display_name)
+		revive[fallen] = 0.0
+		hud.message("%s ha caído. Quédense a su lado para levantarlo." % fallen.display_name)
 		return
 	_defeat()
 
@@ -935,7 +1542,14 @@ func _defeat() -> void:
 	last_killer.erase("es_comandante")
 	chronicle.data["brasa_caida"] = _depth()
 	hud.banner("HAS CAÍDO", Color(0.72, 0.1, 0.08))
+	if not last_killer.is_empty():
+		chronicle.learn(habits)  # quien te mató lo cuenta
+		if last_killer.get("invocado", false):
+			last_killer = {}
 	summary = chronicle.player_died(last_killer)
+	var known: Array = Habits.describe(chronicle.lore())
+	if not known.is_empty():
+		summary += "\nAhora %s." % "; ".join(known)
 	end_t = 3.2
 
 
@@ -945,9 +1559,9 @@ func _revive(delta: float) -> void:
 		if down.is_alive():
 			continue
 		var helped: bool = players.any(func(p): return p.is_alive() and p.global_position.distance_to(down.global_position) < 2.6)
-		revive_t = revive_t + delta if helped else 0.0
-		if revive_t >= 3.0:
-			revive_t = 0.0
+		revive[down] = float(revive.get(down, 0.0)) + delta if helped else 0.0
+		if revive[down] >= 3.0:
+			revive.erase(down)
 			down.revive(down.max_hp * 0.4)
 			hud.message("%s vuelve a levantarse." % down.display_name)
 
@@ -961,13 +1575,7 @@ func _physics_process(delta: float) -> void:
 	if end_t > 0.0:
 		end_t -= delta
 		if end_t <= 0.0:
-			summary += "\n\nDuración %d:%02d · Enemigos vencidos: %d · Salas limpiadas: %d" % [int(time) / 60, int(time) % 60, kills, cleared.size()]
-			for p in players:
-				if not p.boons.is_empty():
-					var owner_name: String = "Tus mejoras" if players.size() == 1 else "Mejoras de " + p.display_name
-					summary += "\n%s: %s" % [owner_name, ", ".join(p.boons.map(func(id): return Boons.DATA[id][0]))]
-			relay("fin", [won, summary])
-			ended.emit(won, summary)
+			_finish()
 		return
 	time += delta
 	var cell := Fortress.cell_of(player.global_position)
@@ -997,6 +1605,24 @@ func _physics_process(delta: float) -> void:
 					p.die(null)
 
 
+func _finish() -> void:
+	summary += "\n\nNivel %d · %d:%02d · Enemigos vencidos: %d · Salas limpiadas: %d\nCeniza ganada: %d" % [
+		level, int(time) / 60, int(time) % 60, kills, cleared.size(), player.ash]
+	for p in players:
+		if not p.boons.is_empty():
+			var owner_name: String = "Tus mejoras" if players.size() == 1 else "Mejoras de " + p.display_name
+			summary += "\n%s: %s" % [owner_name, ", ".join(p.boons.map(func(id): return Boons.DATA[id][0]))]
+	var earned := {}
+	for p in players:
+		earned[p.net_id] = p.ash
+	relay("fin", [won, summary, earned])
+	if profile:
+		if won:
+			profile.reach(chronicle.level())
+		profile.save()
+	ended.emit(won, summary)
+
+
 ## Las rejas se cierran cuando alguien ya está dentro de la sala del comandante.
 func _seal_boss_room() -> void:
 	if sealed or not boss or not boss.is_alive():
@@ -1006,7 +1632,7 @@ func _seal_boss_room() -> void:
 		var local: Vector3 = p.global_position - center
 		if p.is_alive() and absf(local.x) < 8.0 and absf(local.z) < 8.0:
 			sealed = true
-			# El compañero entra también: nadie se queda fuera.
+			# Los compañeros entran también: nadie se queda fuera.
 			for other in players:
 				var away: Vector3 = other.global_position - center
 				if absf(away.x) >= 8.0 or absf(away.z) >= 8.0:
@@ -1024,7 +1650,7 @@ func _seal_boss_room() -> void:
 func _use_room(p) -> void:
 	var cell := Fortress.cell_of(p.global_position)
 	var info: Dictionary = map["rooms"].get(cell, {})
-	if info.is_empty() or used.has(cell) or p.global_position.distance_to(Fortress.center(cell)) >= 2.4:
+	if info.is_empty() or used.has(cell) or p.global_position.distance_to(fortress.fountains.get(cell, Fortress.center(cell))) >= 2.6:
 		return
 	if info["type"] == "fuente" and (p.hp < p.max_hp or p.abilities.flasks < p.abilities.max_flasks):
 		used[cell] = true
@@ -1054,13 +1680,16 @@ func _enter(cell: Vector2i) -> void:
 func swing_fx(f) -> void:
 	var last: bool = int(f.weapon["combo"]) > 1 and f.combo_step == int(f.weapon["combo"]) - 1
 	SwingFx.spawn(self, f, last)
-	if f.weapon_id == "martillo":
+	if f.weapon_id in ["martillo", "hacha"]:
 		sfx.play_local("golpazo")
 		_particles(f.global_position + f.forward() * 2.0 + Vector3(0, 0.15, 0), Color(0.55, 0.45, 0.32), 30, 6.0)
 		if f == player:
 			player.shake = 0.25
 	else:
 		sfx.play_local("tajo")
+	if not client and f in players:
+		for id in things.jars_near(f.global_position, f.forward(), float(f.weapon["alcance"]), float(f.weapon["arco"])):
+			_break_jar(id)
 
 
 func shockwave(at: Vector3, radius: float) -> void:
@@ -1080,7 +1709,7 @@ func _particles(at: Vector3, color: Color, amount: int, speed: float) -> void:
 	var p := CPUParticles3D.new()
 	p.one_shot = true
 	p.emitting = true
-	p.amount = amount
+	p.amount = maxi(amount, 1)
 	p.lifetime = 0.45
 	p.explosiveness = 1.0
 	p.direction = Vector3.UP
@@ -1128,49 +1757,53 @@ func _focus():
 	return best
 
 
-func _describe(foe) -> String:
+## La ficha del enemigo que miras.
+func describe(foe) -> Dictionary:
 	var e: Dictionary = foe.data
-	var rank: String = {"soldado": "Ballestero" if foe.is_archer() else "Soldado", "capitan": "Capitán", "comandante": "COMANDANTE"}[foe.rank()]
-	var text := "%s — %s %s, nivel %d%s\n%s (%s)  ·  Fuerte: %s  ·  Débil: %s" % [e["nombre"], rank, e["cuerpo"], e["nivel"],
-		"  [FIJADO]" if foe == player.target else "",
-		str(e["personalidad"]).capitalize(), EnemyGen.PERSONALITIES[e["personalidad"]],
-		EnemyGen.STRENGTHS[e["fortaleza"]].get_slice(":", 0) if e["sabe_fortaleza"] else "???",
-		EnemyGen.WEAKNESSES[e["debilidad"]].get_slice(":", 0) if e["sabe_debilidad"] else "???"]
-	var extra: Array = foe.tactics["notas"].duplicate()
+	var notes: Array = foe.tactics["notas"].duplicate()
+	for id in e.get("afijos", []):
+		notes.append(Foes.AFFIXES[id]["efecto"])
 	for type in ["aliado", "rival"]:
 		var names: Array = Relations.of(chronicle.data["relaciones"], e["id"], type).filter(func(id): return chronicle.enemy(id).get("vivo", false)).map(_name_of)
 		if not names.is_empty():
-			extra.append("%s de %s" % [type, ", ".join(names)])
-	if not extra.is_empty():
-		text += "\n" + " · ".join(extra)
-	return text
+			notes.append("%s de %s" % [type, ", ".join(names)])
+	var named: bool = e["capitan"] or foe == boss
+	return {
+		"nombre": e["nombre"] if named else foe.title(),
+		"rango": (foe.title() if named else str(e["personalidad"]).capitalize()) + " · nivel %d" % (level + int(e["nivel"])),
+		"vida": foe.hp / foe.max_hp,
+		"fijado": foe == player.target,
+		"fuerte": EnemyGen.STRENGTHS[e["fortaleza"]].get_slice(":", 0) if e["sabe_fortaleza"] else "???",
+		"debil": EnemyGen.WEAKNESSES[e["debilidad"]].get_slice(":", 0) if e["sabe_debilidad"] else "???",
+		"notas": notes if named or foe.is_elite() else [],
+	}
 
 
 func _process(_delta: float) -> void:
 	if freeze_until > 0 and Time.get_ticks_msec() >= freeze_until:
 		freeze_until = 0
 		Engine.time_scale = 1.0
-	hud.show_abilities(player)
-	hud.show_offer(player.offer, Boons.DATA)
-	hud.show_health(player)
 	if altar:
 		altar.get_node("brillo").visible = not used.has(altar_cell)
-		hud.show_prompt("[G] Altar de ceniza: entrega %d de vida máxima y elige una mejora" % int(ALTAR_PRICE) if near_altar(player) else "")
+	var prompt := ""
+	if player.is_alive():
+		var near: String = things.nearest(player.global_position)
+		if near != "":
+			prompt = things.prompt(near)
+		elif near_altar(player):
+			prompt = "[G] Altar de ceniza: entrega %d de vida máxima y elige una mejora" % int(ALTAR_PRICE)
+	hud.show_prompt(prompt)
 	_hints()
 	if ash:
 		ash.position = player.global_position + Vector3(0, 6.0, 0)
 	var fight: bool = sealed and boss != null and is_instance_valid(boss) and boss.is_alive()
-	hud.show_boss(boss.display_name if fight else "", boss.hp / boss.max_hp if fight else 0.0)
-	hud.hp_bar.ratio = player.hp / player.max_hp
-	hud.st_bar.ratio = player.st / player.max_st
-	hud.weapon_label.text = "Arma: %s   [1] Espada  [2] Martillo  [3] Lanza" % player.weapon["nombre"]
+	hud.show_boss(boss.display_name if fight else "", boss.hp / boss.max_hp if fight else 0.0,
+		Habits.describe(boss.lore()) if fight else [])
 	var info: Dictionary = map["rooms"].get(room, {})
-	hud.place_label.text = "%s\nSemilla: %s  (C copia)" % [MapGen.NAMES.get(info.get("type", ""), ""), seed_text]
+	hud.minimap.chests = things.chest_cells()
+	hud.refresh(self, player, MapGen.NAMES.get(info.get("type", ""), ""))
 	var t = _focus()
-	if t:
-		hud.show_target(_describe(t), t.hp / t.max_hp)
-	else:
-		hud.show_target("", 0.0)
+	hud.show_target(describe(t) if t and not fight else {})
 
 
 ## Consejos de una sola vez, en el momento en que sirven.
@@ -1183,15 +1816,17 @@ func _hints() -> void:
 		if f.team == 0 or not f.is_alive() or p.global_position.distance_to(f.global_position) > 9.0:
 			continue
 		_hint("rojo", f.state == "ataque", "¡Brilla en rojo! Espacio para esquivar, o clic derecho justo antes del golpe para desviar.")
+		_hint("violeta", f.state == "ataque" and f.unblockable_swing(), "¡Violeta! Ese golpe no se puede bloquear: esquívalo.")
 		_hint("fijar", p.target == null, "Pulsa Tab para fijar al enemigo y no perderlo de vista.")
-		_hint("furia", p.abilities.fury >= 35.0, "Tienes Furia: Q golpea a todos los de alrededor, F dispara, R te lanza.")
-		_hint("remate", p.abilities.ready_to("remate") and f.hp <= f.max_hp * 0.35, "Está malherido: pulsa E para rematarlo.")
-	_hint("ballesta", fighters.any(func(f): return f.team != 0 and f.state == "especial" and f != boss), "Un ballestero te apunta: muévete a un lado, esquiva o desvía la saeta.")
+		_hint("furia", p.abilities.fury >= 35.0, "Tienes Furia: usa tus habilidades con Q, E, R y F.")
+		_hint("remate", "remate" in p.slots and p.abilities.ready_to("remate") and f.hp <= f.max_hp * 0.35,
+			"Está malherido: pulsa %s para rematarlo." % Abilities.KEYS[maxi(p.slots.find("remate"), 0)])
 	_hint("frasco", p.hp < p.max_hp * 0.4 and p.abilities.flasks > 0, "Poca vida: pulsa H para beber un frasco.")
+	_hint("cofre", things.nearest(p.global_position) != "", "Los cofres y pergaminos esconden ceniza, reliquias y secretos (a veces, trampas).")
 
 
 func _hint(id: String, when: bool, text: String) -> void:
-	if not when or hud.hint_busy():
+	if not when or DisplayServer.get_name() == "headless" or hud.hint_busy():
 		return
 	var seen: String = Settings.get_value("pistas_vistas")
 	if id in seen.split(","):

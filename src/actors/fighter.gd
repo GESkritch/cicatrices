@@ -18,6 +18,13 @@ var st := 100.0
 var st_regen := 30.0
 var base_speed := 5.0
 var damage_mult := 1.0
+var armor := 1.0  # parte del daño que se recibe (menos es mejor)
+var sturdy := false  # los golpes normales no lo interrumpen
+var finisher_mult := 1.0  # golpe final del combo
+var shield := 0.0  # escudo que absorbe daño
+var shield_t := 0.0
+var buff_t := 0.0  # grito de guerra
+var slow_t := 0.0
 
 var weapon_id := "espada"
 var parry_window := 0.17  # margen para desviar
@@ -49,6 +56,14 @@ var puppet := false  # copia en el PC del invitado: no decide nada, solo imita
 var net_pos := Vector3.ZERO
 var net_rot := 0.0
 var motion := Vector3.ZERO  # velocidad real, para elegir la animación
+
+
+## La pelea corre a 60 pasos por segundo: en pantallas de 120 el cuerpo se dibuja entre paso y paso.
+## Lo que cuelga de él (modelo, avisos, cámara) solo lo acompaña.
+func _init() -> void:
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	child_entered_tree.connect(func(child: Node):
+		child.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF)
 
 
 func _ready() -> void:
@@ -171,6 +186,16 @@ func incoming_mult(_attacker, _weapon_id: String) -> float:
 	return 1.0
 
 
+## Daño con las ventajas del momento.
+func damage_bonus() -> float:
+	return damage_mult * (1.35 if buff_t > 0.0 else 1.0)
+
+
+## Ajustes de un golpe según a quién va; los redefine el jugador.
+func outgoing(_other, amount: float) -> float:
+	return amount
+
+
 ## Devuelve "golpe", "bloqueado", "desvio", "roto", "esquivado" o "nada".
 func take_hit(attacker, amount: float, opts := {}) -> String:
 	if state == "muerto":
@@ -198,10 +223,17 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 			amount *= 1.0 - float(weapon["bloqueo"])
 			result = "bloqueado" if st > 0.0 else "roto"
 			_react_with("Block_Hit", 0.25)
+	amount *= armor
+	if shield > 0.0:
+		var absorbed := minf(shield, amount)
+		shield -= absorbed
+		amount -= absorbed
+		if amount <= 0.0 and result == "golpe":
+			result = "bloqueado"
 	hp -= amount
 	flash_t = 0.12
 	if from.length() > 0.01:
-		knock = -from.normalized() * float(opts.get("empuje", 2.0))
+		knock = -from.normalized() * float(opts.get("empuje", 2.0)) * (0.25 if sturdy else 1.0)
 	if hp <= 0.0 and _survive():
 		return result
 	if hp <= 0.0:
@@ -209,7 +241,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 		die(attacker)
 	elif result == "roto":
 		stun(0.9)
-	elif result == "golpe" and not (state == "ataque" and weapon["firme"]) and not _unflinching(amount):
+	elif result == "golpe" and not sturdy and not (state == "ataque" and weapon["firme"]) and not _unflinching(amount):
 		stun(0.28)
 	return result
 
@@ -232,6 +264,9 @@ func die(killer) -> void:
 	state = "muerto"
 	state_t = 0.0
 	blocking = false
+	shield = 0.0
+	buff_t = 0.0
+	slow_t = 0.0
 	collision_layer = 0
 	collision_mask = 1
 	if model:
@@ -256,19 +291,29 @@ func _strike() -> void:
 		if dist > 0.9 and rad_to_deg(forward().angle_to(to.normalized())) > arc * 0.5 + (20.0 if last else 0.0):
 			continue
 		already_hit[other] = true
-		var amount: float = float(weapon["dano"]) * damage_mult
+		var amount: float = float(weapon["dano"]) * damage_bonus()
 		if last:
-			amount *= 1.5
+			amount *= 1.5 * finisher_mult
 		if dist < float(weapon["minimo"]):
 			amount *= 0.45  # la lanza rinde mal de muy cerca
-		var result: String = other.take_hit(self, amount, {
-			"arma": weapon_id, "rompe_guardia": weapon["rompe_guardia"], "empuje": weapon["empuje"],
-		})
+		if float(weapon["espalda"]) > 1.0 and other.forward().dot(-to.normalized()) < -0.3:
+			amount *= float(weapon["espalda"])
+		amount = outgoing(other, amount)
+		var result: String = other.take_hit(self, amount, strike_opts())
 		hit_landed.emit(self, other, result, amount)
 
 
 func can_hurt(other) -> bool:
 	return other.team != team
+
+
+func strike_opts() -> Dictionary:
+	return {"arma": weapon_id, "rompe_guardia": weapon["rompe_guardia"], "empuje": weapon["empuje"]}
+
+
+## Un golpe en preparación que no se puede bloquear (brilla en violeta).
+func unblockable_swing() -> bool:
+	return false
 
 
 ## Ataques especiales (solo el jefe).
@@ -297,11 +342,16 @@ func _physics_process(delta: float) -> void:
 	block_t += delta
 	combo_window = max(0.0, combo_window - delta)
 	regen_delay -= delta
+	buff_t = maxf(buff_t - delta, 0.0)
+	slow_t = maxf(slow_t - delta, 0.0)
+	shield_t -= delta
+	if shield_t <= 0.0:
+		shield = 0.0
 	if regen_delay <= 0.0 and state != "esquiva":
 		st = min(max_st, st + st_regen * delta * (0.4 if blocking else 1.0))
 
 	var move := Vector3.ZERO
-	var speed := base_speed * float(weapon["velocidad"])
+	var speed := base_speed * float(weapon["velocidad"]) * (0.6 if slow_t > 0.0 else 1.0)
 	match state:
 		"libre":
 			move = wish.limit_length(1.6) * speed * (0.45 if blocking else 1.0)
@@ -409,8 +459,8 @@ func _animate(delta: float) -> void:
 	flash_t -= delta
 	react_t -= delta
 	var warning := team != 0 and state == "ataque" and state_t < windup_time()
-	model.overlay(flash_t > 0.0, warning)
-	var heavy := weapon_id != "espada"
+	model.overlay(flash_t > 0.0, warning, warning and unblockable_swing())
+	var heavy: bool = weapon_id in Model.HEAVY
 	match state:
 		"ataque":
 			model.attack_pose(weapon_id, combo_step, state_t, windup_time(), float(weapon["golpe"]), float(weapon["recuperar"]))

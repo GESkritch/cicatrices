@@ -63,6 +63,22 @@ static func label(text: String, size: int, color: Color, fancy := false) -> Labe
 	return l
 
 
+## Los botones crecen un poco al pasar el ratón.
+static func lively(button: Control, grow := 1.035) -> void:
+	var move := func(to: float):
+		if button.is_inside_tree():
+			button.pivot_offset = Vector2(0.0 if grow < 1.05 else button.size.x / 2.0, button.size.y / 2.0)
+			button.create_tween().tween_property(button, "scale", Vector2.ONE * to, 0.09)
+	button.mouse_entered.connect(move.bind(grow))
+	button.mouse_exited.connect(move.bind(1.0))
+
+
+## Aparición suave de una pantalla.
+static func fade_in(node: CanvasItem, time := 0.22) -> void:
+	node.modulate.a = 0.0
+	node.create_tween().tween_property(node, "modulate:a", 1.0, time)
+
+
 ## Línea dorada con un rombo en el centro, que se desvanece en las puntas.
 class Ornament extends Control:
 	func _draw() -> void:
