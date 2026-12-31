@@ -22,6 +22,7 @@ func _go() -> void:
 	await _duels()
 	await _informer()
 	await _things()
+	await _saving()
 	await _powers()
 	_forge()
 	DirAccess.remove_absolute("user://prueba_sucesos.json")
@@ -95,6 +96,35 @@ func _things() -> void:
 	_check(kinds.has("jarron") and kinds.has("nota"), "faltan cosas que investigar")
 	_clear(run, true)
 	await _wait(120)
+	run.free()
+
+
+## Reanudar no se salta un cofre trampa, y cerrar tras ganar no pierde lo ganado.
+func _saving() -> void:
+	var run = await _start("BOTIN")
+	_clear(run, false)
+	var chest: String = run.things.list.keys().filter(func(id): return run.things.list[id]["tipo"] == "cofre")[0]
+	run._mark_open(chest, false)
+	run._spring_trap(chest, SeedUtil.rng(run.seed_text, "cualquiera"))
+	run.store()
+	var chronicle = run.chronicle
+	run.free()
+	run = Run.new()
+	run.chronicle = chronicle
+	run.resume = true
+	root.add_child(run)
+	await _wait(2)
+	var traps: Array = run.fighters.filter(func(f): return f != run.player and str(f.data["id"]).begins_with("trampa_"))
+	_check(traps.size() == 2, "al reanudar desaparece el cofre trampa (%d)" % traps.size())
+	var profile := Profile.new()
+	profile.path = "user://prueba_sucesos_perfil.json"
+	run.profile = profile
+	run._victory()
+	var saved := Profile.new()
+	saved.path = profile.path
+	saved.load_file()
+	_check(saved.level() == run.chronicle.level() and saved.ash() > 0, "al ganar no se guarda el perfil al momento")
+	DirAccess.remove_absolute(profile.path)
 	run.free()
 
 

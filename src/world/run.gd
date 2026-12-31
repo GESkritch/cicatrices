@@ -324,6 +324,11 @@ func _restore_enemies(saved: Dictionary) -> void:
 		for i in 2:
 			if alive.has("ayuda_%d" % i):
 				_spawn_helper(i)
+	for id in things.list:
+		if alive.has("trampa_%s_0" % id) or alive.has("trampa_%s_1" % id):
+			var r := SeedUtil.rng(seed_text, "premio " + id)
+			r.randf()  # la tirada que decidió que era trampa
+			_spring_trap(id, r, alive)
 	for f in fighters:
 		if f in players or not alive.has(f.data["id"]):
 			continue
@@ -799,6 +804,23 @@ func use(p) -> void:
 	store()
 
 
+## Los dos guardias escondidos en un cofre trampa. Dependen solo de la semilla y del cofre, así que
+## al reanudar salen los mismos (`only`: los que seguían en pie).
+func _spring_trap(id: String, r: RandomNumberGenerator, only = null) -> void:
+	var at: Vector3 = things.list[id]["pos"]
+	var cell: Vector2i = things.list[id]["cell"]
+	for i in 2:
+		var soldier := _soldier("trampa_%s_%d" % [id, i], r)
+		if only != null and not only.has(soldier["id"]):
+			continue
+		var spot := safe_point(at, at + (Fortress.center(cell) - at).normalized().rotated(Vector3.UP, i * 1.4 - 0.7) * 3.5)
+		var foe = _spawn(soldier, cell, spot - Fortress.center(cell))
+		if foe:
+			foe.awake = true
+			if ready_done:
+				relay("aparece", [_entry(foe)])
+
+
 func _mark_open(id: String, animate := true) -> void:
 	if id == "altar":
 		used[altar_cell] = true
@@ -822,16 +844,9 @@ func _chest_reward(p, id: String) -> void:
 	sparks(at + Vector3(0, 1.1, 0), Color(1.0, 0.85, 0.35), 40, 6.0)
 	sfx.play("desvio")
 	if roll < 0.14 and level >= 2:
-		var cell: Vector2i = things.list[id]["cell"]
 		hud.message("¡El cofre era una trampa!")
 		sfx.play("aviso")
-		for i in 2:
-			var soldier := _soldier("trampa_%s_%d" % [id, i], r)
-			var spot := safe_point(at, at + (Fortress.center(cell) - at).normalized().rotated(Vector3.UP, i * 1.4 - 0.7) * 3.5)
-			var foe = _spawn(soldier, cell, spot - Fortress.center(cell))
-			if foe:
-				foe.awake = true
-				relay("aparece", [_entry(foe)])
+		_spring_trap(id, r)
 	elif roll < 0.34:
 		for each in players:
 			each.pending += 1
@@ -1520,6 +1535,9 @@ func _victory() -> void:
 		summary += "\n" + "\n".join(news)
 	hud.banner("COMANDANTE CAÍDO", Color(0.95, 0.76, 0.32))
 	over = true
+	if profile:  # si se cierra el juego antes de la pantalla final, no se pierde nada
+		profile.reach(chronicle.level())
+		profile.save()
 
 
 func _on_player_died(fallen, killer) -> void:
@@ -1551,6 +1569,8 @@ func _defeat() -> void:
 	if not known.is_empty():
 		summary += "\nAhora %s." % "; ".join(known)
 	end_t = 3.2
+	if profile:
+		profile.save()
 
 
 ## Quien sigue en pie levanta al caído quedándose a su lado.
