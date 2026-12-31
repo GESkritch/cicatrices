@@ -94,6 +94,9 @@ func _physics_process(_delta: float) -> bool:
 			run.player.global_position = Fortress.center(run.map["path"][2])
 		if frames == 30:
 			run.player.hp = 77.0
+			run.boss.hp = 33.0
+			run.boss.tactics["huye"] = 0.9
+			check(not run.boss._wants_to_flee(), "el comandante no debe huir")
 			run.store()
 			run.free()
 			chronicle.load_file()
@@ -103,6 +106,7 @@ func _physics_process(_delta: float) -> bool:
 		if frames == 5:
 			check(absf(run.player.hp - 77.0) < 0.5, "no recuperó la vida al continuar: %s de %s" % [run.player.hp, run.player.max_hp])
 			check(run.room == run.map["path"][2], "no volvió a la sala guardada")
+			check(absf(run.boss.hp - 33.0) < 0.5, "el jefe se curó al continuar: %s" % run.boss.hp)
 			run.free()
 			old_commander = chronicle.data["fortaleza"]["nombre"]
 			phase = "morir"

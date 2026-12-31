@@ -31,11 +31,36 @@ func load_file() -> bool:
 	if not exists():
 		return false
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-	if not (parsed is Dictionary) or not parsed.has("enemigos"):
+	if not _valid(parsed):
 		# Archivo dañado: se guarda aparte para no perderlo.
 		DirAccess.copy_absolute(path, path + ".dañado")
 		return false
 	data = parsed
+	return true
+
+
+## Comprueba que el guardado esté completo. Un asalto a medias dañado solo se descarta.
+func _valid(d) -> bool:
+	if not (d is Dictionary):
+		return false
+	var shape := {"version": TYPE_FLOAT, "semilla_mundo": TYPE_STRING, "siguiente": TYPE_FLOAT, "comandante": TYPE_STRING,
+		"enemigos": TYPE_DICTIONARY, "relaciones": TYPE_ARRAY, "historia": TYPE_ARRAY, "victorias": TYPE_FLOAT,
+		"muertes": TYPE_FLOAT, "fortaleza": TYPE_DICTIONARY}
+	for key in shape:
+		if typeof(d.get(key)) != shape[key]:
+			return false
+	if not d["enemigos"].has(d["comandante"]) or not d["fortaleza"].has_all(["nivel", "nombre", "rasgos", "color"]):
+		return false
+	var fields: Array = EnemyGen.make("x", "x").keys()
+	for e in d["enemigos"].values():
+		if not (e is Dictionary) or not e.has_all(fields):
+			return false
+	for rel in d["relaciones"]:
+		if not (rel is Dictionary) or not rel.has_all(["a", "b", "tipo"]):
+			return false
+	var run = d.get("asalto")
+	if not (run is Dictionary) or not run.has_all(["semilla", "vida", "vida_max", "dano", "arma", "muertos", "usados", "visitadas", "sala"]):
+		d["asalto"] = null
 	return true
 
 

@@ -68,6 +68,8 @@ func _ready() -> void:
 	if saved:
 		_restore(saved)
 	_spawn_enemies()
+	if saved:
+		_restore_enemies(saved)
 	var traits: Array = chronicle.data["fortaleza"]["rasgos"]
 	hud.message("%s — nivel %d. Manda %s." % [chronicle.data["fortaleza"]["nombre"], chronicle.data["fortaleza"]["nivel"], chronicle.commander()["nombre"]])
 	if not traits.is_empty():
@@ -98,8 +100,35 @@ func store() -> void:
 		"dano": player.damage_mult, "arma": player.weapon_id, "muertos": dead.keys(),
 		"usados": used.keys().map(func(c): return var_to_str(c)),
 		"visitadas": visited.keys().map(func(c): return var_to_str(c)),
-		"sala": var_to_str(room if map["rooms"].has(room) else map["start"])}
+		"sala": var_to_str(room if map["rooms"].has(room) else map["start"]),
+		"vivos": _snapshot()}
 	chronicle.save()
+
+
+## Vida y posición de los enemigos que siguen en pie, para que continuar no los cure.
+func _snapshot() -> Dictionary:
+	var out := {}
+	for f in fighters:
+		if f != player and f.is_alive():
+			var pos: Vector3 = f.global_position
+			out[f.data["id"]] = [f.hp, pos.x, pos.z, f.wound_recorded]
+	return out
+
+
+func _restore_enemies(saved: Dictionary) -> void:
+	var alive: Dictionary = saved.get("vivos", {})
+	if boss and (alive.has("ayuda_0") or alive.has("ayuda_1") or dead.has("ayuda_0") or dead.has("ayuda_1")):
+		boss.called_help = true
+		for i in 2:
+			if alive.has("ayuda_%d" % i):
+				_spawn_helper(i)
+	for f in fighters:
+		if f == player or not alive.has(f.data["id"]):
+			continue
+		var state: Array = alive[f.data["id"]]
+		f.hp = clampf(float(state[0]), 1.0, f.max_hp)
+		f.global_position = Vector3(float(state[1]), 0, float(state[2]))
+		f.wound_recorded = bool(state[3])
 
 
 func _environment() -> void:
@@ -192,10 +221,15 @@ func summon_help(leader) -> void:
 	hud.say(leader.display_name, "¡A mí, mis guardias!")
 	sfx.play("aviso")
 	for i in 2:
-		var soldier := EnemyGen.make(seed_text, "ayuda_%d" % i, false, int(chronicle.data["fortaleza"]["nivel"]) / 2)
-		var foe = _spawn(soldier, map["boss"], Vector3(-6.0 + 12.0 * i, 0, 4))
-		if foe:
-			foe.awake = true
+		_spawn_helper(i)
+	store()
+
+
+func _spawn_helper(i: int) -> void:
+	var soldier := EnemyGen.make(seed_text, "ayuda_%d" % i, false, int(chronicle.data["fortaleza"]["nivel"]) / 2)
+	var foe = _spawn(soldier, map["boss"], Vector3(-6.0 + 12.0 * i, 0, 4))
+	if foe:
+		foe.awake = true
 
 
 ## Para no abrumar: como mucho dos enemigos atacando a la vez.

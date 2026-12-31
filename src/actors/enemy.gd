@@ -163,7 +163,7 @@ func think(delta: float) -> void:
 
 
 func _wants_to_flee() -> bool:
-	if flee_decided or state != "libre" or hp > max_hp * float(tactics["huye"]):
+	if rank() == "comandante" or flee_decided or state != "libre" or hp > max_hp * float(tactics["huye"]):
 		return false
 	flee_decided = true
 	if data["personalidad"] != "cobarde" and rng.randf() > 0.5:

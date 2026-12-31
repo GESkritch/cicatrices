@@ -13,6 +13,12 @@ func check(ok: bool, what: String) -> void:
 		print("FALLA: ", what)
 
 
+func _reload(path: String) -> bool:
+	var c := Chronicle.new()
+	c.path = path
+	return c.load_file()
+
+
 func _init() -> void:
 	for i in 500:
 		var e := EnemyGen.make("S", "x%d" % i, true)
@@ -51,6 +57,19 @@ func _init() -> void:
 	check(again.tactics(again.commander())["notas"].size() >= 2, "táctica tras cargar")
 	again.victory()
 	check(again.commander()["id"] != boss["id"] and again.living().size() == 6, "nuevo comandante tras victoria")
+	# Guardados incompletos: no deben cargarse ni romper nada.
+	var broken: Dictionary = again.data.duplicate(true)
+	broken.erase("fortaleza")
+	var file := FileAccess.open(c.path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(broken))
+	file.close()
+	check(not Chronicle.new()._valid(broken) and not _reload(c.path), "aceptó un guardado incompleto")
+	var half: Dictionary = again.data.duplicate(true)
+	half["asalto"] = {"semilla": "X"}
+	half["version"] = 1.0
+	half = JSON.parse_string(JSON.stringify(half))
+	check(Chronicle.new()._valid(half) and half["asalto"] == null, "no descartó el asalto dañado")
 	DirAccess.remove_absolute(c.path)
+	DirAccess.remove_absolute(c.path + ".dañado")
 	print("memoria: ", errors, " errores")
 	quit(1 if errors else 0)
