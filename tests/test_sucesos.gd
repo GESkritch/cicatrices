@@ -69,6 +69,7 @@ func _informer() -> void:
 		run.note(p, "arma", "espada")
 	var foe = run._spawn(run._soldier("soplon", rng, "soldado"), cell, Vector3(0, 0, -2))
 	foe.informer = true
+	foe.flee_sure = true
 	foe.awake = true
 	foe.hp = foe.max_hp * 0.3
 	var gone: WeakRef = weakref(foe)

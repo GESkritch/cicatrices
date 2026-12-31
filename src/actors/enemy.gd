@@ -44,6 +44,7 @@ var awake := false
 var fleeing := false
 var flee_t := 0.0
 var flee_decided := false
+var flee_sure := false  # para pruebas: huye sin sorteo
 var wound_recorded := false
 var brain_off := false  # para pruebas: el enemigo se queda quieto
 var rival_target  # rival que acaba de golpearme
@@ -117,6 +118,7 @@ func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> 
 		max_hp *= Levels.boss_strength(stage)
 		damage_mult *= Levels.boss_strength(stage)
 	informer = rank() != "comandante" and int(data["azar"]) % 4 == 1 and kind() != "portabrasas" and not Foes.is_beast(kind())
+	max_hp *= 1.0 + 0.12 * mini(int(data.get("huidas", 0)), 3)  # el que ya escapó vuelve más duro
 	hp = max_hp
 	if affix("escudado"):
 		shield = max_hp * 0.4
@@ -701,7 +703,9 @@ func _wants_to_flee() -> bool:
 	if rank() == "comandante" or flee_decided or dueling() or state != "libre" or hp > max_hp * limit:
 		return false
 	flee_decided = true
-	if not informer and data["personalidad"] != "cobarde" and rng.randf() > 0.5:
+	# Huir es raro: los chismosos y los cobardes 1 de cada 5; el resto, casi nunca. Y de a uno.
+	var chance := 0.2 if informer or data["personalidad"] == "cobarde" else 0.05
+	if not flee_sure and rng.randf() > chance or world.fighters.any(func(f): return f != self and f.team != 0 and f.fleeing and f.is_alive()):
 		return false
 	fleeing = true
 	world.on_enemy_flees(self)
