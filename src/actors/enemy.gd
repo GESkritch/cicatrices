@@ -15,6 +15,7 @@ var fleeing := false
 var flee_t := 0.0
 var flee_decided := false
 var wound_recorded := false
+var brain_off := false  # para pruebas: el enemigo se queda quieto
 var rival_target  # rival que acaba de golpearme
 var grudge_t := 0.0
 var sight := 11.0
@@ -130,6 +131,8 @@ func target_fighter():
 
 
 func think(delta: float) -> void:
+	if brain_off:
+		return
 	var t = target_fighter()
 	if not t or not t.is_alive():
 		set_block(false)

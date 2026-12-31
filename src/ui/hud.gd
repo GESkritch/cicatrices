@@ -3,9 +3,12 @@ extends CanvasLayer
 
 const Bar = preload("res://src/ui/bar.gd")
 const Minimap = preload("res://src/ui/minimap.gd")
+const Abilities = preload("res://src/actors/abilities.gd")
 
 var hp_bar
 var st_bar
+var fury_bar
+var skills: Array = []
 var minimap
 var weapon_label: Label
 var place_label: Label
@@ -20,7 +23,10 @@ var speech_t := 0.0
 func _ready() -> void:
 	hp_bar = _bar(Vector2(20, 20), Vector2(300, 22), Color(0.85, 0.15, 0.15))
 	st_bar = _bar(Vector2(20, 48), Vector2(240, 16), Color(0.3, 0.75, 0.3))
-	weapon_label = _label(Control.PRESET_TOP_LEFT, Rect2(20, 72, 600, 60), 16)
+	weapon_label = _label(Control.PRESET_TOP_LEFT, Rect2(20, 90, 600, 60), 16)
+	fury_bar = _bar(Vector2(20, 70), Vector2(240, 14), Color(0.95, 0.55, 0.1))
+	for i in Abilities.ORDER.size():
+		skills.append(_label(Control.PRESET_BOTTOM_RIGHT, Rect2(-330, -118 + i * 24, 310, 22), 16, HORIZONTAL_ALIGNMENT_RIGHT))
 	place_label = _label(Control.PRESET_TOP_RIGHT, Rect2(-520, 12, 500, 50), 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	minimap = Minimap.new()
 	_place(minimap, Control.PRESET_TOP_RIGHT, Rect2(-180, 66, 160, 140))
@@ -63,6 +69,22 @@ func _bar(pos: Vector2, s: Vector2, color: Color) -> Control:
 	if s != Vector2.ZERO:
 		add_child(b)
 	return b
+
+
+func show_abilities(player) -> void:
+	var a = player.abilities
+	fury_bar.ratio = a.fury / Abilities.MAX_FURY
+	for i in Abilities.ORDER.size():
+		var id: String = Abilities.ORDER[i]
+		var info: Dictionary = Abilities.DATA[id]
+		var usable: bool = a.ready_to(id)
+		var wait: float = a.cooldowns.get(id, 0.0)
+		var extra := " (%d)" % ceili(wait) if wait > 0.0 else " · %d" % int(info["coste"])
+		skills[i].text = "[%s] %s%s" % [info["tecla"], info["nombre"], extra]
+		skills[i].modulate = Color(1.0, 0.85, 0.45) if usable else Color(0.6, 0.6, 0.65)
+		if id == "remate" and usable and a.pick(player, id):
+			skills[i].text = "[E] ¡REMÁTALO!"
+			skills[i].modulate = Color(1.0, 0.35, 0.2)
 
 
 func message(text: String) -> void:

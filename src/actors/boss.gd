@@ -28,6 +28,11 @@ func enraged() -> bool:
 	return hp < max_hp * 0.5
 
 
+func interrupt() -> void:
+	if special != "":
+		_end_special()
+
+
 func stun(time: float) -> void:
 	if special == "":
 		super(time * 0.55)

@@ -1,0 +1,42 @@
+## Saeta espectral: vuela recta hasta dar en un enemigo o en una pared.
+extends Node3D
+
+const Body = preload("res://src/actors/body.gd")
+const SPEED := 24.0
+
+var owner_fighter
+var damage := 20.0
+var direction := Vector3.FORWARD
+var travelled := 0.0
+
+
+func _ready() -> void:
+	var mat := Body.material(Color(0.4, 0.9, 1.0), 2.5)
+	Body.box(self, Vector3(0.1, 0.1, 1.1), Vector3.ZERO, mat)
+	Body.box(self, Vector3(0.28, 0.28, 0.28), Vector3(0, 0, -0.55), mat)
+	rotation.y = atan2(-direction.x, -direction.z)
+
+
+func _physics_process(delta: float) -> void:
+	var from := global_position
+	var to := from + direction * SPEED * delta
+	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 1))
+	global_position = to
+	travelled += SPEED * delta
+	for f in owner_fighter.world.fighters:
+		if f == owner_fighter or not f.is_alive():
+			continue
+		var gap: Vector3 = f.global_position - Geometry3D.get_closest_point_to_segment(f.global_position,
+			Vector3(from.x, 0, from.z), Vector3(to.x, 0, to.z))
+		gap.y = 0
+		if gap.length() < 0.8:
+			var result: String = f.take_hit(owner_fighter, damage, {"arma": "habilidad", "empuje": 4.0})
+			if result != "esquivado":
+				f.stun(0.5)
+			owner_fighter.no_fury = true
+			owner_fighter.hit_landed.emit(owner_fighter, f, result, damage)
+			owner_fighter.no_fury = false
+			queue_free()
+			return
+	if not wall.is_empty() or travelled > 18.0:
+		queue_free()

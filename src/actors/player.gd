@@ -1,13 +1,17 @@
 ## El jugador: teclado y ratón + cámara en tercera persona.
 extends "res://src/actors/fighter.gd"
 
+const Abilities = preload("res://src/actors/abilities.gd")
 const SENSITIVITY := 0.003
 
 var cam_yaw := 0.0
 var cam_pitch := -0.48
 var rig: Node3D
 var camera: Camera3D
+var shake := 0.0  # temblor de cámara en los golpes pesados
 var target  # enemigo fijado (o null)
+var abilities := Abilities.new()
+var no_fury := false  # el golpe en curso es de una habilidad
 var brain: Callable  # para pruebas automáticas: reemplaza al teclado
 
 
@@ -53,9 +57,47 @@ func _unhandled_input(event: InputEvent) -> void:
 				try_attack()
 			KEY_TAB:
 				toggle_target()
+			KEY_Q:
+				use_ability("onda")
+			KEY_E:
+				use_ability("remate")
+			KEY_R:
+				use_ability("embate")
+			KEY_F:
+				use_ability("saeta")
 			KEY_1, KEY_2, KEY_3:
 				if state == "libre":
 					equip(Weapons.ORDER[event.physical_keycode - KEY_1])
+
+
+func use_ability(id: String) -> bool:
+	var why: String = abilities.try_use(self, id)
+	if why != "" and why != "ocupado":
+		world.hud.message(why)
+	return why == ""
+
+
+func _special(delta: float) -> Vector3:
+	return abilities.update(self, delta)
+
+
+func _special_animation() -> void:
+	if abilities.current == "":
+		return
+	var info: Dictionary = abilities.DATA[abilities.current]
+	var name: String = info["anim"]
+	model.play(name, model.anim.get_animation(name).length / float(info["dura"]))
+
+
+## Durante el remate no te pueden tocar; el resto de habilidades no se interrumpen.
+func take_hit(attacker, amount: float, opts := {}) -> String:
+	if state == "especial" and abilities.current == "remate":
+		return "esquivado"
+	return super(attacker, amount, opts)
+
+
+func _unflinching(_amount: float) -> bool:
+	return state == "especial"
 
 
 func toggle_target() -> void:
@@ -78,6 +120,7 @@ func _input_dir() -> Vector3:
 
 
 func think(delta: float) -> void:
+	abilities.tick(delta)
 	if target and (not is_instance_valid(target) or not target.is_alive() or global_position.distance_to(target.global_position) > 22.0):
 		target = null
 	if brain.is_valid():
@@ -107,3 +150,6 @@ func _update_camera(delta: float) -> void:
 		cam_yaw = lerp_angle(cam_yaw, atan2(-to.x, -to.z), min(1.0, 6.0 * delta))
 	rig.global_position = global_position + Vector3(0, 2.3, 0)
 	rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
+	shake = maxf(shake - delta, 0.0)
+	camera.h_offset = sin(shake * 90.0) * shake * 0.35
+	camera.v_offset = cos(shake * 70.0) * shake * 0.35

@@ -7,6 +7,8 @@ const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
 const Model = preload("res://src/actors/model.gd")
+const Music = preload("res://src/ui/music.gd")
+const Updater = preload("res://src/ui/updater.gd")
 
 const HELP := """Asalta la fortaleza, llega a la sala del comandante y derrótalo.
 Los enemigos recuerdan: quién te venció, a quién heriste y quién huyó.
@@ -19,7 +21,13 @@ Clic izquierdo  atacar (repite para combinar)
 Clic derecho  bloquear. Justo antes del golpe = desvío
 Espacio  esquivar (no recibes daño)
 1 2 3  espada, martillo, lanza
-C  copiar la semilla    Esc  pausa
+C  copiar la semilla    Esc  pausa    M  música
+
+[b]Habilidades[/b] (gastan Furia, que se llena peleando y desviando)
+Q  Rompefilas: onda que daña y aturde a tu alrededor
+E  Remate: ejecuta a un enemigo muy herido o aturdido
+R  Carga del cuervo: te lanzas sobre el enemigo
+F  Saeta espectral: disparo a distancia que aturde
 
 [b]Armas[/b]
 Espada: rápida, tres golpes seguidos, buen bloqueo.
@@ -37,6 +45,8 @@ var ui: CanvasLayer
 var backdrop: Node3D
 var statue: Node3D
 var seed_field: LineEdit
+var music
+var updater
 
 
 func _ready() -> void:
@@ -47,6 +57,11 @@ func _ready() -> void:
 	ui = CanvasLayer.new()
 	ui.layer = 5
 	add_child(ui)
+	music = Music.new()
+	add_child(music)
+	updater = Updater.new()
+	add_child(updater)
+	updater.changed.connect(_on_update_changed)
 	show_main()
 
 
@@ -107,7 +122,7 @@ func _panel(title: String, text: String, buttons: Array, with_seed := false, cen
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.add_child(shade)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 7)
 	ui.add_child(box)
 	var wide := 760 if text.length() > 200 else 520
 	box.set_anchors_preset(Control.PRESET_CENTER if centered else Control.PRESET_CENTER_LEFT)
@@ -135,7 +150,7 @@ func _panel(title: String, text: String, buttons: Array, with_seed := false, cen
 	for b in buttons:
 		var button := Button.new()
 		button.text = b[0]
-		button.custom_minimum_size = Vector2(320, 40)
+		button.custom_minimum_size = Vector2(320, 36)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 		button.pressed.connect(b[1], CONNECT_DEFERRED)
 		box.add_child(button)
@@ -145,6 +160,7 @@ func show_main() -> void:
 	screen = "menu"
 	_end_run()
 	_show_backdrop()
+	music.play("menu")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var fort: Dictionary = chronicle.data["fortaleza"]
 	var text := "%s, nivel %d. Manda [color=#ffcc55]%s[/color].\nVictorias: %d · Muertes: %d" % [fort["nombre"], fort["nivel"],
@@ -157,10 +173,30 @@ func show_main() -> void:
 		["Los capitanes", show_enemies.bind(show_main)],
 		["Historial", show_history.bind(show_main)],
 		["Cómo jugar", func(): _panel("Cómo jugar", HELP, [["Volver", show_main]])],
+		[_music_label(), func():
+			music.toggle()
+			show_main()],
 		["Borrar crónica", confirm_wipe],
 		["Salir", func(): get_tree().quit()],
 	])
-	_panel("CICATRICES", text, buttons, true)
+	match updater.state:
+		"hay_nueva":
+			buttons.push_front(["Actualizar a " + updater.latest, updater.download])
+		"sin_acceso", "fallo":
+			buttons.insert(buttons.size() - 1, ["Abrir página de descargas", func(): OS.shell_open(Updater.PAGE)])
+	if updater.state != "descargando":
+		buttons.insert(buttons.size() - 1, ["Buscar actualizaciones", updater.check])
+	else:
+		buttons.clear()
+	_panel("CICATRICES", text + "\n" + updater.text(), buttons, updater.state != "descargando")
+
+
+func _on_update_changed() -> void:
+	if screen == "menu":
+		var typed: String = seed_field.text if is_instance_valid(seed_field) else ""
+		show_main()
+		if typed != "" and is_instance_valid(seed_field):
+			seed_field.text = typed
 
 
 func confirm_wipe() -> void:
@@ -220,6 +256,8 @@ func start(seed_text: String, resume: bool) -> void:
 	var clean := seed_text.strip_edges().to_upper().left(24)
 	run.seed_text = clean if clean != "" else SeedUtil.random_seed_text()
 	run.ended.connect(_on_run_ended, CONNECT_DEFERRED)
+	run.boss_fight.connect(music.play.bind("jefe"))
+	music.play("asalto")
 	add_child(run)
 	if not resume:
 		chronicle.log_event("Asaltas %s (semilla %s)." % [chronicle.data["fortaleza"]["nombre"], run.seed_text])
@@ -244,6 +282,7 @@ func _on_run_ended(won: bool, summary: String) -> void:
 	screen = "final"
 	_end_run()
 	_show_backdrop()
+	music.play("victoria" if won else "derrota")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	_panel("VICTORIA" if won else "HAS CAÍDO", summary + "\n\nSemilla del asalto: " + seed_text, [
 		["Nuevo asalto", func(): start("", false)],
@@ -262,6 +301,9 @@ func pause() -> void:
 		["Cómo jugar", func(): _panel("Cómo jugar", HELP, [["Volver", pause]], false, true)],
 		["Los capitanes", show_enemies.bind(pause)],
 		["Historial", show_history.bind(pause)],
+		[_music_label(), func():
+			music.toggle()
+			pause()],
 		["Guardar y salir al menú", func():
 			run.store()
 			show_main()],
@@ -275,7 +317,18 @@ func unpause() -> void:
 	_capture()
 
 
+func _music_label() -> String:
+	return "Música: sí (M)" if music.enabled else "Música: no (M)"
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_M \
+			and not get_viewport().gui_get_focus_owner() is LineEdit:
+		music.toggle()
+		if screen == "menu":
+			show_main()
+		elif screen == "pausa":
+			pause()
 	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode == KEY_ESCAPE:
 		if screen == "juego" and run and not run.over:
 			pause()

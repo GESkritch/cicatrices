@@ -23,6 +23,12 @@ func _shot(name: String) -> void:
 	root.get_texture().get_image().save_png("res://capturas/%s.png" % name)
 
 
+func _swing(weapon: String) -> void:
+	main.run.player.equip(weapon)
+	main.run.player.st = 100.0
+	main.run.player.try_attack()
+
+
 func _go(cell: Vector2i, offset := Vector3(0, 0, 5)) -> void:
 	main.run.player.global_position = Fortress.center(cell) + offset
 
@@ -60,6 +66,32 @@ func _physics_process(_delta: float) -> bool:
 			main.show_enemies(main.pause)
 		215:
 			_shot("capitanes")
+			main.unpause()
+			_go(main.run.map["start"], Vector3(0, 0, 2))
+			main.run.player.target = null
+		260:
+			_swing("espada")
+		276:
+			_shot("golpe_espada")
+		320:
+			_swing("martillo")
+		361:
+			_shot("golpe_martillo")
+		420:
+			_swing("lanza")
+		439:
+			_shot("golpe_lanza")
+		500:
+			main.run.player.abilities.fury = 100.0
+			main.run.player.use_ability("onda")
+		529:
+			_shot("habilidad_onda")
+			main.run.store()
+			main.updater.state = "hay_nueva"
+			main.updater.latest = "v9.9"
+			main.show_main()
+		560:
+			_shot("menu_completo")
 			DirAccess.remove_absolute(main.chronicle.path)
 			quit(0)
 	return false

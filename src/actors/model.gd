@@ -15,13 +15,25 @@ const BODIES := {
 }
 const HIDE := ["Sword", "Shield", "Axe", "Knife", "Crossbow", "Mug", "Throwable", "Spellbook", "Staff"]
 const LOOPS := ["Idle", "2H_Melee_Idle", "Running_A", "Walking_A", "Walking_Backwards", "Blocking", "Running_Strafe_Left", "Running_Strafe_Right"]
+## Golpes de cada arma: [animación, fracción donde pega (medida en la propia animación)].
+## El "estilo" cambia los golpes según el cuerpo: los ágiles y los brutos no pelean igual.
 const COMBOS := {
-	"espada": ["1H_Melee_Attack_Slice_Diagonal", "1H_Melee_Attack_Slice_Horizontal", "1H_Melee_Attack_Chop"],
-	"martillo": ["2H_Melee_Attack_Chop"],
-	"lanza": ["2H_Melee_Attack_Stab", "1H_Melee_Attack_Stab"],
+	"espada": {
+		"normal": [["1H_Melee_Attack_Slice_Diagonal", 0.43], ["1H_Melee_Attack_Slice_Horizontal", 0.27], ["1H_Melee_Attack_Chop", 0.56]],
+		"agil": [["Dualwield_Melee_Attack_Slice", 0.62], ["1H_Melee_Attack_Stab", 0.26], ["Dualwield_Melee_Attack_Chop", 0.4]],
+		"bruto": [["2H_Melee_Attack_Slice", 0.36], ["1H_Melee_Attack_Chop", 0.56], ["2H_Melee_Attack_Chop", 0.51]],
+	},
+	"martillo": {
+		"normal": [["2H_Melee_Attack_Chop", 0.51]],
+		"agil": [["2H_Melee_Attack_Slice", 0.36]],
+		"bruto": [["2H_Melee_Attack_Chop", 0.51], ["2H_Melee_Attack_Slice", 0.36]],
+	},
+	"lanza": {
+		"normal": [["2H_Melee_Attack_Stab", 0.26], ["1H_Melee_Attack_Stab", 0.26]],
+		"agil": [["1H_Melee_Attack_Stab", 0.26], ["2H_Melee_Attack_Stab", 0.26]],
+		"bruto": [["2H_Melee_Attack_Stab", 0.26], ["2H_Melee_Attack_Slice", 0.36]],
+	},
 }
-## Fracción de la animación donde ocurre el golpe.
-const HIT_POINT := {"espada": 0.36, "martillo": 0.45, "lanza": 0.36}
 
 var anim: AnimationPlayer
 var hand: BoneAttachment3D
@@ -33,10 +45,12 @@ var meshes: Array = []
 var flash := Body.material(Color(1, 1, 1, 0.6))
 var warn := Body.material(Color(1.0, 0.15, 0.05, 0.4))
 var current := ""
+var style := "normal"
 
 
 ## look: {"cuerpo", "color", "cicatrices": [armas], "capitan", "comandante"}
 func setup(look: Dictionary) -> void:
+	style = {"enjuto": "agil", "ladron": "agil", "mole": "bruto"}.get(look.get("cuerpo", ""), "normal")
 	var b: Dictionary = BODIES.get(look.get("cuerpo", "fornido"), BODIES["fornido"])
 	var rank := 1.3 if look.get("comandante", false) else (1.08 if look.get("capitan", false) else 1.0)
 	var inner: Node3D = load(DIR + b["modelo"]).instantiate()
@@ -162,6 +176,7 @@ func _cylinder(parent: Node3D, top: float, bottom: float, height: float, y: floa
 
 
 func play(name: String, speed := 1.0) -> void:
+	_lean(0.0, 0.0, 0.0)
 	if current != name:
 		current = name
 		anim.play(name, 0.12)
@@ -169,20 +184,46 @@ func play(name: String, speed := 1.0) -> void:
 
 
 ## Coloca la animación de ataque según el reloj del combate, para que el golpe coincida.
+## Se carga despacio y se suelta de golpe; el cuerpo acompaña según el arma.
 func attack_pose(weapon_id: String, step: int, t: float, windup: float, active: float, recovery: float) -> void:
-	var list: Array = COMBOS[weapon_id]
-	var name: String = list[step % list.size()]
+	var list: Array = COMBOS[weapon_id][style]
+	var move: Array = list[step % list.size()]
+	var name: String = move[0]
+	var hit: float = move[1]
 	if current != name:
 		current = name
-		anim.play(name, 0.08)
+		anim.play(name, 0.0)
 	anim.speed_scale = 0.0
-	var hit: float = HIT_POINT[weapon_id]
-	var k := hit * 0.8 * (t / windup)
+	var load_k := ease(clampf(t / windup, 0.0, 1.0), 0.45)  # carga
+	var swing := clampf((t - windup) / active, 0.0, 1.0)  # golpe
+	var back := clampf((t - windup - active) / recovery, 0.0, 1.0)  # vuelta
+	var k := hit * 0.7 * load_k
 	if t >= windup + active:
-		k = lerpf(hit + 0.15, 1.0, clampf((t - windup - active) / recovery, 0.0, 1.0))
+		k = lerpf(minf(hit + 0.15, 1.0), 1.0, back)
 	elif t >= windup:
-		k = lerpf(hit * 0.8, hit + 0.15, (t - windup) / active)
+		k = lerpf(hit * 0.7, minf(hit + 0.15, 1.0), swing)
 	anim.seek(clampf(k, 0.0, 1.0) * anim.get_animation(name).length, true)
+
+	# 0 → cargado (-1) → descargado (+1) → 0
+	var push := -load_k
+	if t >= windup + active:
+		push = 1.0 - back
+	elif t >= windup:
+		push = lerpf(-1.0, 1.0, swing)
+	var side := 1.0 if step % 2 == 0 else -1.0
+	match weapon_id:
+		"martillo":  # se echa atrás y cae con todo el cuerpo
+			_lean(-push * 0.28, 0.0, -maxf(push, 0.0) * 0.3)
+		"lanza":  # retrocede y se lanza a fondo
+			_lean(-maxf(push, 0.0) * 0.18, 0.0, -push * 0.45)
+		_:  # espada: giro de cadera a un lado y al otro
+			_lean(-maxf(push, 0.0) * 0.1, -push * side * 0.3, -maxf(push, 0.0) * 0.15)
+
+
+func _lean(tilt: float, twist: float, forward: float) -> void:
+	rotation.x = tilt
+	rotation.y = twist
+	position.z = forward
 
 
 func replay() -> void:

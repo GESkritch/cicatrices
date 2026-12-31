@@ -9,6 +9,15 @@ Asaltas una fortaleza y sus capitanes te recuerdan.
 2. Descarga `Cicatrices.exe` y ábrelo.
 3. Si Windows muestra «Windows protegió su PC», pulsa **Más información → Ejecutar de todas formas** (el programa no está firmado).
 
+### Actualizar
+
+Al abrir, el menú muestra tu versión y comprueba si hay una nueva. Si la hay, aparece
+**Actualizar**: descarga, reemplaza el `.exe` y lo vuelve a abrir. La partida no se pierde.
+
+Como el repositorio es privado, para esto el PC necesita [GitHub CLI](https://cli.github.com)
+con tu sesión (`winget install GitHub.cli` y `gh auth login`). Sin eso, el menú ofrece
+**Abrir página de descargas**.
+
 ## Abrir el proyecto para programar
 
 ```
@@ -30,8 +39,16 @@ La primera vez, Godot tarda un poco en importar los modelos.
 | Espacio | esquivar |
 | Tab o botón central | fijar enemigo |
 | 1 2 3 | espada, martillo, lanza |
+| Q | Rompefilas: onda que daña y aturde alrededor (35 de Furia) |
+| E | Remate: ejecuta a un enemigo muy herido o aturdido (45) |
+| R | Carga del cuervo: te lanzas sobre el enemigo (30) |
+| F | Saeta espectral: disparo que aturde (20) |
+| M | música sí/no |
 | C | copiar la semilla |
 | Esc | pausa |
+
+La barra naranja es la **Furia**: sube al golpear, al recibir golpes y sobre todo al desviar.
+El comandante no muere de un remate: pierde una buena parte de su vida.
 
 ## Cómo probar cada etapa
 
@@ -61,4 +78,5 @@ El combate en sí depende de lo que hagas en cada momento.
 ## Créditos
 
 Modelos 3D de [Kay Lousberg (KayKit)](https://kaylousberg.com), licencia CC0: aventureros, esqueletos y mazmorra.
-Las licencias están en `assets/kaykit`. Los sonidos los genera el propio juego.
+Las licencias están en `assets/kaykit`. Los sonidos los genera el propio juego y la música
+es original, compuesta con `python tools/musica.py`.

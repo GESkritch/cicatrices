@@ -8,6 +8,8 @@ const Fortress = preload("res://src/world/fortress.gd")
 const Hud = preload("res://src/ui/hud.gd")
 const Sfx = preload("res://src/ui/sfx.gd")
 const Body = preload("res://src/actors/body.gd")
+const SwingFx = preload("res://src/world/swing_fx.gd")
+const Bolt = preload("res://src/world/bolt.gd")
 const MapGen = preload("res://src/core/map_gen.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
@@ -16,6 +18,7 @@ const SeedUtil = preload("res://src/core/seed_util.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 
 signal ended(won: bool, summary: String)
+signal boss_fight
 
 var seed_text := "PRUEBA"
 var chronicle  # Chronicle
@@ -38,6 +41,7 @@ var end_t := -1.0
 var won := false
 var over := false
 var sealed := false
+var freeze_until := 0  # pausa brevísima al conectar un golpe fuerte (milisegundos reales)
 
 
 func _ready() -> void:
@@ -305,7 +309,52 @@ func discover(foe, key: String, text: String) -> void:
 	foe.data[key] = true
 
 
+func on_finisher(foe) -> void:
+	hitstop(170)
+	player.shake = 0.35
+	float_text(foe.global_position + Vector3(0, 3.0, 0), "¡REMATE!", Color(1.0, 0.5, 0.2))
+	sparks(foe.global_position + Vector3(0, 1.4, 0), Color(1.0, 0.8, 0.3), 45, 9.0)
+	sfx.play("golpazo")
+
+
+func shoot(from_fighter, damage: float) -> void:
+	var bolt = Bolt.new()
+	bolt.owner_fighter = from_fighter
+	bolt.damage = damage
+	bolt.direction = from_fighter.forward()
+	bolt.position = from_fighter.global_position + Vector3(0, 1.2, 0) + from_fighter.forward() * 0.4
+	add_child(bolt)
+	sfx.play("desvio")
+
+
+func hitstop(msec: int) -> void:
+	if DisplayServer.get_name() == "headless":
+		return
+	freeze_until = maxi(freeze_until, Time.get_ticks_msec() + msec)
+	Engine.time_scale = 0.05
+
+
+func _exit_tree() -> void:
+	Engine.time_scale = 1.0
+
+
+## La Furia sube al golpear, al aguantar y sobre todo al desviar.
+func _gain_fury(attacker, victim, result: String) -> void:
+	if attacker == player and not player.no_fury and result in ["golpe", "roto"]:
+		player.abilities.gain(9.0)
+	elif victim == player and result == "desvio":
+		player.abilities.gain(25.0)
+	elif victim == player and result in ["golpe", "roto", "bloqueado"]:
+		player.abilities.gain(4.0)
+
+
 func _on_hit(attacker, victim, result: String, amount: float) -> void:
+	_gain_fury(attacker, victim, result)
+	if attacker == player and result in ["golpe", "roto"]:
+		var last: bool = player.combo_step == int(player.weapon["combo"]) - 1
+		hitstop(90 if player.weapon_id == "martillo" else (75 if last else 40))
+	elif result == "desvio":
+		hitstop(90)
 	var at: Vector3 = victim.global_position + Vector3(0, 1.3, 0)
 	match result:
 		"golpe", "roto":
@@ -399,6 +448,7 @@ func _physics_process(delta: float) -> void:
 			fortress.seal(room, true)
 			hud.message("Las rejas caen detrás de ti.")
 			sfx.play("golpazo")
+			boss_fight.emit()
 	var info: Dictionary = map["rooms"].get(room, {})
 	if not info.is_empty() and player.global_position.distance_to(Fortress.center(room)) < 2.4 and not used.has(room):
 		if info["type"] == "fuente" and player.hp < player.max_hp:
@@ -433,8 +483,22 @@ func _enter(cell: Vector2i) -> void:
 	store()
 
 
+func swing_fx(f) -> void:
+	var last: bool = int(f.weapon["combo"]) > 1 and f.combo_step == int(f.weapon["combo"]) - 1
+	SwingFx.spawn(self, f, last)
+	if f.weapon_id == "martillo":
+		sfx.play("golpazo")
+		sparks(f.global_position + f.forward() * 2.0 + Vector3(0, 0.15, 0), Color(0.55, 0.45, 0.32), 30, 6.0)
+		if f == player:
+			player.shake = 0.25
+	else:
+		sfx.play("tajo")
+
+
 func shockwave(at: Vector3, radius: float) -> void:
+	player.shake = 0.3
 	sfx.play("golpazo")
+	SwingFx.ring(self, at, radius)
 	sparks(at + Vector3(0, 0.3, 0), Color(1.0, 0.5, 0.1), int(radius * 25), radius * 2.0)
 
 
@@ -508,6 +572,10 @@ func _describe(foe) -> String:
 
 
 func _process(_delta: float) -> void:
+	if freeze_until > 0 and Time.get_ticks_msec() >= freeze_until:
+		freeze_until = 0
+		Engine.time_scale = 1.0
+	hud.show_abilities(player)
 	hud.hp_bar.ratio = player.hp / player.max_hp
 	hud.st_bar.ratio = player.st / player.max_st
 	hud.weapon_label.text = "Arma: %s   [1] Espada  [2] Martillo  [3] Lanza" % player.weapon["nombre"]

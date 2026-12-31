@@ -37,6 +37,9 @@ var dodge_dir := Vector3.ZERO
 var regen_delay := 0.0
 var knock := Vector3.ZERO
 var flash_t := 0.0
+var fx_done := false  # la estela del golpe actual ya se dibujó
+var react_t := 0.0  # reacción breve al bloquear o desviar
+var react_anim := ""
 
 var model: Node3D
 
@@ -106,6 +109,7 @@ func _start_attack() -> void:
 	state_t = 0.0
 	queued = false
 	blocking = false
+	fx_done = false
 	swing_id += 1
 	already_hit = {}
 	if model:
@@ -175,6 +179,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	if blocking and frontal and not opts.get("sin_bloqueo", false):
 		if block_t < 0.17 and not opts.get("imparable", false):
 			attacker.stun(1.0)
+			_react_with("Block_Attack", 0.35)
 			return "desvio"
 		if opts.get("rompe_guardia", false):
 			result = "roto"
@@ -185,6 +190,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 			_spend(amount * 1.1)
 			amount *= 1.0 - float(weapon["bloqueo"])
 			result = "bloqueado" if st > 0.0 else "roto"
+			_react_with("Block_Hit", 0.25)
 	hp -= amount
 	flash_t = 0.12
 	if from.length() > 0.01:
@@ -197,6 +203,11 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	elif result == "golpe" and not (state == "ataque" and weapon["firme"]) and not _unflinching(amount):
 		stun(0.28)
 	return result
+
+
+func _react_with(animation: String, time: float) -> void:
+	react_anim = animation
+	react_t = time
 
 
 func _unflinching(_amount: float) -> bool:
@@ -282,6 +293,9 @@ func _physics_process(delta: float) -> void:
 			var active: float = weapon["golpe"]
 			if state_t >= w and state_t < w + active:
 				move = forward() * float(weapon["paso"])
+				if not fx_done:
+					fx_done = true
+					world.swing_fx(self)
 				_strike()
 			elif state_t >= w + active:
 				if queued and combo_step < int(weapon["combo"]) - 1 and state_t > w + active + 0.08 and st > 1.0:
@@ -310,6 +324,7 @@ func _animate(delta: float) -> void:
 	if not model:
 		return
 	flash_t -= delta
+	react_t -= delta
 	var warning := team != 0 and state == "ataque" and state_t < windup_time()
 	model.overlay(flash_t > 0.0, warning)
 	var heavy := weapon_id != "espada"
@@ -329,7 +344,9 @@ func _animate(delta: float) -> void:
 		_:
 			var real := get_real_velocity()
 			real.y = 0
-			if blocking:
+			if react_t > 0.0:
+				model.play(react_anim, 1.6)
+			elif blocking:
 				model.play("Blocking")
 			elif real.length() > 3.0:
 				model.play("Running_A", real.length() / 5.4)
