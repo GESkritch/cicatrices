@@ -24,6 +24,8 @@ var remote_input := {"move": Vector3.ZERO, "sprint": false, "block": false, "yaw
 var send: Callable  # en el PC del invitado las acciones viajan al anfitrión
 var frozen := false  # hay un menú abierto en partida de dos
 var fake_input := {}  # para las pruebas automáticas
+const POISE := 1.4
+var poise_t := 0.0
 var hero := {}
 var shake := 0.0  # temblor de cámara en los golpes pesados
 var target  # enemigo fijado (o null)
@@ -291,13 +293,15 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	if boons.has("voluntad") and hp < max_hp * 0.3:
 		amount *= 0.6
 	var result := super(attacker, amount, opts)
+	if result == "golpe" and state == "aturdido":
+		poise_t = POISE  # tras un golpe, un momento sin volver a aturdirte: da para escapar
 	if boons.has("venganza") and result in ["golpe", "roto"]:
 		venganza_t = 4.0
 	return result
 
 
 func _unflinching(_amount: float) -> bool:
-	return state == "especial"
+	return state == "especial" or poise_t > 0.0
 
 
 ## Las mejoras, la maestría y el elemento cambian lo que pega cada golpe del arma.
@@ -575,6 +579,7 @@ func _input_dir() -> Vector3:
 
 
 func think(delta: float) -> void:
+	poise_t = maxf(poise_t - delta, 0.0)
 	abilities.tick(delta, self)
 	_boon_timers(delta)
 	_replay_buffer(delta)

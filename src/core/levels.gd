@@ -55,9 +55,9 @@ static func warning(level: int) -> float:
 
 ## Cuántos enemigos pueden atacar a la vez, además de uno por jugador.
 static func attackers(level: int) -> int:
-	if level < 3:
+	if level < 6:
 		return 1
-	return 2 if level < 12 else 3
+	return 2 if level < 14 else 3
 
 
 ## Guardias por sala: [mínimo, máximo].

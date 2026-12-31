@@ -148,6 +148,17 @@ func show_join() -> void:
 	_room_list.add_theme_constant_override("separation", 8)
 	_room_list.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_child(_room_list)
+	var typed := LineEdit.new()
+	typed.name = "Invite"
+	typed.placeholder_text = "Escribe o pega el código (XXXX-XXXX-XXX)"
+	typed.custom_minimum_size = Vector2(420, 44)
+	typed.size_flags_horizontal = SIZE_SHRINK_CENTER
+	typed.text_submitted.connect(_join_text)
+	body.add_child(typed)
+	var go := _button("Entrar con ese código", func(): _join_text(typed.text))
+	go.custom_minimum_size = Vector2(260, 44)
+	go.size_flags_horizontal = SIZE_SHRINK_CENTER
+	body.add_child(go)
 	var paste := _button("Pegar invitación", _paste_invite)
 	paste.custom_minimum_size = Vector2(230, 46)
 	paste.size_flags_horizontal = SIZE_SHRINK_CENTER
@@ -335,7 +346,19 @@ func _join_invite(data: Dictionary) -> void:
 	if not net:
 		return
 	net.port = data["puerto"]
-	_join(data["direcciones"], data["codigo"])
+	var addresses: Array = []
+	for room in net.discovered_rooms():  # si su sala se ve en tu red, esa dirección va primero
+		if room.get("codigo") == data["codigo"]:
+			addresses.append(room.get("direccion"))
+	_join(addresses + data["direcciones"], data["codigo"])
+
+
+func _join_text(text: String) -> void:
+	var data := Invite.decode(text)
+	if data.is_empty():
+		_on_status("Ese código no es válido: revisa que esté completo (11 letras y números).")
+		return
+	_join_invite(data)
 
 
 func _paste_invite() -> void:

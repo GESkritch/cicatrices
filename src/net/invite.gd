@@ -60,6 +60,53 @@ static func _unbase32(text: String) -> PackedByteArray:
 	return out if out.size() == 20 and bits == 0 else PackedByteArray()
 
 
+## Código corto (XXXX-XXXX-XXX): una sola dirección, la primera de la lista, y el puerto de siempre.
+static func _short(octets: Array, code: int) -> String:
+	var value := 0
+	for octet in octets:
+		value = (value << 8) | int(octet)
+	value = (value << 14) | code
+	var bytes := PackedByteArray()
+	for i in 6:
+		bytes.append((value >> (40 - i * 8)) & 255)
+	var number := (value << 8) | (_crc16(bytes) & 255)
+	var out := ""
+	for _i in 11:
+		out = ALPHABET.substr(number % ALPHABET.length(), 1) + out
+		number /= ALPHABET.length()
+	return "%s-%s-%s" % [out.substr(0, 4), out.substr(4, 4), out.substr(8, 3)]
+
+
+static func _decode_short(text: String) -> Dictionary:
+	var pattern := RegEx.new()
+	var c := "[%s]" % ALPHABET
+	pattern.compile("(?<![A-Z0-9])(%s{4})-(%s{4})-(%s{3})(?![A-Z0-9])" % [c, c, c])
+	var candidates: Array = pattern.search_all(text).map(func(m): return m.get_string(1) + m.get_string(2) + m.get_string(3))
+	candidates.append(text.replace("-", "").replace(" ", "").strip_edges())  # escrito a mano, sin guiones
+	for symbols in candidates:
+		if symbols.length() != 11:
+			continue
+		var number := 0
+		var bad := false
+		for character in symbols:
+			var digit := ALPHABET.find(character)
+			bad = bad or digit < 0
+			number = number * ALPHABET.length() + digit
+		if bad or number >= (1 << 54):
+			continue
+		var value := number >> 8
+		var bytes := PackedByteArray()
+		for i in 6:
+			bytes.append((value >> (40 - i * 8)) & 255)
+		var code := value & 0x3FFF
+		var first := (value >> 38) & 255
+		if (_crc16(bytes) & 255) != (number & 255) or code > 9999 or first == 0 or first >= 224:
+			continue
+		var address := "%d.%d.%d.%d" % [first, (value >> 30) & 255, (value >> 22) & 255, (value >> 14) & 255]
+		return {"direcciones": [address], "codigo": "%04d" % code, "puerto": DEFAULT_PORT}
+	return {}
+
+
 static func encode(addresses: Array, code: String, port := DEFAULT_PORT) -> String:
 	if not (code.length() == 4 and code.is_valid_int() and port is int and port >= 1 and port <= 65535):
 		return ""
@@ -75,6 +122,8 @@ static func encode(addresses: Array, code: String, port := DEFAULT_PORT) -> Stri
 			break
 	if valid.is_empty():
 		return ""
+	if port == DEFAULT_PORT:
+		return _short(_octets(valid[0]), int(code))
 	var bytes := PackedByteArray([1, valid.size()])
 	for i in 3:
 		var octets: Array = _octets(valid[i]) if i < valid.size() else [0, 0, 0, 0]
@@ -104,7 +153,7 @@ static func decode(text: String) -> Dictionary:
 	while true:
 		var prefix := upper.find("CZ", seek)
 		if prefix < 0:
-			return {}
+			return _decode_short(upper)
 		var index := prefix + 2
 		while index < upper.length() and (upper[index] == "-" or upper[index] == " " or upper[index] == "\n" or upper[index] == "\t"):
 			index += 1

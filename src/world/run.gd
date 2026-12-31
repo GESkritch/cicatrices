@@ -549,9 +549,14 @@ func _spawn_enemies() -> void:
 			amount += 2
 		if cell in placed.values():
 			amount -= 1
+		var packs := 0  # una manada por sala (dos desde el nivel 12): que no te encierren
 		for i in mini(amount, SPOTS.size()):
 			var job := newest if i == 0 and not showcase.is_empty() and cell == showcase[0] else ""
 			var soldier := _soldier("s%d_%d" % [info["index"], i], rr, job)
+			if int(Foes.DATA[soldier["tipo"]].get("manada", 0)) > 0:
+				packs += 1
+				if packs > (1 if level < 12 else 2):
+					soldier = _soldier("s%d_%d" % [info["index"], i], rr, "soldado")
 			_spawn(soldier, cell, SPOTS[i])
 			_spawn_pack(soldier, cell, SPOTS[i], rr)
 	boss = _spawn(chronicle.commander(), map["boss"], Vector3(0, 0, -4), true)
@@ -732,7 +737,8 @@ func safe_point(from: Vector3, to: Vector3) -> Vector3:
 func may_attack(who) -> bool:
 	var busy := 0
 	for f in fighters:
-		if f != who and f.team != 0 and f.state == "ataque" and not f.dueling():
+		# Los saltos y embestidas también ocupan turno.
+		if f != who and f.team != 0 and f.state in ["ataque", "especial"] and f.special != "aullido" and not f.dueling():
 			busy += 1
 	return busy < players.size() + Levels.attackers(level)
 

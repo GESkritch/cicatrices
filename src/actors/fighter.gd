@@ -275,6 +275,8 @@ func stun(time: float) -> void:
 	if state == "muerto":
 		return
 	end_move()
+	if state == "esquiva":
+		collision_mask = 3
 	state = "aturdido"
 	state_t = 0.0
 	stun_time = time
@@ -605,9 +607,11 @@ func _physics_process(delta: float) -> void:
 		"ataque":
 			step = _attack_step()
 		"esquiva":
+			collision_mask = 1  # al esquivar se pasa entre los enemigos: siempre hay salida
 			step = dodge_dir * 11.0 * (1.0 - state_t / 0.55)
 			if state_t >= 0.42:
 				state = "libre"
+				collision_mask = 3
 		"especial":
 			step = _special(delta)
 		"aturdido":

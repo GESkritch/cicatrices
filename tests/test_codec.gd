@@ -119,6 +119,14 @@ func _test_invite() -> void:
 		changed = changed.substr(0, at) + replacement + changed.substr(at + 1)
 		_check(Invite.decode(changed).is_empty(), "No detectó una invitación mal escrita")
 	_check(Invite.decode("CZ-AAAA").is_empty(), "Aceptó una invitación incompleta")
+	var short := Invite.encode(["181.43.200.7", "192.168.1.5"], "9871")
+	_check(short.length() == 13, "El código corto no mide 13: %s" % short)
+	for text in [short, short.to_lower(), short.replace("-", ""), "entra: " + short + " dale"]:
+		var got := Invite.decode(text)
+		_check(got.get("direcciones") == ["181.43.200.7"] and got.get("codigo") == "9871", "No leyó el código corto: " + text)
+	var wrong := ("3" if short[0] == "2" else "2") + short.substr(1)
+	_check(Invite.decode(wrong).get("direcciones") != ["181.43.200.7"], "No notó un código corto mal escrito")
+	_check(Invite.decode("hola, te mando el juego").is_empty(), "Tomó un texto cualquiera por código")
 
 
 func _test_lobby() -> void:
