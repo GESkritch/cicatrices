@@ -3,7 +3,7 @@
 extends CharacterBody3D
 
 const Weapons = preload("res://src/core/weapons.gd")
-const Body = preload("res://src/actors/body.gd")
+const Model = preload("res://src/actors/model.gd")
 
 signal died(fighter, killer)
 signal hit_landed(attacker, victim, result, amount)
@@ -39,9 +39,6 @@ var knock := Vector3.ZERO
 var flash_t := 0.0
 
 var model: Node3D
-var hand: Node3D
-var weapon_model: Node3D
-var shield_fx: MeshInstance3D
 
 
 func _ready() -> void:
@@ -59,14 +56,9 @@ func _ready() -> void:
 func set_look(look: Dictionary) -> void:
 	if model:
 		model.queue_free()
-	model = Body.build(look)
+	model = Model.new()
 	add_child(model)
-	hand = Node3D.new()
-	hand.position = Vector3(0.48, 1.1, 0)
-	model.add_child(hand)
-	shield_fx = Body.box(model, Vector3(0.9, 0.9, 0.05), Vector3(0, 1.15, -0.6), Body.material(Color(0.5, 0.75, 1.0), 0.8))
-	shield_fx.transparency = 0.65
-	shield_fx.visible = false
+	model.setup(look)
 	equip(weapon_id)
 
 
@@ -74,11 +66,8 @@ func equip(id: String) -> void:
 	weapon_id = id
 	weapon = Weapons.get_data(id)
 	combo_step = 0
-	if hand:
-		if weapon_model:
-			weapon_model.queue_free()
-		weapon_model = Body.build_weapon(id)
-		hand.add_child(weapon_model)
+	if model:
+		model.equip(id, team == 0)
 
 
 func forward() -> Vector3:
@@ -119,6 +108,8 @@ func _start_attack() -> void:
 	blocking = false
 	swing_id += 1
 	already_hit = {}
+	if model:
+		model.replay()
 	_spend(float(weapon["coste"]))
 
 
@@ -218,6 +209,9 @@ func die(killer) -> void:
 	blocking = false
 	collision_layer = 0
 	collision_mask = 1
+	if model:
+		model.overlay(false, false)
+		model.play("Death_A")
 	died.emit(self, killer)
 
 
@@ -259,10 +253,6 @@ func think(_delta: float) -> void:
 func _physics_process(delta: float) -> void:
 	if state == "muerto":
 		state_t += delta
-		if model:
-			model.rotation.x = lerp(model.rotation.x, PI / 2, 8.0 * delta)
-		if shield_fx:
-			shield_fx.visible = false
 		return
 	wish = Vector3.ZERO
 	think(delta)
@@ -306,35 +296,31 @@ func _physics_process(delta: float) -> void:
 
 
 func _animate(delta: float) -> void:
-	if not hand:
+	if not model:
 		return
 	flash_t -= delta
-	var yaw := 0.0
-	var pitch := 25.0
-	var push := 0.0
-	if state == "ataque":
-		var w := windup_time()
-		var k: float = clamp(state_t / w, 0.0, 1.0)
-		var g: float = clamp((state_t - w) / float(weapon["golpe"]), 0.0, 1.0)
-		var side := -1.0 if combo_step % 2 == 1 else 1.0
-		match weapon_id:
-			"martillo":
-				pitch = lerp(25.0, 110.0, k) if state_t < w else lerp(110.0, -35.0, g)
-			"lanza":
-				pitch = 0.0
-				push = lerp(0.0, 0.7, k) if state_t < w else lerp(0.7, -0.9, g)
-			_:
-				yaw = lerp(0.0, -100.0 * side, k) if state_t < w else lerp(-100.0 * side, 100.0 * side, g)
-				pitch = 5.0
-	elif blocking:
-		yaw = 75.0
-		pitch = 10.0
-	elif state == "aturdido":
-		pitch = -50.0
-	var speed := 30.0 if state == "ataque" else 12.0
-	hand.rotation.y = lerp(hand.rotation.y, deg_to_rad(yaw), min(1.0, speed * delta))
-	hand.rotation.x = lerp(hand.rotation.x, deg_to_rad(pitch), min(1.0, speed * delta))
-	hand.position.z = push
-	model.rotation.x = -0.45 if state == "esquiva" else (0.2 if state == "aturdido" else 0.0)
-	model.position.x = sin(state_t * 60.0) * 0.06 if flash_t > 0.0 else 0.0
-	shield_fx.visible = blocking
+	var warning := team != 0 and state == "ataque" and state_t < windup_time()
+	model.overlay(flash_t > 0.0, warning)
+	var heavy := weapon_id != "espada"
+	match state:
+		"ataque":
+			model.attack_pose(weapon_id, combo_step, state_t, windup_time(), float(weapon["golpe"]), float(weapon["recuperar"]))
+		"esquiva":
+			var local := global_transform.basis.inverse() * dodge_dir
+			var side := "Dodge_Forward" if local.z < 0.0 else "Dodge_Backward"
+			if absf(local.x) > absf(local.z):
+				side = "Dodge_Right" if local.x > 0.0 else "Dodge_Left"
+			model.play(side, 1.0)
+		"aturdido":
+			model.play("Hit_A", 0.8)
+		_:
+			var real := get_real_velocity()
+			real.y = 0
+			if blocking:
+				model.play("Blocking")
+			elif real.length() > 3.0:
+				model.play("Running_A", real.length() / 5.4)
+			elif real.length() > 0.4:
+				model.play("Walking_A")
+			else:
+				model.play("2H_Melee_Idle" if heavy else "Idle")

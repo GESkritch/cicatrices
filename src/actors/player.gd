@@ -4,7 +4,7 @@ extends "res://src/actors/fighter.gd"
 const SENSITIVITY := 0.003
 
 var cam_yaw := 0.0
-var cam_pitch := -0.35
+var cam_pitch := -0.48
 var rig: Node3D
 var camera: Camera3D
 var target  # enemigo fijado (o null)
@@ -18,12 +18,12 @@ func _ready() -> void:
 	max_hp = 120.0
 	hp = max_hp
 	base_speed = 5.4
-	set_look({"cuerpo": "fornido", "color": Color(0.2, 0.45, 0.95)})
+	set_look({"cuerpo": "caballero", "color": Color(0.25, 0.55, 1.0)})
 	rig = Node3D.new()
 	rig.top_level = true
 	add_child(rig)
 	var arm := SpringArm3D.new()
-	arm.spring_length = 6.0
+	arm.spring_length = 7.0
 	arm.collision_mask = 1
 	arm.margin = 0.3
 	rig.add_child(arm)
@@ -105,5 +105,5 @@ func _update_camera(delta: float) -> void:
 	if target and is_instance_valid(target):
 		var to: Vector3 = target.global_position - global_position
 		cam_yaw = lerp_angle(cam_yaw, atan2(-to.x, -to.z), min(1.0, 6.0 * delta))
-	rig.global_position = global_position + Vector3(0, 1.8, 0)
+	rig.global_position = global_position + Vector3(0, 2.3, 0)
 	rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
