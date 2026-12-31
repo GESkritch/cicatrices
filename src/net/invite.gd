@@ -1,6 +1,7 @@
 ## Invitación corta con direcciones IPv4, puerto, código y suma de control.
 extends RefCounted
 
+const Punch = preload("res://src/net/punch.gd")
 const DEFAULT_PORT := 24565
 const ALPHABET := "23456789ABCDEFGHJKMNPQRSTUVWXYZ"
 
@@ -145,10 +146,25 @@ static func encode(addresses: Array, code: String, port := DEFAULT_PORT) -> Stri
 	return "CZ-" + "-".join(groups)
 
 
+static func _decode_room(text: String) -> Dictionary:
+	var pattern := RegEx.new()
+	var c := "[%s]" % ALPHABET
+	pattern.compile("(?<![A-Z0-9-])(%s{4})-(%s{4})(?![A-Z0-9-])" % [c, c])
+	var candidates: Array = pattern.search_all(text).map(func(m): return m.get_string(1) + m.get_string(2))
+	candidates.append(text.replace("-", "").replace(" ", "").strip_edges())
+	for key in candidates:
+		if Punch.valid_key(key):
+			return {"sala": key, "direcciones": [], "codigo": "", "puerto": DEFAULT_PORT}
+	return {}
+
+
 static func decode(text: String) -> Dictionary:
 	if not text is String or text.length() > 1000:
 		return {}
 	var upper := text.to_upper()
+	var room := _decode_room(upper)
+	if not room.is_empty():
+		return room
 	var seek := 0
 	while true:
 		var prefix := upper.find("CZ", seek)

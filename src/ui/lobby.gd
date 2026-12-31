@@ -150,7 +150,7 @@ func show_join() -> void:
 	body.add_child(_room_list)
 	var typed := LineEdit.new()
 	typed.name = "Invite"
-	typed.placeholder_text = "Escribe o pega el código (XXXX-XXXX-XXX)"
+	typed.placeholder_text = "Escribe o pega el código (XXXX-XXXX)"
 	typed.custom_minimum_size = Vector2(420, 44)
 	typed.size_flags_horizontal = SIZE_SHRINK_CENTER
 	typed.text_submitted.connect(_join_text)
@@ -345,6 +345,11 @@ func _copy_invite() -> void:
 func _join_invite(data: Dictionary) -> void:
 	if not net:
 		return
+	if data.has("sala"):
+		net.port = data["puerto"]
+		if net.join_room(data["sala"]):
+			show_wait()
+		return
 	net.port = data["puerto"]
 	var addresses: Array = []
 	for room in net.discovered_rooms():  # si su sala se ve en tu red, esa dirección va primero
@@ -356,7 +361,7 @@ func _join_invite(data: Dictionary) -> void:
 func _join_text(text: String) -> void:
 	var data := Invite.decode(text)
 	if data.is_empty():
-		_on_status("Ese código no es válido: revisa que esté completo (11 letras y números).")
+		_on_status("Ese código no es válido: revisa que esté completo (8 letras y números).")
 		return
 	_join_invite(data)
 

@@ -127,6 +127,12 @@ func _test_invite() -> void:
 	var wrong := ("3" if short[0] == "2" else "2") + short.substr(1)
 	_check(Invite.decode(wrong).get("direcciones") != ["181.43.200.7"], "No notó un código corto mal escrito")
 	_check(Invite.decode("hola, te mando el juego").is_empty(), "Tomó un texto cualquiera por código")
+	var Punch = load("res://src/net/punch.gd")
+	var key: String = Punch.new_key()
+	for text in [Punch.pretty(key), Punch.pretty(key).to_lower(), key, "entra " + Punch.pretty(key) + " ya"]:
+		_check(Invite.decode(text).get("sala") == key, "No leyó el código de sala: " + text)
+	var bad := key.left(7) + ("3" if key[7] == "2" else "2")
+	_check(not Invite.decode(bad).has("sala"), "Aceptó un código de sala mal escrito")
 
 
 func _test_lobby() -> void:

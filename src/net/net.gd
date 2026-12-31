@@ -8,6 +8,7 @@ const Check = preload("res://src/net/check.gd")
 const Invite = preload("res://src/net/invite.gd")
 const Codec = preload("res://src/net/codec.gd")
 const Discovery = preload("res://src/net/discovery.gd")
+const Punch = preload("res://src/net/punch.gd")
 
 const MAX_PLAYERS := 4
 const PORT := 24565
@@ -30,6 +31,18 @@ var hero := {}
 var profile := {}
 var use_upnp := true
 var use_discovery := true
+var use_punch := DisplayServer.get_name() != "headless"  # redes distintas, sin abrir puertos
+var room_key := ""  # el código de sala de 8 letras
+var _punch
+var _punch_targets: Array = []  # anfitrión: [ip, puerto, envíos que quedan]
+var _punch_t := 0.0
+var _keep_t := 0.0
+var _stun_ip := ""
+var _my_public: Array = []
+var _my_id := ""
+var _knock_t := 0.0
+var _knock_left := 0.0
+var _local_port := 0
 var room_mode := "cooperativo"
 
 var upnp: UPNP
@@ -80,6 +93,8 @@ func _connect_network_signals() -> void:
 
 func host() -> bool:
 	close()
+	# La dirección pública se pregunta antes de que la partida ocupe el puerto.
+	var public: Array = Punch.public_endpoint(port) if use_punch else []
 	var peer := ENetMultiplayerPeer.new()
 	if peer.create_server(port, MAX_PLAYERS - 1) != OK:
 		status.emit("No se pudo abrir la sala. Revisa si el puerto ya está ocupado.")
@@ -94,6 +109,12 @@ func host() -> bool:
 	_guest_data[0] = {"heroe": hero.duplicate(true), "perfil": profile.duplicate(true)}
 	_roster_cache = roster()
 	_start_discovery()
+	if not public.is_empty():
+		_my_public = public
+		room_key = Punch.new_key()
+		_punch = Punch.new()
+		_punch.open(room_key, "h")
+		_stun_ip = IP.resolve_hostname(Punch.STUN[0][0], IP.TYPE_IPV4)
 	invite_ready.emit(invite())
 	status.emit("Sala abierta. Comparte la invitación con tus amigos.")
 	if use_upnp and DisplayServer.get_name() != "headless":
@@ -155,6 +176,8 @@ static func local_addresses() -> Array:
 
 
 func invite() -> String:
+	if role == "anfitrion" and room_key != "":
+		return Punch.pretty(room_key)
 	var addresses: Array = []
 	if not _public_address.is_empty():
 		addresses.append(_public_address)
@@ -188,12 +211,17 @@ func join(addresses: Array, room_code: String) -> bool:
 func _try_next_address() -> bool:
 	_attempt_active = false
 	if _search_index >= _search_addresses.size():
-		_fail("No se pudo conectar con ninguna dirección de la invitación.")
+		_fail("No se pudo conectar con ninguna dirección de la invitación." if room_key == "" else
+			"Se encontró la sala, pero las redes no dejan conectar directo. Prueben que la sala la cree el otro, o instalen los dos Radmin VPN.")
 		return false
 	var address: String = _search_addresses[_search_index]
 	_search_index += 1
+	if multiplayer.multiplayer_peer is ENetMultiplayerPeer:
+		multiplayer.multiplayer_peer.close()  # suelta el puerto antes de reintentar
 	var peer := ENetMultiplayerPeer.new()
-	var result := peer.create_client(address, port)
+	var target := address.split(":")
+	var result := peer.create_client(target[0], int(target[1]) if target.size() == 2 else port,
+		0, 0, 0, _local_port if target.size() == 2 else 0)
 	if result != OK:
 		return _try_next_address()
 	peer.get_host().compress(ENetConnection.COMPRESS_RANGE_CODER)
@@ -213,6 +241,16 @@ func close() -> void:
 		upnp.delete_port_mapping(port, "UDP")
 		upnp = null
 	_public_address = ""
+	if _punch:
+		_punch.close()
+		_punch = null
+	room_key = ""
+	_punch_targets.clear()
+	_my_public = []
+	_knock_left = 0.0
+	_local_port = 0
+	_stun_ip = ""
+	_keep_t = 0.0
 	if _discovery:
 		_discovery.stop()
 		_discovery = null
@@ -429,6 +467,8 @@ func _discovery_announcement() -> void:
 
 
 func _process(delta: float) -> void:
+	if _punch:
+		_poll_punch(delta)
 	if role == "anfitrion" and multiplayer.multiplayer_peer is ENetMultiplayerPeer:
 		var active_peers := multiplayer.get_peers()
 		for id in _id_to_slot.keys():
@@ -669,6 +709,91 @@ func _loadout(look, profile_data) -> void:
 	var player_slot: int = _id_to_slot[id]
 	_guest_data[player_slot] = {"heroe": Hero.clean(look), "perfil": Profile.clean(profile_data)}
 	_broadcast_roster()
+
+
+## Entrar con el código de sala: se avisa al anfitrión y se espera su dirección.
+func join_room(key: String) -> bool:
+	close()
+	if not Punch.valid_key(key):
+		status.emit("Ese código de sala no es válido.")
+		return false
+	_local_port = randi_range(30000, 60000)
+	_my_public = Punch.public_endpoint(_local_port)
+	role = "invitado"
+	hero = Hero.clean(hero)
+	profile = Profile.clean(profile)
+	room_key = key
+	_my_id = Crypto.new().generate_random_bytes(8).hex_encode()
+	_punch = Punch.new()
+	_punch.open(key, _my_id)
+	_knock_left = 15.0
+	_knock_t = 0.0
+	status.emit("Buscando la sala...")
+	return true
+
+
+func _endpoints(local_port: int) -> Array:
+	var out: Array = []
+	if not _my_public.is_empty():
+		out.append(_my_public)
+	for address in local_addresses().slice(0, 3):
+		out.append([address, local_port])
+	return out
+
+
+func _poll_punch(delta: float) -> void:
+	for message in _punch.poll(delta):
+		var eps = message.get("eps")
+		if not (eps is Array and eps.size() <= 4 and eps.all(Punch.valid_endpoint)):
+			continue
+		var id = message.get("id")
+		if role == "anfitrion" and message.get("k") == "hola" and id is String and id.length() == 16 and id.is_valid_hex_number():
+			_punch.send(id, {"k": "si", "eps": _endpoints(port), "c": code, "n": Time.get_ticks_usec()})
+			if _punch_targets.size() < 24:
+				for ep in eps:
+					_punch_targets.append([ep[0], int(ep[1]), 30])
+		elif role == "invitado" and _knock_left > 0.0 and message.get("k") == "si":
+			var room_code = message.get("c")
+			if room_code is String and room_code.length() == 4 and room_code.is_valid_int():
+				_knock_left = 0.0
+				_enter(eps, room_code)
+				return
+	if role == "invitado" and _knock_left > 0.0:
+		_knock_left -= delta
+		_knock_t -= delta
+		if _knock_left <= 0.0:
+			_fail("No hay ninguna sala abierta con ese código. Revisa que tu amigo siga en su sala.")
+		elif _knock_t <= 0.0:
+			_knock_t = 1.5
+			_punch.send("h", {"k": "hola", "id": _my_id, "eps": _endpoints(_local_port), "n": Time.get_ticks_usec()})
+	if role != "anfitrion" or not (multiplayer.multiplayer_peer is ENetMultiplayerPeer):
+		return
+	var host_socket: ENetConnection = multiplayer.multiplayer_peer.get_host()
+	_punch_t -= delta
+	if _punch_t <= 0.0:
+		_punch_t = 0.25
+		for target in _punch_targets:
+			target[2] -= 1
+			host_socket.socket_send(target[0], target[1], PackedByteArray([0]))
+		_punch_targets = _punch_targets.filter(func(t): return t[2] > 0)
+	_keep_t -= delta
+	if _keep_t <= 0.0 and _stun_ip != "":  # que el router no olvide el camino
+		_keep_t = 15.0
+		host_socket.socket_send(_stun_ip, Punch.STUN[0][1], Punch.stun_request(Crypto.new().generate_random_bytes(12)))
+
+
+## El invitado ya sabe dónde está la sala: prueba sus direcciones, primero la que toca.
+func _enter(eps: Array, room_code: String) -> void:
+	var same_house: bool = not _my_public.is_empty() and not eps.is_empty() and eps[0][0] == _my_public[0]
+	var ordered: Array = eps.slice(1) + eps.slice(0, 1) if same_house else eps
+	code = room_code
+	_search_addresses.clear()
+	for ep in ordered:
+		_search_addresses.append("%s:%d" % [ep[0], int(ep[1])])
+	_search_index = 0
+	_punch.close()
+	_punch = null
+	_try_next_address()
 
 
 ## Montar una fortaleza grande puede dejar un PC varios segundos sin contestar; de fábrica,
