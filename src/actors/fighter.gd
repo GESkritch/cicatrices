@@ -172,7 +172,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	var result := "golpe"
 	var used_weapon: String = opts.get("arma", attacker.weapon_id if attacker else "")
 	amount *= incoming_mult(attacker, used_weapon)
-	if blocking and frontal:
+	if blocking and frontal and not opts.get("sin_bloqueo", false):
 		if block_t < 0.17 and not opts.get("imparable", false):
 			attacker.stun(1.0)
 			return "desvio"
@@ -246,6 +246,15 @@ func can_hurt(other) -> bool:
 	return other.team != team
 
 
+## Ataques especiales (solo el jefe).
+func _special(_delta: float) -> Vector3:
+	return Vector3.ZERO
+
+
+func _special_animation() -> void:
+	pass
+
+
 func think(_delta: float) -> void:
 	pass
 
@@ -285,6 +294,8 @@ func _physics_process(delta: float) -> void:
 			move = dodge_dir * 11.0 * (1.0 - state_t / 0.55)
 			if state_t >= 0.42:
 				state = "libre"
+		"especial":
+			move = _special(delta)
 		"aturdido":
 			if state_t >= stun_time:
 				state = "libre"
@@ -313,6 +324,8 @@ func _animate(delta: float) -> void:
 			model.play(side, 1.0)
 		"aturdido":
 			model.play("Hit_A", 0.8)
+		"especial":
+			_special_animation()
 		_:
 			var real := get_real_velocity()
 			real.y = 0

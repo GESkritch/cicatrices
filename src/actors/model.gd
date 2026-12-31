@@ -86,10 +86,19 @@ func _attach(skeleton: Skeleton3D, bone: String) -> BoneAttachment3D:
 
 
 func _crown() -> void:
-	var gold := Body.material(Color(1.0, 0.78, 0.2), 0.8)
-	for i in 8:
-		var angle := TAU * i / 8.0
-		Body.box(head, Vector3(0.11, 0.34, 0.11), Vector3(cos(angle) * 0.38, 1.12, sin(angle) * 0.38), gold)
+	var gold := Body.material(Color(1.0, 0.76, 0.18), 0.35)
+	gold.metallic = 0.5
+	var band := MeshInstance3D.new()
+	var ring := TorusMesh.new()
+	ring.inner_radius = 0.3
+	ring.outer_radius = 0.4
+	band.mesh = ring
+	band.material_override = gold
+	band.position.y = 1.08
+	head.add_child(band)
+	for i in 6:
+		var angle := TAU * i / 6.0
+		Body.box(head, Vector3(0.09, 0.22, 0.09), Vector3(cos(angle) * 0.35, 1.2, sin(angle) * 0.35), gold)
 
 
 ## Cada arma deja una marca distinta y visible.

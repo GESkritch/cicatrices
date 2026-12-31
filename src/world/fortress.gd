@@ -64,7 +64,7 @@ func _torch(cell: Vector2i, pos: Vector3, yaw: float) -> void:
 	var light := OmniLight3D.new()
 	light.position = pos + Vector3(0, 0.8, 0) + Vector3(0, 0, 0.7).rotated(Vector3.UP, yaw)
 	light.light_color = Color(1.0, 0.6, 0.25)
-	light.light_energy = 1.6
+	light.light_energy = 1.3
 	light.omni_range = 9.0
 	light.visible = false
 	add_child(light)
@@ -189,6 +189,34 @@ func _add_spikes(cell: Vector2i, offsets: Array) -> void:
 		if not spikes.has(cell):
 			spikes[cell] = []
 		spikes[cell].append(p)
+
+
+var bars: Array = []
+
+
+## Cierra las puertas de una sala (la del comandante) o las abre.
+func seal(cell: Vector2i, closed: bool) -> void:
+	for n in bars:
+		n.queue_free()
+	bars = []
+	if not closed:
+		return
+	for d in map["rooms"][cell]["doors"]:
+		var along := Vector3(absf(d.y), 0, absf(d.x))
+		var pos: Vector3 = center(cell) + Vector3(d.x, 0, d.y) * (SIZE / 2 - 0.3)
+		var sb := StaticBody3D.new()
+		sb.position = pos + Vector3(0, 1.6, 0)
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = along * 4.4 + Vector3(absf(d.x), 3.2, absf(d.y)) * Vector3(0.5, 1.0, 0.5)
+		shape.shape = box
+		sb.add_child(shape)
+		var iron := Body.material(Color(0.2, 0.2, 0.24))
+		for i in 7:
+			Body.box(sb, Vector3(0.16, 3.2, 0.16), along * (i * 0.6 - 1.8), iron)
+		Body.box(sb, along * 4.2 + Vector3(0.2, 0.2, 0.2), Vector3(0, 0.8, 0), iron)
+		add_child(sb)
+		bars.append(sb)
 
 
 ## `time` en segundos de juego: los pinchos suben 1 s de cada 2,4 s.

@@ -47,6 +47,7 @@ func _physics_process(_delta: float) -> bool:
 			if f != run.player and not "foto" in OS.get_cmdline_user_args():
 				run.fighters.erase(f)
 				f.free()
+		run.boss = null
 		run.player.max_hp = 100000.0
 		run.player.hp = 100000.0
 	if "foto" in OS.get_cmdline_user_args() and frames == 190:
