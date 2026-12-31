@@ -19,9 +19,29 @@ var target_bar
 var lines: Array = []
 var speech_t := 0.0
 var relay: Callable
+var offer_label: Label
+var hint_label: Label
+var hint_t := 0.0
+var vignette: TextureRect
 
 
 func _ready() -> void:
+	# Borde rojo al recibir daño o con poca vida (se añade primero: queda detrás del texto).
+	var gradient := Gradient.new()
+	gradient.offsets = PackedFloat32Array([0.45, 1.0])
+	gradient.colors = PackedColorArray([Color(0.8, 0, 0, 0), Color(0.8, 0, 0, 0.85)])
+	var texture := GradientTexture2D.new()
+	texture.gradient = gradient
+	texture.fill = GradientTexture2D.FILL_RADIAL
+	texture.fill_from = Vector2(0.5, 0.5)
+	texture.fill_to = Vector2(1.05, 0.5)
+	vignette = TextureRect.new()
+	vignette.texture = texture
+	vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	vignette.modulate.a = 0.0
+	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(vignette)
+	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	hp_bar = _bar(Vector2(20, 20), Vector2(300, 22), Color(0.85, 0.15, 0.15))
 	st_bar = _bar(Vector2(20, 48), Vector2(240, 16), Color(0.3, 0.75, 0.3))
 	weapon_label = _label(Control.PRESET_TOP_LEFT, Rect2(20, 90, 600, 60), 16)
@@ -37,6 +57,16 @@ func _ready() -> void:
 	speech = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-450, -190, 900, 40), 22, HORIZONTAL_ALIGNMENT_CENTER)
 	speech.modulate = Color(1.0, 0.9, 0.6)
 	target_label = _label(Control.PRESET_CENTER_TOP, Rect2(-300, 14, 600, 90), 16, HORIZONTAL_ALIGNMENT_CENTER)
+	offer_label = _label(Control.PRESET_CENTER_TOP, Rect2(-330, 150, 660, 120), 19, HORIZONTAL_ALIGNMENT_CENTER)
+	offer_label.modulate = Color(0.6, 1.0, 0.7)
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(0.02, 0.02, 0.05, 0.82)
+	panel.set_corner_radius_all(10)
+	panel.set_content_margin_all(8)
+	offer_label.add_theme_stylebox_override("normal", panel)
+	offer_label.visible = false
+	hint_label = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-450, -250, 900, 40), 20, HORIZONTAL_ALIGNMENT_CENTER)
+	hint_label.modulate = Color(0.6, 0.9, 1.0)
 	target_bar = _bar(Vector2.ZERO, Vector2.ZERO, Color(0.85, 0.4, 0.15))
 	_place(target_bar, Control.PRESET_CENTER_TOP, Rect2(-170, 104, 340, 14))
 
@@ -124,7 +154,36 @@ func show_target(text: String, ratio: float) -> void:
 	target_bar.ratio = ratio
 
 
+func show_offer(offer: Array, data: Dictionary) -> void:
+	offer_label.visible = not offer.is_empty()
+	if offer.is_empty():
+		return
+	var text := "ELIGE UNA MEJORA"
+	for i in offer.size():
+		text += "\n[%d]  %s — %s" % [i + 4, data[offer[i]][0], data[offer[i]][1]]
+	offer_label.text = text
+
+
+func show_health(player) -> void:
+	var low: float = clampf(1.0 - player.hp / (player.max_hp * 0.35), 0.0, 1.0)
+	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.006)
+	var hit := 0.55 if player.flash_t > 0.0 else 0.0
+	vignette.modulate.a = maxf(hit, low * pulse)
+
+
+func hint(text: String) -> void:
+	hint_label.text = text
+	hint_t = 6.0
+
+
+func hint_busy() -> bool:
+	return hint_t > 0.0
+
+
 func _process(delta: float) -> void:
+	hint_t -= delta
+	if hint_t <= 0.0:
+		hint_label.text = ""
 	speech_t -= delta
 	if speech_t <= 0.0:
 		speech.text = ""

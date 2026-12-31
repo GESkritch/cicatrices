@@ -19,6 +19,8 @@ var current := ""
 var done := false
 var victim  # objetivo del remate o la carga
 var flasks := 2
+var max_flasks := 2
+var cooldown_mult := 1.0
 
 
 func gain(amount: float) -> void:
@@ -86,7 +88,7 @@ func try_use(user, id: String) -> String:
 	elif not user.brain.is_valid():
 		user.face(Vector3.FORWARD.rotated(Vector3.UP, user.cam_yaw))
 	fury -= float(info["coste"])
-	cooldowns[id] = info["espera"]
+	cooldowns[id] = float(info["espera"]) * cooldown_mult
 	current = id
 	done = false
 	user.state = "especial"

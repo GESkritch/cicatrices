@@ -19,6 +19,11 @@ var hero := {}
 var shake := 0.0  # temblor de cámara en los golpes pesados
 var target  # enemigo fijado (o null)
 var abilities := Abilities.new()
+var boons: Array = []  # mejoras elegidas en este asalto
+var offer: Array = []  # tres mejoras esperando elección
+var pending := 0  # ofertas en cola
+var lifesteal := 0.0
+var fury_mult := 1.0
 var no_fury := false  # el golpe en curso es de una habilidad
 var brain: Callable  # para pruebas automáticas: reemplaza al teclado
 
@@ -93,6 +98,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				act("habilidad", "frasco")
 			KEY_1, KEY_2, KEY_3:
 				act("arma", event.physical_keycode - KEY_1)
+			KEY_4, KEY_5, KEY_6:
+				act("mejora", event.physical_keycode - KEY_4)
 
 
 ## Una pulsación: aquí mismo, o enviada al anfitrión.
@@ -101,6 +108,9 @@ func act(action: String, arg = null) -> void:
 		send.call(action, arg)
 		return
 	match action:
+		"mejora":
+			if arg is int:
+				world.choose_boon(self, arg)
 		"atacar":
 			try_attack()
 		"esquivar":

@@ -26,6 +26,7 @@ Clic izquierdo  atacar (repite para combinar)
 Clic derecho  bloquear. Justo antes del golpe = desvío
 Espacio  esquivar (no recibes daño)
 1 2 3  espada, martillo, lanza
+4 5 6  elegir mejora (aparecen al limpiar salas)
 C  copiar la semilla    Esc  pausa    M  música
 
 [b]Habilidades[/b] (gastan Furia, que se llena peleando y desviando)
@@ -434,12 +435,18 @@ func show_options(back: Callable) -> void:
 		["Volumen de efectos: %d" % Settings.get_value("vol_efectos"), cycle.bind("vol_efectos", 1, 10, 0)],
 		["Sensibilidad del ratón: %d" % Settings.get_value("sensibilidad"), cycle.bind("sensibilidad", 1, 10, 1)],
 		["Temblor de cámara: %s" % on_off.call(Settings.get_value("temblor")), flip.bind("temblor")],
+		["Calidad gráfica: %s" % Settings.get_value("calidad"), func():
+			Settings.put("calidad", "baja" if Settings.get_value("calidad") == "alta" else "alta")
+			again.call()],
+		["Volver a ver las pistas", func():
+			Settings.put("pistas_vistas", "")
+			again.call()],
 		["Pantalla completa: %s" % on_off.call(Settings.get_value("pantalla_completa")), flip.bind("pantalla_completa")],
 	]
 	if not run:
 		buttons.append(["Borrar crónica", confirm_wipe])
 	buttons.append(["Volver", back])
-	_panel("Opciones", "La dificultad cuenta desde el próximo asalto.", buttons, false, run != null)
+	_panel("Opciones", "La dificultad y la calidad cuentan desde el próximo asalto.", buttons, false, run != null)
 
 
 func confirm_wipe() -> void:

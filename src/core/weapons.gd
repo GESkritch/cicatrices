@@ -17,7 +17,7 @@ const DATA := {
 		"bloqueo": 0.60, "paso": 2.0, "minimo": 0.0,
 	},
 	"lanza": {
-		"nombre": "Lanza", "dano": 21.0, "coste": 17.0, "alcance": 3.7, "arco": 34.0,
+		"nombre": "Lanza", "dano": 19.5, "coste": 17.0, "alcance": 3.7, "arco": 34.0,
 		"preparar": 0.28, "golpe": 0.12, "recuperar": 0.34, "combo": 2,
 		"rompe_guardia": false, "firme": false, "empuje": 4.0, "velocidad": 0.94,
 		"bloqueo": 0.65, "paso": 5.0, "minimo": 1.5,

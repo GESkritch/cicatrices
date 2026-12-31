@@ -20,6 +20,8 @@ var base_speed := 5.0
 var damage_mult := 1.0
 
 var weapon_id := "espada"
+var parry_window := 0.17  # margen para desviar
+var dodge_cost := 22.0
 var weapon: Dictionary = Weapons.get_data("espada")
 
 var state := "libre"  # libre, ataque, esquiva, aturdido, muerto
@@ -132,7 +134,7 @@ func try_dodge(dir: Vector3) -> bool:
 	state = "esquiva"
 	state_t = 0.0
 	blocking = false
-	_spend(22.0)
+	_spend(dodge_cost)
 	return true
 
 
@@ -182,7 +184,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	var used_weapon: String = opts.get("arma", attacker.weapon_id if attacker else "")
 	amount *= incoming_mult(attacker, used_weapon)
 	if blocking and frontal and not opts.get("sin_bloqueo", false):
-		if block_t < 0.17 and not opts.get("imparable", false):
+		if block_t < parry_window and not opts.get("imparable", false):
 			attacker.stun(1.0)
 			_react_with("Block_Attack", 0.35)
 			return "desvio"

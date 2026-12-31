@@ -5,6 +5,7 @@ const Chronicle = preload("res://src/core/chronicle.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
+const Boons = preload("res://src/core/boons.gd")
 
 const STATES := ["libre", "ataque", "esquiva", "aturdido", "especial", "muerto"]
 const SPECIALS := ["", "barrido", "salto", "embestida"]
@@ -117,6 +118,6 @@ static func fighter(a, boss: bool) -> bool:
 
 
 static func extra(a) -> bool:
-	if not (a is Array and a.size() == 5 and number(a[0]) and a[1] is Dictionary and number(a[2])):
+	if not (a is Array and a.size() == 6 and number(a[0]) and a[1] is Dictionary and number(a[2])):
 		return false
-	return a[1].values().all(number) and a[3] is String and (a[3] == "" or Abilities.DATA.has(a[3])) and a[4] is String
+	return a[1].values().all(number) and a[3] is String and (a[3] == "" or Abilities.DATA.has(a[3])) and a[4] is String and a[5] is Array and a[5].all(func(x): return x is String and Boons.DATA.has(x))

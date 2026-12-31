@@ -88,7 +88,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 	for x in 5:
 		for z in 5:
 			var piece := floor_piece
-			if piece == "floor_tile_large" and r.randf() < 0.12:
+			if piece == "floor_tile_large" and r.randf() < 0.12 and type != "entrada":
 				piece = "floor_tile_large_rocks"
 			_piece(piece, c + Vector3(x * 4 - 8, 0, z * 4 - 8), r.randi_range(0, 3) * PI / 2)
 

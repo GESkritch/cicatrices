@@ -61,11 +61,18 @@ La primera vez, Godot tarda un poco en importar los modelos.
 | F | Saeta espectral: disparo que aturde (20) |
 | H | frasco de cura (2 por asalto; se rellenan en las fuentes) |
 | M | música sí/no |
+| 4 5 6 | elegir una mejora |
 | C | copiar la semilla |
 | Esc | pausa |
 
 La barra naranja es la **Furia**: sube al golpear, al recibir golpes y sobre todo al desviar.
 El comandante no muere de un remate: pierde una buena parte de su vida.
+
+## Mejoras
+
+La primera, tercera, quinta... sala que limpias te ofrece tres mejoras; eliges con 4, 5 o 6 sin
+detener el juego. Duran solo ese asalto. En **Opciones** puedes bajar la calidad gráfica si va lento
+o volver a ver las pistas.
 
 ## Cómo probar cada etapa
 

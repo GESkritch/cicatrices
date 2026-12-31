@@ -18,6 +18,7 @@ const SeedUtil = preload("res://src/core/seed_util.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 const Settings = preload("res://src/core/settings.gd")
 const Check = preload("res://src/net/check.gd")
+const Boons = preload("res://src/core/boons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
 
 signal ended(won: bool, summary: String)
@@ -38,6 +39,8 @@ var damage_factor := 1.0
 var hp_factor := 1.0
 var revive_t := 0.0
 var last_killer: Dictionary = {}
+var cleared := {}  # salas ya limpiadas
+var kills := 0
 var ready_done := false
 var boss
 var fortress
@@ -173,6 +176,16 @@ func _spawn_puppet(entry: Dictionary) -> void:
 
 
 func _restore(saved: Dictionary) -> void:
+	# Primero las mejoras; después, las cifras guardadas mandan.
+	for id in saved.get("mejoras", []):
+		if Boons.DATA.has(id):
+			Boons.apply(player, id)
+	player.offer = saved.get("oferta", []).filter(func(id): return Boons.DATA.has(id))
+	player.pending = int(saved.get("en_cola", 0))
+	kills = int(saved.get("bajas", 0))
+	time = float(saved.get("duracion", 0.0))
+	for key in saved.get("limpias", []):
+		cleared[str_to_var(key)] = true
 	player.max_hp = saved["vida_max"]
 	player.hp = saved["vida"]
 	player.damage_mult = saved["dano"]
@@ -194,7 +207,9 @@ func store() -> void:
 	if client or over or not player.is_alive():
 		return
 	chronicle.data["asalto"] = {"semilla": seed_text, "vida": player.hp, "vida_max": player.max_hp,
-		"dano": player.damage_mult, "frascos": player.abilities.flasks, "arma": player.weapon_id, "muertos": dead.keys(),
+		"dano": player.damage_mult, "frascos": player.abilities.flasks, "mejoras": player.boons.duplicate(),
+		"oferta": player.offer.duplicate(), "en_cola": player.pending, "bajas": kills, "duracion": time,
+		"limpias": cleared.keys().map(func(c): return var_to_str(c)), "arma": player.weapon_id, "muertos": dead.keys(),
 		"usados": used.keys().map(func(c): return var_to_str(c)),
 		"visitadas": visited.keys().map(func(c): return var_to_str(c)),
 		"sala": var_to_str(room if map["rooms"].has(room) else map["start"]),
@@ -237,7 +252,10 @@ func _environment() -> void:
 	e.ambient_light_color = Color(0.48, 0.52, 0.72)
 	e.ambient_light_energy = 0.55
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.glow_enabled = true
+	var high: bool = Settings.get_value("calidad") == "alta"
+	if is_inside_tree():
+		get_viewport().msaa_3d = Viewport.MSAA_2X if high else Viewport.MSAA_DISABLED
+	e.glow_enabled = high
 	e.glow_intensity = 0.6
 	e.fog_enabled = true
 	e.fog_light_color = Color(0.07, 0.08, 0.15)
@@ -248,7 +266,7 @@ func _environment() -> void:
 	moon.rotation_degrees = Vector3(-55, 30, 0)
 	moon.light_color = Color(0.75, 0.82, 1.0)
 	moon.light_energy = 0.45
-	moon.shadow_enabled = true
+	moon.shadow_enabled = high
 	add_child(moon)
 
 
@@ -391,7 +409,9 @@ func _on_enemy_escaped(foe) -> void:
 	var kept: Dictionary = chronicle.fled(foe.data)
 	dead[kept["id"]] = true
 	hud.message("%s escapó y recordará lo ocurrido." % kept["nombre"])
+	var home: Vector2i = foe.home
 	_remove(foe)
+	_check_cleared(home)
 	store()
 
 
@@ -408,6 +428,40 @@ func discover(foe, key: String, text: String) -> void:
 	float_text(foe.global_position + Vector3(0, 2.6, 0), text, Color(1.0, 0.85, 0.2) if key == "sabe_debilidad" else Color(0.7, 0.75, 0.85))
 	foe.data[key] = true
 	relay("sabe", [foe.net_id, key])
+
+
+# --- mejoras ---
+
+## La primera, tercera, quinta... sala limpiada da a cada jugador una mejora a elegir.
+func _check_cleared(cell: Vector2i) -> void:
+	if cell == map["boss"] or cleared.has(cell):
+		return
+	if fighters.any(func(f): return f.team != 0 and f.is_alive() and f.home == cell):
+		return
+	cleared[cell] = true
+	if cleared.size() % 2 == 1:
+		for p in players:
+			p.pending += 1
+			_next_offer(p)
+
+
+func _next_offer(p) -> void:
+	if not p.offer.is_empty() or p.pending <= 0:
+		return
+	p.pending -= 1
+	p.offer = Boons.offer(seed_text, p.boons.size(), p.net_id, p.boons)
+
+
+func choose_boon(p, index: int) -> void:
+	if index < 0 or index >= p.offer.size() or not p.is_alive():
+		return
+	var id: String = p.offer[index]
+	p.offer = []
+	Boons.apply(p, id)
+	tell(p, "Mejora: %s. %s." % Boons.DATA[id])
+	sfx.play("desvio")
+	_next_offer(p)
+	store()
 
 
 # --- dos jugadores ---
@@ -472,7 +526,7 @@ func snapshot() -> Dictionary:
 		var target_id := ""
 		if p.target and is_instance_valid(p.target):
 			target_id = p.target.net_id
-		extra.append([a.fury, a.cooldowns, a.flasks, a.current, target_id])
+		extra.append([a.fury, a.cooldowns, a.flasks, a.current, target_id, p.offer])
 	return {"f": states, "j": extra, "t": time}
 
 
@@ -494,6 +548,7 @@ func apply_snapshot(state: Dictionary) -> void:
 		a.flasks = extra[2]
 		a.current = extra[3]
 		players[i].target = by_id.get(extra[4])
+		players[i].offer = extra[5]
 	time = state["t"]
 
 
@@ -583,12 +638,14 @@ func _exit_tree() -> void:
 
 ## La Furia sube al golpear, al aguantar y sobre todo al desviar.
 func _gain_fury(attacker, victim, result: String) -> void:
+	if attacker in players and result in ["golpe", "roto"]:
+		attacker.heal(attacker.lifesteal)  # también con las habilidades
 	if attacker in players and not attacker.no_fury and result in ["golpe", "roto"]:
-		attacker.abilities.gain(9.0)
+		attacker.abilities.gain(9.0 * attacker.fury_mult)
 	elif victim in players and result == "desvio":
-		victim.abilities.gain(25.0)
+		victim.abilities.gain(25.0 * victim.fury_mult)
 	elif victim in players and result in ["golpe", "roto", "bloqueado"]:
-		victim.abilities.gain(4.0)
+		victim.abilities.gain(4.0 * victim.fury_mult)
 
 
 func _on_hit(attacker, victim, result: String, amount: float) -> void:
@@ -626,6 +683,8 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 func _on_enemy_died(foe, killer) -> void:
 	sfx.play("muerte")
 	dead[foe.data["id"]] = true
+	kills += 1
+	_check_cleared(foe.home)
 	chronicle.killed(foe.data)
 	if foe.data["capitan"] and foe != boss:
 		for p in players:
@@ -704,6 +763,11 @@ func _physics_process(delta: float) -> void:
 	if end_t > 0.0:
 		end_t -= delta
 		if end_t <= 0.0:
+			summary += "\n\nDuración %d:%02d · Enemigos vencidos: %d · Salas limpiadas: %d" % [int(time) / 60, int(time) % 60, kills, cleared.size()]
+			for p in players:
+				if not p.boons.is_empty():
+					var owner_name: String = "Tus mejoras" if players.size() == 1 else "Mejoras de " + p.display_name
+					summary += "\n%s: %s" % [owner_name, ", ".join(p.boons.map(func(id): return Boons.DATA[id][0]))]
 			relay("fin", [won, summary])
 			ended.emit(won, summary)
 		return
@@ -749,7 +813,9 @@ func _seal_boss_room() -> void:
 					other.global_position = p.global_position
 			fortress.seal(map["boss"], true)
 			relay("rejas", [map["boss"]])
-			hud.message("Las rejas caen detrás de ti.")
+			for each in players:
+				each.abilities.flasks = each.abilities.max_flasks
+			hud.message("Las rejas caen. Aprietas los dientes: tus frascos vuelven a estar llenos.")
 			sfx.play("golpazo")
 			boss_fight.emit()
 			return
@@ -760,11 +826,11 @@ func _use_room(p) -> void:
 	var info: Dictionary = map["rooms"].get(cell, {})
 	if info.is_empty() or used.has(cell) or p.global_position.distance_to(Fortress.center(cell)) >= 2.4:
 		return
-	if info["type"] == "fuente" and (p.hp < p.max_hp or p.abilities.flasks < 2):
+	if info["type"] == "fuente" and (p.hp < p.max_hp or p.abilities.flasks < p.abilities.max_flasks):
 		used[cell] = true
 		for each in players:
 			each.heal(each.max_hp * 0.6)
-			each.abilities.flasks = 2
+			each.abilities.flasks = each.abilities.max_flasks
 		hud.message("La fuente cura y rellena los frascos.")
 		store()
 	elif info["type"] == "armeria":
@@ -885,6 +951,9 @@ func _process(_delta: float) -> void:
 		freeze_until = 0
 		Engine.time_scale = 1.0
 	hud.show_abilities(player)
+	hud.show_offer(player.offer, Boons.DATA)
+	hud.show_health(player)
+	_hints()
 	hud.hp_bar.ratio = player.hp / player.max_hp
 	hud.st_bar.ratio = player.st / player.max_st
 	hud.weapon_label.text = "Arma: %s   [1] Espada  [2] Martillo  [3] Lanza" % player.weapon["nombre"]
@@ -895,6 +964,32 @@ func _process(_delta: float) -> void:
 		hud.show_target(_describe(t), t.hp / t.max_hp)
 	else:
 		hud.show_target("", 0.0)
+
+
+## Consejos de una sola vez, en el momento en que sirven.
+func _hints() -> void:
+	if DisplayServer.get_name() == "headless" or not player.is_alive():
+		return
+	_hint("moverse", time < 6.0 or client, "W A S D para moverte, ratón para mirar, clic para atacar.")
+	var p = player
+	for f in fighters:
+		if f.team == 0 or not f.is_alive() or p.global_position.distance_to(f.global_position) > 9.0:
+			continue
+		_hint("rojo", f.state == "ataque", "¡Brilla en rojo! Espacio para esquivar, o clic derecho justo antes del golpe para desviar.")
+		_hint("fijar", p.target == null, "Pulsa Tab para fijar al enemigo y no perderlo de vista.")
+		_hint("furia", p.abilities.fury >= 35.0, "Tienes Furia: Q golpea a todos los de alrededor, F dispara, R te lanza.")
+		_hint("remate", p.abilities.ready_to("remate") and f.hp <= f.max_hp * 0.35, "Está malherido: pulsa E para rematarlo.")
+	_hint("frasco", p.hp < p.max_hp * 0.4 and p.abilities.flasks > 0, "Poca vida: pulsa H para beber un frasco.")
+
+
+func _hint(id: String, when: bool, text: String) -> void:
+	if not when or hud.hint_busy():
+		return
+	var seen: String = Settings.get_value("pistas_vistas")
+	if id in seen.split(","):
+		return
+	Settings.put("pistas_vistas", seen + id + ",")
+	hud.hint(text)
 
 
 func _unhandled_input(event: InputEvent) -> void:
