@@ -3,6 +3,7 @@
 extends Node3D
 
 const Body = preload("res://src/actors/body.gd")
+const HeroModel = preload("res://src/actors/hero_model.gd")
 const DIR := "res://assets/kaykit/personajes/"
 
 const BODIES := {
@@ -46,12 +47,16 @@ var flash := Body.material(Color(1, 1, 1, 0.6))
 var warn := Body.material(Color(1.0, 0.15, 0.05, 0.4))
 var current := ""
 var style := "normal"
+var hero := {}  # aspecto elegido, si es el personaje de un jugador
 
 
 ## look: {"cuerpo", "color", "cicatrices": [armas], "capitan", "comandante"}
 func setup(look: Dictionary) -> void:
 	style = {"enjuto": "agil", "ladron": "agil", "mole": "bruto"}.get(look.get("cuerpo", ""), "normal")
 	var b: Dictionary = BODIES.get(look.get("cuerpo", "fornido"), BODIES["fornido"])
+	if look.has("heroe"):
+		hero = look["heroe"]
+		b = BODIES["caballero"]
 	var rank := 1.3 if look.get("comandante", false) else (1.08 if look.get("capitan", false) else 1.0)
 	var inner: Node3D = load(DIR + b["modelo"]).instantiate()
 	inner.rotation.y = PI
@@ -70,7 +75,13 @@ func setup(look: Dictionary) -> void:
 	for flat in [flash, warn]:
 		flat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		flat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	for m in inner.find_children("*", "MeshInstance3D", true, false):
+	var original: Array = inner.find_children("*", "MeshInstance3D", true, false)
+	if not hero.is_empty():
+		HeroModel.dress(self, inner, skeleton, hero)
+		for m in original:
+			m.visible = false
+		original = []
+	for m in original:
 		var n := str(m.name)
 		if HIDE.any(func(word): return n.contains(word)):
 			m.visible = false
@@ -159,8 +170,9 @@ func equip(id: String, player_shield: bool) -> void:
 		_:
 			weapon_node.add_child(load(DIR + "sword_1handed.gltf").instantiate())
 			if player_shield:
-				shield = load(DIR + "shield_round.gltf").instantiate()
-				off_hand.add_child(shield)
+				shield = load(DIR + "shield_round.gltf").instantiate() if hero.is_empty() else HeroModel.shield(hero)
+				if shield:
+					off_hand.add_child(shield)
 
 
 func _cylinder(parent: Node3D, top: float, bottom: float, height: float, y: float, mat: Material) -> void:
@@ -176,6 +188,8 @@ func _cylinder(parent: Node3D, top: float, bottom: float, height: float, y: floa
 
 
 func play(name: String, speed := 1.0) -> void:
+	if not anim.has_animation(name):
+		return
 	_lean(0.0, 0.0, 0.0)
 	if current != name:
 		current = name

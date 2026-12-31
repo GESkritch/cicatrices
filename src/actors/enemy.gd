@@ -32,6 +32,7 @@ var last_pos := Vector3.ZERO
 ## `rank`: "soldado", "capitan" o "comandante".
 func setup(enemy_data: Dictionary, enemy_tactics: Dictionary) -> void:
 	data = enemy_data
+	net_id = str(data["id"])
 	tactics = enemy_tactics
 	rng.seed = int(data["azar"])
 	display_name = data["nombre"]
@@ -93,7 +94,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	if data["debilidad"] == "guardia_rota":
 		opts = opts.merged({"rompe_guardia": true}, true)
 	var result := super(attacker, amount, opts)
-	if attacker and attacker != world.player and result == "golpe" and state != "muerto":
+	if attacker and attacker.team != 0 and result == "golpe" and state != "muerto":
 		rival_target = attacker
 		grudge_t = 3.0
 	if not awake and result != "nada":
@@ -103,7 +104,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 
 
 func incoming_mult(attacker, used: String) -> float:
-	if not attacker or attacker != world.player:
+	if not attacker or attacker.team != 0:
 		return 1.0
 	var mult := 1.0
 	var strength: String = data["fortaleza"]
@@ -127,7 +128,7 @@ func _unflinching(amount: float) -> bool:
 func target_fighter():
 	if grudge_t > 0.0 and rival_target and is_instance_valid(rival_target) and rival_target.is_alive():
 		return rival_target
-	return world.player
+	return world.nearest_player(global_position)
 
 
 func think(delta: float) -> void:
@@ -141,7 +142,7 @@ func think(delta: float) -> void:
 	to.y = 0
 	var dist := to.length()
 	if not awake:
-		if dist > sight or world.room != home:
+		if dist > sight or not world.player_in(home):
 			return
 		awake = true
 		world.on_enemy_awake(self)

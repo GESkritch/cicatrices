@@ -1,11 +1,13 @@
 ## Sonidos generados por el propio juego (sin archivos).
 extends Node
 
+const Settings = preload("res://src/core/settings.gd")
 const RATE := 22050
 
 var streams := {}
 var players: Array = []
 var turn := 0
+var relay: Callable
 
 
 func _ready() -> void:
@@ -18,7 +20,7 @@ func _ready() -> void:
 		streams[name] = _make(specs[name])
 	for i in 8:
 		var p := AudioStreamPlayer.new()
-		p.volume_db = -8.0
+		p.volume_db = Settings.db("vol_efectos", -8.0)
 		add_child(p)
 		players.append(p)
 
@@ -45,7 +47,13 @@ func _make(s: Array) -> AudioStreamWAV:
 
 
 func play(name: String) -> void:
-	if players.is_empty():
+	if relay.is_valid():
+		relay.call("sonido", [name])
+	play_local(name)
+
+
+func play_local(name: String) -> void:
+	if players.is_empty() or not streams.has(name):
 		return
 	turn = (turn + 1) % players.size()
 	players[turn].stream = streams[name]

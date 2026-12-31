@@ -42,6 +42,11 @@ var react_t := 0.0  # reacción breve al bloquear o desviar
 var react_anim := ""
 
 var model: Node3D
+var net_id := ""
+var puppet := false  # copia en el PC del invitado: no decide nada, solo imita
+var net_pos := Vector3.ZERO
+var net_rot := 0.0
+var motion := Vector3.ZERO  # velocidad real, para elegir la animación
 
 
 func _ready() -> void:
@@ -271,6 +276,9 @@ func think(_delta: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	if puppet:
+		_puppet_step(delta)
+		return
 	if state == "muerto":
 		state_t += delta
 		return
@@ -317,6 +325,72 @@ func _physics_process(delta: float) -> void:
 	knock = knock.move_toward(Vector3.ZERO, 30.0 * delta)
 	move_and_slide()
 	global_position.y = 0.0
+	motion = get_real_velocity()
+	_animate(delta)
+
+
+func revive(health: float) -> void:
+	state = "libre"
+	state_t = 0.0
+	hp = health
+	st = max_st
+	collision_layer = 2
+	collision_mask = 3
+	if model:
+		model.replay()
+
+
+## Lo que el anfitrión manda de este combatiente.
+func net_state() -> Array:
+	return [global_position, rotation.y, state, state_t, weapon_id, combo_step, swing_id, blocking,
+		hp, max_hp, st, flash_t, dodge_dir, react_anim, react_t, model.position.y if model else 0.0]
+
+
+func net_apply(a: Array) -> void:
+	net_pos = a[0]
+	net_rot = a[1]
+	var next: String = a[2]
+	if next == "muerto" and state != "muerto":
+		die(null)
+	elif next != "muerto" and state == "muerto":
+		revive(a[8])
+	state = next
+	state_t = a[3]
+	if a[4] != weapon_id:
+		equip(a[4])
+	combo_step = a[5]
+	if a[6] != swing_id:
+		swing_id = a[6]
+		fx_done = false
+		if model:
+			model.replay()
+	blocking = a[7]
+	hp = a[8]
+	max_hp = a[9]
+	st = a[10]
+	flash_t = a[11]
+	dodge_dir = a[12]
+	react_anim = a[13]
+	react_t = a[14]
+	if model:
+		model.position.y = a[15]
+
+
+func _puppet_step(delta: float) -> void:
+	var before := global_position
+	if global_position.distance_to(net_pos) > 4.0:
+		global_position = net_pos
+		before = net_pos
+	else:
+		global_position = global_position.lerp(net_pos, minf(1.0, delta * 18.0))
+	rotation.y = lerp_angle(rotation.y, net_rot, minf(1.0, delta * 18.0))
+	motion = (global_position - before) / delta
+	if state == "muerto":
+		return
+	state_t += delta
+	if state == "ataque" and not fx_done and state_t >= windup_time():
+		fx_done = true
+		world.swing_fx(self)
 	_animate(delta)
 
 
@@ -342,7 +416,7 @@ func _animate(delta: float) -> void:
 		"especial":
 			_special_animation()
 		_:
-			var real := get_real_velocity()
+			var real := motion
 			real.y = 0
 			if react_t > 0.0:
 				model.play(react_anim, 1.6)

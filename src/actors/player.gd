@@ -2,12 +2,20 @@
 extends "res://src/actors/fighter.gd"
 
 const Abilities = preload("res://src/actors/abilities.gd")
+const Settings = preload("res://src/core/settings.gd")
 const SENSITIVITY := 0.003
 
 var cam_yaw := 0.0
 var cam_pitch := -0.48
 var rig: Node3D
 var camera: Camera3D
+var local := true  # tiene la cámara y el teclado de este PC
+var remote := false  # lo maneja el amigo por la red
+var remote_input := {"move": Vector3.ZERO, "sprint": false, "block": false, "yaw": 0.0}
+var send: Callable  # en el PC del invitado las acciones viajan al anfitrión
+var frozen := false  # hay un menú abierto en partida de dos
+var fake_input := {}  # para las pruebas automáticas
+var hero := {}
 var shake := 0.0  # temblor de cámara en los golpes pesados
 var target  # enemigo fijado (o null)
 var abilities := Abilities.new()
@@ -18,11 +26,24 @@ var brain: Callable  # para pruebas automáticas: reemplaza al teclado
 func _ready() -> void:
 	super()
 	team = 0
-	display_name = "Tú"
+	display_name = str(hero.get("nombre", "Tú"))
 	max_hp = 120.0
 	hp = max_hp
 	base_speed = 5.4
-	set_look({"cuerpo": "caballero", "color": Color(0.25, 0.55, 1.0)})
+	set_look({"cuerpo": "caballero", "color": Color(0.25, 0.55, 1.0), "heroe": hero})
+	if not local:
+		var label := Label3D.new()
+		label.text = display_name
+		label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		label.font_size = 44
+		label.outline_size = 12
+		label.pixel_size = 0.008
+		label.modulate = Color(0.55, 0.85, 1.0)
+		label.position.y = 2.7
+		add_child(label)
+		set_process(false)
+		set_process_unhandled_input(false)
+		return
 	rig = Node3D.new()
 	rig.top_level = true
 	add_child(rig)
@@ -39,41 +60,75 @@ func _ready() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if frozen:
+		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		cam_yaw -= event.relative.x * SENSITIVITY
-		cam_pitch = clamp(cam_pitch - event.relative.y * SENSITIVITY, -1.2, 0.3)
+		var speed: float = SENSITIVITY * Settings.get_value("sensibilidad") / 5.0
+		cam_yaw -= event.relative.x * speed
+		cam_pitch = clamp(cam_pitch - event.relative.y * speed, -1.2, 0.3)
 	elif event is InputEventMouseButton and event.pressed:
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			try_attack()
+			act("atacar")
 		elif event.button_index == MOUSE_BUTTON_MIDDLE:
-			toggle_target()
+			act("fijar")
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
 			KEY_SPACE:
-				try_dodge(_input_dir())
+				act("esquivar", _input_dir())
 			KEY_J:
-				try_attack()
+				act("atacar")
 			KEY_TAB:
-				toggle_target()
+				act("fijar")
 			KEY_Q:
-				use_ability("onda")
+				act("habilidad", "onda")
 			KEY_E:
-				use_ability("remate")
+				act("habilidad", "remate")
 			KEY_R:
-				use_ability("embate")
+				act("habilidad", "embate")
 			KEY_F:
-				use_ability("saeta")
+				act("habilidad", "saeta")
+			KEY_H:
+				act("habilidad", "frasco")
 			KEY_1, KEY_2, KEY_3:
-				if state == "libre":
-					equip(Weapons.ORDER[event.physical_keycode - KEY_1])
+				act("arma", event.physical_keycode - KEY_1)
+
+
+## Una pulsación: aquí mismo, o enviada al anfitrión.
+func act(action: String, arg = null) -> void:
+	if send.is_valid():
+		send.call(action, arg)
+		return
+	match action:
+		"atacar":
+			try_attack()
+		"esquivar":
+			if arg is Vector3:
+				try_dodge(arg)
+		"fijar":
+			toggle_target()
+		"habilidad":
+			if arg is String and Abilities.DATA.has(arg):
+				use_ability(arg)
+		"arma":
+			if arg is int and arg >= 0 and arg < Weapons.ORDER.size() and state == "libre":
+				equip(Weapons.ORDER[arg])
+
+
+func read_keyboard() -> Dictionary:
+	if not fake_input.is_empty():
+		return fake_input
+	if frozen:
+		return {"move": Vector3.ZERO, "sprint": false, "block": false, "yaw": cam_yaw}
+	return {"move": _input_dir(), "sprint": Input.is_physical_key_pressed(KEY_SHIFT),
+		"block": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_physical_key_pressed(KEY_K), "yaw": cam_yaw}
 
 
 func use_ability(id: String) -> bool:
 	var why: String = abilities.try_use(self, id)
 	if why != "" and why != "ocupado":
-		world.hud.message(why)
+		world.tell(self, why)
 	return why == ""
 
 
@@ -126,11 +181,14 @@ func think(delta: float) -> void:
 	if brain.is_valid():
 		brain.call(self)
 	else:
-		wish = _input_dir()
-		if Input.is_physical_key_pressed(KEY_SHIFT) and st > 1.0 and state == "libre" and wish.length() > 0.1:
+		var i := remote_input if remote else read_keyboard()
+		if remote:
+			cam_yaw = i["yaw"]
+		wish = i["move"]
+		if i["sprint"] and st > 1.0 and state == "libre" and wish.length() > 0.1:
 			wish *= 1.45
 			_spend(12.0 * delta)
-		set_block(Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_physical_key_pressed(KEY_K))
+		set_block(i["block"])
 	if state == "libre" or (state == "ataque" and state_t < windup_time()):
 		if target:
 			face(target.global_position - global_position, delta, 14.0)
@@ -145,11 +203,13 @@ func _process(delta: float) -> void:
 
 
 func _update_camera(delta: float) -> void:
+	if not rig:
+		return
 	if target and is_instance_valid(target):
 		var to: Vector3 = target.global_position - global_position
 		cam_yaw = lerp_angle(cam_yaw, atan2(-to.x, -to.z), min(1.0, 6.0 * delta))
 	rig.global_position = global_position + Vector3(0, 2.3, 0)
 	rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
-	shake = maxf(shake - delta, 0.0)
+	shake = maxf(shake - delta, 0.0) if Settings.get_value("temblor") else 0.0
 	camera.h_offset = sin(shake * 90.0) * shake * 0.35
 	camera.v_offset = cos(shake * 70.0) * shake * 0.35

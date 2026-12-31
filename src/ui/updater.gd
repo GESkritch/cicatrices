@@ -1,31 +1,36 @@
-## Busca versiones nuevas en el repositorio (privado) y reemplaza el .exe.
-## Usa el programa "gh" con la sesión de GitHub del PC: el juego no guarda ninguna clave.
+## Busca versiones nuevas en GitHub y, solo si la persona lo pide, reemplaza el .exe.
 extends Node
 
-const REPO := "GESkritch/cicatrices"
+const API := "https://api.github.com/repos/GESkritch/cicatrices/releases/latest"
 const PAGE := "https://github.com/GESkritch/cicatrices/releases/latest"
 const ASSET := "Cicatrices.exe"
 
 signal changed
 
-var state := "buscando"  # buscando, al_dia, hay_nueva, sin_acceso, descargando, fallo
+var state := "sin_comprobar"  # sin_comprobar, buscando, al_dia, hay_nueva, sin_conexion, descargando, fallo
 var latest := ""
+var notes := ""
+var url := ""
+var size := 0
 var exe := OS.get_executable_path()
-## Desde el editor no hay .exe que reemplazar. Las pruebas cambian estas tres.
+## Desde el editor no hay .exe que reemplazar. Las pruebas cambian estas dos.
 var can_replace := OS.has_feature("template")
 var restart := true
 
-var pid := 0
-var pipe: FileAccess
+var request: HTTPRequest
+## Proceso de la versión nueva mientras se comprueba que arranca.
+var child := 0
 var deadline := 0
-var then: Callable
+var wait_seconds := 40.0
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	if DisplayServer.get_name() == "headless":
-		state = "al_dia"
 		return
+	if can_replace and FileAccess.file_exists(exe + ".anterior"):
+		# Aviso a la versión anterior de que esta arrancó bien.
+		FileAccess.open(exe + ".arrancado", FileAccess.WRITE)
 	if can_replace:
 		# Si estamos aquí, la versión nueva arrancó bien: ya sobra la anterior.
 		DirAccess.remove_absolute(exe + ".anterior")
@@ -48,8 +53,56 @@ static func is_newer(a: String, b: String) -> bool:
 	return false
 
 
+func _start(file: String, timeout: float, address: String, done: Callable) -> bool:
+	if request:
+		return false
+	request = HTTPRequest.new()
+	request.timeout = timeout
+	request.download_file = file
+	add_child(request)
+	request.request_completed.connect(done)
+	if request.request(address, ["User-Agent: Cicatrices", "Accept: application/vnd.github+json"]) != OK:
+		_drop()
+		return false
+	return true
+
+
+func _drop() -> void:
+	if request:
+		request.queue_free()
+		request = null
+
+
 func check() -> void:
-	_run("buscando", ["release", "view", "--repo", REPO, "--json", "tagName", "--jq", ".tagName"], 20, _finish_check)
+	if _start("", 8.0, API, _checked):
+		state = "buscando"
+		changed.emit()
+	elif not request:
+		state = "sin_conexion"
+		changed.emit()
+
+
+func _checked(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_drop()
+	state = "sin_conexion"
+	if result == HTTPRequest.RESULT_SUCCESS and code == 200:
+		read_release(JSON.parse_string(body.get_string_from_utf8()))
+	changed.emit()
+
+
+## Separado para poder probarlo sin internet.
+func read_release(data) -> void:
+	state = "sin_conexion"
+	if not data is Dictionary or not str(data.get("tag_name", "")).begins_with("v"):
+		return
+	latest = data["tag_name"]
+	notes = str(data.get("body", "")).replace("\r", "")
+	url = ""
+	for asset in data.get("assets", []):
+		if asset.get("name", "") == ASSET:
+			url = str(asset.get("browser_download_url", ""))
+			size = int(asset.get("size", 0))
+	state = "hay_nueva" if url != "" and is_newer(latest, current()) else "al_dia"
 
 
 func download() -> void:
@@ -57,96 +110,67 @@ func download() -> void:
 		OS.shell_open(PAGE)
 		return
 	DirAccess.make_dir_recursive_absolute(_folder())
-	_run("descargando", ["release", "download", latest, "--repo", REPO, "--pattern", ASSET,
-		"--dir", _folder(), "--clobber"], 600, _finish_download)
+	if _start(_folder().path_join(ASSET), 0.0, url, _downloaded):
+		state = "descargando"
+		changed.emit()
 
 
-func text() -> String:
-	var v := "Versión %s" % current()
-	match state:
-		"buscando":
-			return v + " · buscando actualizaciones..."
-		"al_dia":
-			return v + " · al día"
-		"hay_nueva":
-			return v + " · hay una nueva: " + latest
-		"descargando":
-			return v + " · descargando %s, espera..." % latest
-		"fallo":
-			return v + " · no se pudo actualizar"
-	return v + " · no se pudo comprobar"
+## Fracción descargada, de 0 a 1.
+func progress() -> float:
+	if not request or size <= 0:
+		return 0.0
+	return clampf(float(request.get_downloaded_bytes()) / size, 0.0, 1.0)
 
 
 func _folder() -> String:
 	return exe.get_base_dir().path_join(".actualizacion")
 
 
-## Lanza "gh" sin bloquear el juego y avisa a `callback` cuando termina (o se pasa de tiempo).
-func _run(new_state: String, args: Array, seconds: int, callback: Callable) -> void:
-	if pid > 0:
-		return
-	state = new_state
-	var process := OS.execute_with_pipe("gh", PackedStringArray(args), false)
-	if process.is_empty():
-		callback.call(-1)
-		return
-	pid = process["pid"]
-	pipe = process["stdio"]
-	then = callback
-	deadline = Time.get_ticks_msec() + seconds * 1000
-	changed.emit()
-
-
-func _process(_delta: float) -> void:
-	if pid <= 0:
-		return
-	var code := -1
-	if OS.is_process_running(pid):
-		if Time.get_ticks_msec() < deadline:
-			return
-		OS.kill(pid)
-	else:
-		code = OS.get_process_exit_code(pid)
-	pid = 0
-	then.call(code)
-
-
-func _finish_check(code: int) -> void:
-	var tag := pipe.get_line().strip_edges() if code == 0 else ""
-	if not tag.begins_with("v"):
-		state = "sin_acceso"
-	else:
-		latest = tag
-		state = "hay_nueva" if is_newer(tag, current()) else "al_dia"
-	changed.emit()
-
-
 ## Cambia de nombre el .exe actual (Windows lo permite aunque esté abierto) y pone el nuevo.
 ## La copia anterior se conserva hasta que la versión nueva arranque.
-func _finish_download(code: int) -> void:
+func _downloaded(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+	_drop()
 	var fresh := _folder().path_join(ASSET)
 	var old := exe + ".anterior"
-	var ok := code == 0 and _looks_like_program(fresh) and DirAccess.rename_absolute(exe, old) == OK
+	var ok := result == HTTPRequest.RESULT_SUCCESS and code == 200 and _looks_right(fresh) \
+		and DirAccess.rename_absolute(exe, old) == OK
 	if ok:
 		ok = DirAccess.rename_absolute(fresh, exe) == OK
 		if ok and restart:
-			ok = OS.create_process(exe, []) > 0
-			if ok:
-				get_tree().quit()
-		if not ok:  # dejar como estaba
-			DirAccess.remove_absolute(exe)
-			DirAccess.rename_absolute(old, exe)
+			DirAccess.remove_absolute(exe + ".arrancado")
+			child = OS.create_process(exe, [])
+			ok = child > 0
+			deadline = Time.get_ticks_msec() + int(wait_seconds * 1000)
+		if not ok:
+			_restore()
 	DirAccess.remove_absolute(fresh)
 	DirAccess.remove_absolute(_folder())
+	if child > 0 and ok:
+		return  # se sigue en _process hasta que la nueva confirme
 	state = "al_dia" if ok else "fallo"
 	changed.emit()
 
 
-func _looks_like_program(path: String) -> bool:
+func _process(_delta: float) -> void:
+	if child <= 0:
+		return
+	var confirmed := FileAccess.file_exists(exe + ".arrancado")
+	if not confirmed and not OS.is_process_running(child):
+		child = 0
+		_restore()  # la versión nueva se cerró sin arrancar
+		state = "fallo"
+		changed.emit()
+	elif confirmed or Time.get_ticks_msec() > deadline:
+		child = 0
+		DirAccess.remove_absolute(exe + ".arrancado")
+		get_tree().quit()
+
+
+func _restore() -> void:
+	DirAccess.remove_absolute(exe)
+	DirAccess.rename_absolute(exe + ".anterior", exe)
+
+
+func _looks_right(path: String) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
-	return file != null and file.get_length() > 10_000_000 and file.get_buffer(2).get_string_from_ascii() == "MZ"
-
-
-func _exit_tree() -> void:
-	if pid > 0:
-		OS.kill(pid)
+	return file != null and file.get_length() == size and file.get_buffer(2).get_string_from_ascii() == "MZ"

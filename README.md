@@ -5,18 +5,34 @@ Asaltas una fortaleza y sus capitanes te recuerdan.
 
 ## Jugar en Windows (sin instalar nada)
 
-1. Entra en la sección **Releases** de este repositorio (con tu cuenta de GitHub).
-2. Descarga `Cicatrices.exe` y ábrelo.
-3. Si Windows muestra «Windows protegió su PC», pulsa **Más información → Ejecutar de todas formas** (el programa no está firmado).
+1. Descarga [Cicatrices.exe](https://github.com/GESkritch/cicatrices/releases/latest) y ábrelo.
+2. Si Windows muestra «Windows protegió su PC», pulsa **Más información → Ejecutar de todas formas** (el programa no está firmado).
 
 ### Actualizar
 
-Al abrir, el menú muestra tu versión y comprueba si hay una nueva. Si la hay, aparece
-**Actualizar**: descarga, reemplaza el `.exe` y lo vuelve a abrir. La partida no se pierde.
+Al abrir, el menú avisa si hay una versión nueva. En **Buscar actualizaciones** se ven las notas
+del parche; solo se actualiza si pulsas **Actualizar juego**. La partida no se pierde.
 
-Como el repositorio es privado, para esto el PC necesita [GitHub CLI](https://cli.github.com)
-con tu sesión (`winget install GitHub.cli` y `gh auth login`). Sin eso, el menú ofrece
-**Abrir página de descargas**.
+## Jugar con un amigo
+
+Los dos necesitan la misma versión.
+
+1. Uno elige **Jugar con un amigo → Crear sala** y le pasa al otro la dirección y el código.
+2. El otro elige **Unirme a una sala** y los escribe.
+3. El anfitrión pulsa **Empezar asalto**.
+
+- **Misma casa (mismo wifi):** usen la dirección que muestra la sala.
+- **Casas distintas:** el juego intenta abrir el router y muestra la dirección de internet. Si el router
+  no deja, instalen los dos [Tailscale](https://tailscale.com) o [Radmin VPN](https://www.radmin-vpn.com)
+  y usen la dirección que les dé.
+- Si Windows pregunta por el cortafuegos, pulsa **Permitir**. Puerto: UDP 24565.
+- Se juega en la fortaleza y con la crónica del anfitrión. Si uno cae, el otro lo levanta
+  quedándose a su lado.
+
+## Tu personaje
+
+En **Mi personaje** se eligen nombre, cabeza, peinado, color de pelo, barba, casco, pechera, brazos,
+piernas y botas, capa, colores, escudo y complexión.
 
 ## Abrir el proyecto para programar
 
@@ -43,6 +59,7 @@ La primera vez, Godot tarda un poco en importar los modelos.
 | E | Remate: ejecuta a un enemigo muy herido o aturdido (45) |
 | R | Carga del cuervo: te lanzas sobre el enemigo (30) |
 | F | Saeta espectral: disparo que aturde (20) |
+| H | frasco de cura (2 por asalto; se rellenan en las fuentes) |
 | M | música sí/no |
 | C | copiar la semilla |
 | Esc | pausa |
@@ -69,6 +86,7 @@ La partida se guarda en `%APPDATA%\Godot\app_userdata\Cicatrices\cronica.json`.
 | `src/core` | reglas sin 3D: semillas, mapa, enemigos, relaciones, memoria, armas |
 | `src/actors` | combatiente base, jugador, enemigo, jefe y su modelo 3D |
 | `src/world` | construcción de la fortaleza y reglas del asalto |
+| `src/net` | partida con un amigo |
 | `src/ui`, `src/main.gd` | pantalla, sonidos y menús |
 | `tests` | pruebas automáticas (`sh probar.sh` en Git Bash) |
 

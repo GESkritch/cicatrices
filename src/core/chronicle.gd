@@ -66,6 +66,8 @@ func _valid(d) -> bool:
 
 ## Escribe primero en un temporal para no perder la partida si se cierra a medias.
 func save() -> void:
+	if path == "":
+		return
 	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
 	if not file:
 		push_error("No se pudo guardar la crónica")

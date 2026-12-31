@@ -23,8 +23,8 @@ func _physics_process(delta: float) -> void:
 	var wall := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, to, 1))
 	global_position = to
 	travelled += SPEED * delta
-	for f in owner_fighter.world.fighters:
-		if f == owner_fighter or not f.is_alive():
+	for f in (owner_fighter.world.fighters if owner_fighter else []):
+		if f.team == owner_fighter.team or not f.is_alive():
 			continue
 		var gap: Vector3 = f.global_position - Geometry3D.get_closest_point_to_segment(f.global_position,
 			Vector3(from.x, 0, from.z), Vector3(to.x, 0, to.z))

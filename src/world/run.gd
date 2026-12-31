@@ -16,6 +16,9 @@ const Relations = preload("res://src/core/relations.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
 const Weapons = preload("res://src/core/weapons.gd")
+const Settings = preload("res://src/core/settings.gd")
+const Check = preload("res://src/net/check.gd")
+const Abilities = preload("res://src/actors/abilities.gd")
 
 signal ended(won: bool, summary: String)
 signal boss_fight
@@ -24,7 +27,18 @@ var seed_text := "PRUEBA"
 var chronicle  # Chronicle
 var resume := false  # continuar el asalto guardado
 var fighters: Array = []
-var player
+var player  # el de este PC
+var players: Array = []  # uno, o dos en partida con un amigo
+var net  # Net, solo en partida de dos
+var client := false  # PC del invitado: solo dibuja lo que manda el anfitrión
+var world_data: Dictionary = {}  # lo que mandó el anfitrión
+var hero: Dictionary = {}
+var guest_hero: Dictionary = {}
+var damage_factor := 1.0
+var hp_factor := 1.0
+var revive_t := 0.0
+var last_killer: Dictionary = {}
+var ready_done := false
 var boss
 var fortress
 var hud
@@ -46,6 +60,9 @@ var freeze_until := 0  # pausa brevísima al conectar un golpe fuerte (milisegun
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_PAUSABLE
+	if client:
+		_ready_client()
+		return
 	if not chronicle:
 		chronicle = Chronicle.new()
 		chronicle.path = "user://prueba_asalto.json"
@@ -53,6 +70,47 @@ func _ready() -> void:
 	var saved = chronicle.data["asalto"] if resume else null
 	if saved:
 		seed_text = saved["semilla"]
+	var factors: Array = Settings.DIFFICULTY[Settings.get_value("dificultad")]
+	hp_factor = factors[0] * (1.5 if net else 1.0)  # dos jugadores: enemigos más duros
+	damage_factor = factors[1]
+	_build()
+	player = _add_player(hero, "p0", true)
+	if net:
+		var friend = _add_player(guest_hero, "p1", false)
+		friend.remote = true
+		friend.global_position += Vector3(2.0, 0, 0)
+	if saved:
+		_restore(saved)
+	_spawn_enemies()
+	if saved:
+		_restore_enemies(saved)
+	ready_done = true
+	if net:
+		net.send_world(_world())
+		sfx.relay = relay
+		hud.relay = relay
+	_welcome()
+
+
+func _ready_client() -> void:
+	seed_text = world_data["semilla"]
+	chronicle = Chronicle.new()
+	chronicle.path = ""  # el invitado no guarda nada
+	chronicle.data = world_data["cronica"]
+	_build()
+	_add_player(world_data["heroes"][0], "p0", false).puppet = true
+	player = _add_player(world_data["heroes"][1], "p1", true)
+	player.puppet = true
+	player.send = net.send_action
+	for p in players:
+		p.net_pos = p.global_position
+	for entry in world_data["enemigos"]:
+		_spawn_puppet(entry)
+	ready_done = true
+	_welcome()
+
+
+func _build() -> void:
 	_environment()
 	map = MapGen.generate(seed_text)
 	fortress = Fortress.new()
@@ -65,19 +123,53 @@ func _ready() -> void:
 	hud.minimap.map = map
 	sfx = Sfx.new()
 	add_child(sfx)
-	player = Player.new()
-	_add(player, Fortress.center(map["start"]) + Vector3(0, 0, 4))
-	player.hit_landed.connect(_on_hit)
-	player.died.connect(_on_player_died)
-	if saved:
-		_restore(saved)
-	_spawn_enemies()
-	if saved:
-		_restore_enemies(saved)
+
+
+func _welcome() -> void:
 	var traits: Array = chronicle.data["fortaleza"]["rasgos"]
-	hud.message("%s — nivel %d. Manda %s." % [chronicle.data["fortaleza"]["nombre"], chronicle.data["fortaleza"]["nivel"], chronicle.commander()["nombre"]])
+	hud.message_local("%s — nivel %d. Manda %s." % [chronicle.data["fortaleza"]["nombre"], chronicle.data["fortaleza"]["nivel"], chronicle.commander()["nombre"]])
 	if not traits.is_empty():
-		hud.message("Bajo su mando la fortaleza tiene: %s." % ", ".join(traits))
+		hud.message_local("Bajo su mando la fortaleza tiene: %s." % ", ".join(traits))
+
+
+func _add_player(look: Dictionary, id: String, is_local: bool):
+	var p = Player.new()
+	p.hero = look
+	p.local = is_local
+	p.net_id = id
+	_add(p, Fortress.center(map["start"]) + Vector3(0, 0, 4))
+	p.hit_landed.connect(_on_hit)
+	p.died.connect(_on_player_died)
+	players.append(p)
+	return p
+
+
+## Todo lo que el invitado necesita para montar la misma fortaleza.
+func _world() -> Dictionary:
+	var list: Array = []
+	for f in fighters:
+		if not f in players:
+			list.append(_entry(f))
+	return {"semilla": seed_text, "cronica": chronicle.data.duplicate(true), "enemigos": list,
+		"heroes": [hero, guest_hero]}
+
+
+func _entry(f) -> Dictionary:
+	return {"datos": f.data.duplicate(true), "tacticas": f.tactics.duplicate(true), "jefe": f == boss,
+		"pos": f.global_position, "vida": f.hp, "vida_max": f.max_hp}
+
+
+func _spawn_puppet(entry: Dictionary) -> void:
+	var foe = Boss.new() if entry["jefe"] else Enemy.new()
+	foe.setup(entry["datos"], entry["tacticas"])
+	foe.puppet = true
+	_add(foe, entry["pos"])
+	foe.net_pos = entry["pos"]
+	foe.max_hp = entry["vida_max"]
+	foe.hp = entry["vida"]
+	foe.dress()
+	if entry["jefe"]:
+		boss = foe
 
 
 func _restore(saved: Dictionary) -> void:
@@ -85,6 +177,7 @@ func _restore(saved: Dictionary) -> void:
 	player.hp = saved["vida"]
 	player.damage_mult = saved["dano"]
 	player.equip(saved["arma"])
+	player.abilities.flasks = int(saved.get("frascos", 2))
 	for id in saved["muertos"]:
 		dead[id] = true
 	for key in saved["usados"]:
@@ -98,10 +191,10 @@ func _restore(saved: Dictionary) -> void:
 
 
 func store() -> void:
-	if over or not player.is_alive():
+	if client or over or not player.is_alive():
 		return
 	chronicle.data["asalto"] = {"semilla": seed_text, "vida": player.hp, "vida_max": player.max_hp,
-		"dano": player.damage_mult, "arma": player.weapon_id, "muertos": dead.keys(),
+		"dano": player.damage_mult, "frascos": player.abilities.flasks, "arma": player.weapon_id, "muertos": dead.keys(),
 		"usados": used.keys().map(func(c): return var_to_str(c)),
 		"visitadas": visited.keys().map(func(c): return var_to_str(c)),
 		"sala": var_to_str(room if map["rooms"].has(room) else map["start"]),
@@ -113,7 +206,7 @@ func store() -> void:
 func _snapshot() -> Dictionary:
 	var out := {}
 	for f in fighters:
-		if f != player and f.is_alive():
+		if not f in players and f.is_alive():
 			var pos: Vector3 = f.global_position
 			out[f.data["id"]] = [f.hp, pos.x, pos.z, f.wound_recorded]
 	return out
@@ -127,7 +220,7 @@ func _restore_enemies(saved: Dictionary) -> void:
 			if alive.has("ayuda_%d" % i):
 				_spawn_helper(i)
 	for f in fighters:
-		if f == player or not alive.has(f.data["id"]):
+		if f in players or not alive.has(f.data["id"]):
 			continue
 		var state: Array = alive[f.data["id"]]
 		f.hp = clampf(float(state[0]), 1.0, f.max_hp)
@@ -176,6 +269,9 @@ func _spawn(data: Dictionary, cell: Vector2i, offset: Vector3, as_boss := false)
 	else:
 		data.erase("es_comandante")
 	foe.setup(enemy_data, chronicle.tactics(enemy_data))
+	foe.max_hp *= hp_factor
+	foe.hp = foe.max_hp
+	foe.damage_mult *= damage_factor
 	foe.home = cell
 	foe.sight = 14.0 if as_boss else 11.0
 	_add(foe, Fortress.center(cell) + offset)
@@ -234,15 +330,17 @@ func _spawn_helper(i: int) -> void:
 	var foe = _spawn(soldier, map["boss"], Vector3(-6.0 + 12.0 * i, 0, 4))
 	if foe:
 		foe.awake = true
+		if ready_done:
+			relay("aparece", [_entry(foe)])
 
 
 ## Para no abrumar: como mucho dos enemigos atacando a la vez.
 func may_attack(who) -> bool:
 	var busy := 0
 	for f in fighters:
-		if f != who and f != player and f.state == "ataque":
+		if f != who and f.team != 0 and f.state == "ataque":
 			busy += 1
-	return busy < 2
+	return busy < players.size() + 1
 
 
 func escape_point(who, from: Vector3) -> Vector3:
@@ -272,7 +370,7 @@ func on_enemy_awake(foe) -> void:
 	if not foe.data["capitan"]:
 		return
 	for other in fighters:
-		if other == player or other == foe or not other.is_alive() or other.global_position.distance_to(foe.global_position) > 18.0:
+		if other.team == 0 or other == foe or not other.is_alive() or other.global_position.distance_to(foe.global_position) > 18.0:
 			continue
 		var rel: String = foe.related(other)
 		if rel == "aliado":
@@ -298,8 +396,10 @@ func _on_enemy_escaped(foe) -> void:
 
 
 func _remove(foe) -> void:
-	if player.target == foe:
-		player.target = null
+	for p in players:
+		if p.target == foe:
+			p.target = null
+	relay("fuera", [foe.net_id])
 	fighters.erase(foe)
 	foe.queue_free()
 
@@ -307,6 +407,143 @@ func _remove(foe) -> void:
 func discover(foe, key: String, text: String) -> void:
 	float_text(foe.global_position + Vector3(0, 2.6, 0), text, Color(1.0, 0.85, 0.2) if key == "sabe_debilidad" else Color(0.7, 0.75, 0.85))
 	foe.data[key] = true
+	relay("sabe", [foe.net_id, key])
+
+
+# --- dos jugadores ---
+
+func nearest_player(from: Vector3):
+	var best = players[0]
+	var dist := INF
+	for p in players:
+		if p.is_alive() and from.distance_to(p.global_position) < dist:
+			dist = from.distance_to(p.global_position)
+			best = p
+	return best
+
+
+func player_in(cell: Vector2i) -> bool:
+	return players.any(func(p): return p.is_alive() and Fortress.cell_of(p.global_position) == cell)
+
+
+## Mensaje solo para un jugador.
+func tell(who, text: String) -> void:
+	if who == player:
+		hud.message_local(text)
+	elif net:
+		net.send_event("mensaje", [text])
+
+
+func relay(name: String, args: Array) -> void:
+	if net and not client and ready_done:
+		net.send_event(name, args)
+
+
+func guest_action(action: String, arg) -> void:
+	if arg is Vector3 and not arg.is_finite():
+		return
+	if players.size() > 1 and players[1].is_alive() and not over:
+		players[1].act(action, arg)
+
+
+func guest_input(move: Vector3, sprint: bool, block: bool, yaw: float) -> void:
+	if players.size() > 1 and move.is_finite() and is_finite(yaw):
+		players[1].remote_input = {"move": Vector3(move.x, 0, move.z).limit_length(1.0), "sprint": sprint, "block": block, "yaw": yaw}
+
+
+func remove_guest() -> void:
+	if players.size() < 2:
+		return
+	var friend = players.pop_back()
+	fighters.erase(friend)
+	friend.queue_free()
+	hud.message_local("Tu amigo salió de la partida.")
+	if not over and not player.is_alive():
+		_defeat()
+
+
+func snapshot() -> Dictionary:
+	var states := {}
+	for f in fighters:
+		states[f.net_id] = f.net_state()
+	var extra: Array = []
+	for p in players:
+		var a = p.abilities
+		var target_id := ""
+		if p.target and is_instance_valid(p.target):
+			target_id = p.target.net_id
+		extra.append([a.fury, a.cooldowns, a.flasks, a.current, target_id])
+	return {"f": states, "j": extra, "t": time}
+
+
+func apply_snapshot(state: Dictionary) -> void:
+	if not (state.get("f") is Dictionary and state.get("j") is Array and Check.number(state.get("t"))):
+		return
+	var by_id := {}
+	for f in fighters:
+		by_id[f.net_id] = f
+		if state["f"].has(f.net_id) and Check.fighter(state["f"][f.net_id], f == boss):
+			f.net_apply(state["f"][f.net_id])
+	for i in mini(players.size(), state["j"].size()):
+		var a = players[i].abilities
+		if not Check.extra(state["j"][i]):
+			continue
+		var extra: Array = state["j"][i]
+		a.fury = extra[0]
+		a.cooldowns = extra[1]
+		a.flasks = extra[2]
+		a.current = extra[3]
+		players[i].target = by_id.get(extra[4])
+	time = state["t"]
+
+
+## Lo que pasó en el PC del anfitrión y hay que ver u oír aquí.
+func on_event(name: String, args: Array) -> void:
+	if not Check.event(name, args):
+		return
+	var by_id := {}
+	for f in fighters:
+		by_id[f.net_id] = f
+	match name:
+		"sonido":
+			sfx.play_local(args[0])
+		"mensaje":
+			hud.message_local(args[0])
+		"habla":
+			hud.say_local(args[0], args[1])
+		"texto":
+			float_text(args[0], args[1], args[2])
+		"chispas":
+			sparks(args[0], args[1], args[2], args[3])
+		"onda":
+			shockwave(args[0], args[1])
+		"saeta":
+			_bolt(null, 0.0, args[0], args[1])
+		"rejas":
+			if not map["rooms"].has(args[0]):
+				return
+			fortress.seal(args[0], true)
+			boss_fight.emit()
+		"marca":
+			if boss:
+				boss.make_mark(args[0], args[1], args[2])
+		"sin_marca":
+			if boss:
+				boss.clear_mark()
+		"aparece":
+			_spawn_puppet(args[0])
+		"fuera":
+			if by_id.has(args[0]) and not by_id[args[0]] in players:
+				_remove(by_id[args[0]])
+		"sabe":
+			if by_id.has(args[0]) and not by_id[args[0]] in players:
+				by_id[args[0]].data[args[1]] = true
+		"cicatriz":
+			if by_id.has(args[0]) and not by_id[args[0]] in players:
+				by_id[args[0]].model._scars([args[1]])
+		"fin":
+			over = true
+			ended.emit(args[0], args[1])
 
 
 func on_finisher(foe) -> void:
@@ -318,18 +555,24 @@ func on_finisher(foe) -> void:
 
 
 func shoot(from_fighter, damage: float) -> void:
-	var bolt = Bolt.new()
-	bolt.owner_fighter = from_fighter
-	bolt.damage = damage
-	bolt.direction = from_fighter.forward()
-	bolt.position = from_fighter.global_position + Vector3(0, 1.2, 0) + from_fighter.forward() * 0.4
-	add_child(bolt)
+	var at: Vector3 = from_fighter.global_position + Vector3(0, 1.2, 0) + from_fighter.forward() * 0.4
+	_bolt(from_fighter, damage, at, from_fighter.forward())
+	relay("saeta", [at, from_fighter.forward()])
 	sfx.play("desvio")
 
 
+func _bolt(from_fighter, damage: float, at: Vector3, direction: Vector3) -> void:
+	var bolt = Bolt.new()
+	bolt.owner_fighter = from_fighter
+	bolt.damage = damage
+	bolt.direction = direction
+	bolt.position = at
+	add_child(bolt)
+
+
 func hitstop(msec: int) -> void:
-	if DisplayServer.get_name() == "headless":
-		return
+	if net or DisplayServer.get_name() == "headless":
+		return  # con dos jugadores el tiempo no se detiene
 	freeze_until = maxi(freeze_until, Time.get_ticks_msec() + msec)
 	Engine.time_scale = 0.05
 
@@ -340,12 +583,12 @@ func _exit_tree() -> void:
 
 ## La Furia sube al golpear, al aguantar y sobre todo al desviar.
 func _gain_fury(attacker, victim, result: String) -> void:
-	if attacker == player and not player.no_fury and result in ["golpe", "roto"]:
-		player.abilities.gain(9.0)
-	elif victim == player and result == "desvio":
-		player.abilities.gain(25.0)
-	elif victim == player and result in ["golpe", "roto", "bloqueado"]:
-		player.abilities.gain(4.0)
+	if attacker in players and not attacker.no_fury and result in ["golpe", "roto"]:
+		attacker.abilities.gain(9.0)
+	elif victim in players and result == "desvio":
+		victim.abilities.gain(25.0)
+	elif victim in players and result in ["golpe", "roto", "bloqueado"]:
+		victim.abilities.gain(4.0)
 
 
 func _on_hit(attacker, victim, result: String, amount: float) -> void:
@@ -360,7 +603,7 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 		"golpe", "roto":
 			sfx.play("golpe")
 			sparks(at, Color(1.0, 0.25, 0.15))
-			float_text(at + Vector3(0, 0.7, 0), str(roundi(amount)), Color(1, 0.4, 0.3) if victim == player else Color.WHITE)
+			float_text(at + Vector3(0, 0.7, 0), str(roundi(amount)), Color(1, 0.4, 0.3) if victim in players else Color.WHITE)
 		"bloqueado":
 			sfx.play("bloqueo")
 			sparks(at, Color(0.8, 0.85, 1.0))
@@ -370,10 +613,11 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 			float_text(at + Vector3(0, 0.7, 0), "¡Desvío!", Color(1.0, 0.9, 0.3))
 		"esquivado":
 			sfx.play("tajo")
-	if attacker == player and result in ["golpe", "roto"] and victim.is_alive() and not victim.wound_recorded and victim.hp < victim.max_hp * 0.6:
+	if attacker in players and result in ["golpe", "roto"] and victim.is_alive() and not victim.wound_recorded and victim.hp < victim.max_hp * 0.6:
 		victim.wound_recorded = true
-		chronicle.wounded(victim.data, player.weapon_id)
-		victim.model._scars([player.weapon_id])
+		chronicle.wounded(victim.data, attacker.weapon_id)
+		victim.model._scars([attacker.weapon_id])
+		relay("cicatriz", [victim.net_id, attacker.weapon_id])
 		hud.message("%s queda marcado: lo recordará." % victim.display_name)
 		if victim.data["capitan"]:
 			chronicle.save()
@@ -384,14 +628,16 @@ func _on_enemy_died(foe, killer) -> void:
 	dead[foe.data["id"]] = true
 	chronicle.killed(foe.data)
 	if foe.data["capitan"] and foe != boss:
-		player.max_hp += 10.0
-		player.heal(25.0)
+		for p in players:
+			p.max_hp += 10.0
+			p.heal(25.0)
 		hud.message("Cae el capitán %s. Te fortaleces (+10 de vida máxima)." % foe.display_name)
 	else:
-		player.heal(6.0)
+		for p in players:
+			p.heal(6.0)
 	if foe.data["capitan"]:
 		for other in fighters:
-			if other == player or other == foe or not other.is_alive() or other.global_position.distance_to(foe.global_position) > 25.0:
+			if other.team == 0 or other == foe or not other.is_alive() or other.global_position.distance_to(foe.global_position) > 25.0:
 				continue
 			match Relations.between(chronicle.data["relaciones"], foe.data["id"], other.data["id"]):
 				"aliado":
@@ -403,26 +649,50 @@ func _on_enemy_died(foe, killer) -> void:
 	if foe == boss and killer:
 		won = true
 		end_t = 2.2
-		player.max_hp = 100000.0
-		player.hp = 100000.0
+		for p in players:
+			if not p.is_alive():
+				p.revive(1.0)
+			p.max_hp = 100000.0
+			p.hp = 100000.0
 		summary = chronicle.victory()
 		over = true
 	else:
 		store()
 
 
-func _on_player_died(_p, killer) -> void:
-	if over:
+func _on_player_died(fallen, killer) -> void:
+	if over or client:
 		return
-	over = true
 	sfx.play("muerte")
-	var data: Dictionary = {}
-	if killer and killer != player:
-		data = killer.data
-		data.erase("es_comandante")
+	last_killer = {}
+	if killer and not killer in players:
+		last_killer = killer.data
 		hud.say(killer.display_name, "Recordaré tu cara.")
-	summary = chronicle.player_died(data)
+	if players.any(func(p): return p.is_alive()):
+		revive_t = 0.0
+		hud.message("%s ha caído. Quédate a su lado para levantarlo." % fallen.display_name)
+		return
+	_defeat()
+
+
+func _defeat() -> void:
+	over = true
+	last_killer.erase("es_comandante")
+	summary = chronicle.player_died(last_killer)
 	end_t = 2.5
+
+
+## Quien sigue en pie levanta al caído quedándose a su lado.
+func _revive(delta: float) -> void:
+	for down in players:
+		if down.is_alive():
+			continue
+		var helped: bool = players.any(func(p): return p.is_alive() and p.global_position.distance_to(down.global_position) < 2.6)
+		revive_t = revive_t + delta if helped else 0.0
+		if revive_t >= 3.0:
+			revive_t = 0.0
+			down.revive(down.max_hp * 0.4)
+			hud.message("%s vuelve a levantarse." % down.display_name)
 
 
 func on_boss_attack(_who, name: String) -> void:
@@ -434,43 +704,75 @@ func _physics_process(delta: float) -> void:
 	if end_t > 0.0:
 		end_t -= delta
 		if end_t <= 0.0:
+			relay("fin", [won, summary])
 			ended.emit(won, summary)
 		return
 	time += delta
 	var cell := Fortress.cell_of(player.global_position)
 	if cell != room and map["rooms"].has(cell):
 		_enter(cell)
-	# Las rejas se cierran cuando ya estás dentro de la sala del comandante.
-	if not sealed and boss and boss.is_alive() and room == map["boss"]:
-		var local: Vector3 = player.global_position - Fortress.center(room)
-		if absf(local.x) < 8.0 and absf(local.z) < 8.0:
+	var spikes: bool = fortress.set_spikes(time)
+	if client or over:
+		return
+	_revive(delta)
+	_seal_boss_room()
+	for p in players:
+		if p.is_alive():
+			_use_room(p)
+	spike_hit_t -= delta
+	if spikes and spike_hit_t <= 0.0:
+		for p in players:
+			if p.is_alive() and fortress.on_spikes(p.global_position):
+				spike_hit_t = 0.8
+				p.hp -= 12.0
+				p.flash_t = 0.12
+				sfx.play("golpe")
+				tell(p, "¡Los pinchos!")
+				if p.hp <= 0.0:
+					p.hp = 0.0
+					p.die(null)
+
+
+## Las rejas se cierran cuando alguien ya está dentro de la sala del comandante.
+func _seal_boss_room() -> void:
+	if sealed or not boss or not boss.is_alive():
+		return
+	var center := Fortress.center(map["boss"])
+	for p in players:
+		var local: Vector3 = p.global_position - center
+		if p.is_alive() and absf(local.x) < 8.0 and absf(local.z) < 8.0:
 			sealed = true
-			fortress.seal(room, true)
+			# El compañero entra también: nadie se queda fuera.
+			for other in players:
+				var away: Vector3 = other.global_position - center
+				if absf(away.x) >= 8.0 or absf(away.z) >= 8.0:
+					other.global_position = p.global_position
+			fortress.seal(map["boss"], true)
+			relay("rejas", [map["boss"]])
 			hud.message("Las rejas caen detrás de ti.")
 			sfx.play("golpazo")
 			boss_fight.emit()
-	var info: Dictionary = map["rooms"].get(room, {})
-	if not info.is_empty() and player.global_position.distance_to(Fortress.center(room)) < 2.4 and not used.has(room):
-		if info["type"] == "fuente" and player.hp < player.max_hp:
-			used[room] = true
-			player.heal(player.max_hp * 0.6)
-			hud.message("Bebes de la fuente: recuperas vida.")
-			store()
-		elif info["type"] == "armeria":
-			used[room] = true
-			player.damage_mult += 0.12
-			hud.message("Afilas tu arma: +12% de daño en este asalto.")
-			store()
-	spike_hit_t -= delta
-	if fortress.set_spikes(time) and spike_hit_t <= 0.0 and player.is_alive() and fortress.on_spikes(player.global_position):
-		spike_hit_t = 0.8
-		player.hp -= 12.0
-		player.flash_t = 0.12
-		sfx.play("golpe")
-		hud.message("¡Los pinchos!")
-		if player.hp <= 0.0:
-			player.hp = 0.0
-			player.die(null)
+			return
+
+
+func _use_room(p) -> void:
+	var cell := Fortress.cell_of(p.global_position)
+	var info: Dictionary = map["rooms"].get(cell, {})
+	if info.is_empty() or used.has(cell) or p.global_position.distance_to(Fortress.center(cell)) >= 2.4:
+		return
+	if info["type"] == "fuente" and (p.hp < p.max_hp or p.abilities.flasks < 2):
+		used[cell] = true
+		for each in players:
+			each.heal(each.max_hp * 0.6)
+			each.abilities.flasks = 2
+		hud.message("La fuente cura y rellena los frascos.")
+		store()
+	elif info["type"] == "armeria":
+		used[cell] = true
+		for each in players:
+			each.damage_mult += 0.12
+		hud.message("Armas afiladas: +12% de daño en este asalto.")
+		store()
 
 
 func _enter(cell: Vector2i) -> void:
@@ -487,22 +789,28 @@ func swing_fx(f) -> void:
 	var last: bool = int(f.weapon["combo"]) > 1 and f.combo_step == int(f.weapon["combo"]) - 1
 	SwingFx.spawn(self, f, last)
 	if f.weapon_id == "martillo":
-		sfx.play("golpazo")
-		sparks(f.global_position + f.forward() * 2.0 + Vector3(0, 0.15, 0), Color(0.55, 0.45, 0.32), 30, 6.0)
+		sfx.play_local("golpazo")
+		_particles(f.global_position + f.forward() * 2.0 + Vector3(0, 0.15, 0), Color(0.55, 0.45, 0.32), 30, 6.0)
 		if f == player:
 			player.shake = 0.25
 	else:
-		sfx.play("tajo")
+		sfx.play_local("tajo")
 
 
 func shockwave(at: Vector3, radius: float) -> void:
+	relay("onda", [at, radius])
 	player.shake = 0.3
-	sfx.play("golpazo")
+	sfx.play_local("golpazo")
 	SwingFx.ring(self, at, radius)
-	sparks(at + Vector3(0, 0.3, 0), Color(1.0, 0.5, 0.1), int(radius * 25), radius * 2.0)
+	_particles(at + Vector3(0, 0.3, 0), Color(1.0, 0.5, 0.1), int(radius * 25), radius * 2.0)
 
 
 func sparks(at: Vector3, color: Color, amount := 14, speed := 5.0) -> void:
+	relay("chispas", [at, color, amount, speed])
+	_particles(at, color, amount, speed)
+
+
+func _particles(at: Vector3, color: Color, amount: int, speed: float) -> void:
 	var p := CPUParticles3D.new()
 	p.one_shot = true
 	p.emitting = true
@@ -523,6 +831,7 @@ func sparks(at: Vector3, color: Color, amount := 14, speed := 5.0) -> void:
 
 
 func float_text(at: Vector3, text: String, color: Color) -> void:
+	relay("texto", [at, text, color])
 	var l := Label3D.new()
 	l.text = text
 	l.modulate = color
@@ -545,7 +854,7 @@ func _focus():
 	var best = null
 	var dist := 9.0
 	for f in fighters:
-		if f != player and f.is_alive() and f.awake:
+		if f.team != 0 and f.is_alive() and (f.awake or client):
 			var d: float = player.global_position.distance_to(f.global_position)
 			if d < dist:
 				dist = d

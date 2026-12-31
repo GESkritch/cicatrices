@@ -46,12 +46,12 @@ func think(delta: float) -> void:
 		called_help = true
 		world.summon_help(self)
 	special_cd -= delta
-	if special_cd <= 0.0 and world.player.is_alive():
+	if special_cd <= 0.0 and target_fighter() and target_fighter().is_alive():
 		_begin(_choose())
 
 
 func _choose() -> String:
-	var dist := global_position.distance_to(world.player.global_position)
+	var dist := global_position.distance_to(target_fighter().global_position)
 	if dist > 7.0:
 		return "salto" if rng.randf() < 0.5 else "embestida"
 	var favorite: String = {"temerario": "embestida", "cauto": "barrido", "rencoroso": "salto",
@@ -65,12 +65,24 @@ func _begin(id: String) -> void:
 	state_t = 0.0
 	blocking = false
 	special_done = false
-	spot = world.player.global_position
+	spot = target_fighter().global_position
 	charge = (spot - global_position).normalized()
 	face(charge)
 	world.on_boss_attack(self, ATTACKS[id]["nombre"])
-	var color := Color(1.0, 0.2, 0.05, 0.4)
-	var mat := Body.material(color, 0.6)
+	var at := global_position
+	if id == "salto":
+		at = spot
+	elif id == "embestida":
+		at = global_position + charge * 5.5
+	var turn := rotation.y
+	make_mark(id, at, turn)
+	world.relay("marca", [id, at, turn])
+
+
+## La marca roja del suelo que avisa dónde caerá el golpe.
+func make_mark(id: String, at: Vector3, turn: float) -> void:
+	clear_mark()
+	var mat := Body.material(Color(1.0, 0.2, 0.05, 0.4), 0.6)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mark = MeshInstance3D.new()
 	if id == "embestida":
@@ -86,14 +98,15 @@ func _begin(id: String) -> void:
 	mark.material_override = mat
 	mark.top_level = true
 	add_child(mark)
-	var at := global_position
-	if id == "salto":
-		at = spot
-	elif id == "embestida":
-		at = global_position + charge * 5.5
 	mark.global_position = Vector3(at.x, 0.12, at.z)
 	if id == "embestida":
-		mark.rotation.y = rotation.y
+		mark.rotation.y = turn
+
+
+func clear_mark() -> void:
+	if mark:
+		mark.queue_free()
+		mark = null
 
 
 func _special(delta: float) -> Vector3:
@@ -120,7 +133,7 @@ func _special(delta: float) -> Vector3:
 				_blast(global_position, 3.2, info["dano"], true)
 		"embestida":
 			move = charge * 18.0
-			if not special_done and global_position.distance_to(world.player.global_position) < 1.8:
+			if not special_done and global_position.distance_to(world.nearest_player(global_position).global_position) < 1.8:
 				special_done = true
 				_blast(global_position, 1.9, info["dano"], false)
 	if t >= float(info["dura"]) + 0.5:
@@ -129,19 +142,20 @@ func _special(delta: float) -> Vector3:
 	if t >= float(info["dura"]) and special == "embestida":
 		move = Vector3.ZERO
 	if mark and t > 0.15:
-		mark.visible = false
+		clear_mark()
+		world.relay("sin_marca", [])
 	return move
 
 
 func _blast(at: Vector3, radius: float, amount: float, unblockable: bool) -> void:
-	var p = world.player
-	var to: Vector3 = p.global_position - at
-	to.y = 0
 	world.shockwave(at, radius)
-	if to.length() <= radius + 0.3:
-		var dealt := amount * (1.0 + 0.07 * int(data["nivel"])) * float(tactics["dano"])
-		var result: String = p.take_hit(self, dealt, {"sin_bloqueo": unblockable, "rompe_guardia": true, "empuje": 9.0, "imparable": true})
-		hit_landed.emit(self, p, result, dealt)
+	for p in world.players:
+		var to: Vector3 = p.global_position - at
+		to.y = 0
+		if p.is_alive() and to.length() <= radius + 0.3:
+			var dealt: float = amount * (1.0 + 0.07 * int(data["nivel"])) * float(tactics["dano"]) * world.damage_factor
+			var result: String = p.take_hit(self, dealt, {"sin_bloqueo": unblockable, "rompe_guardia": true, "empuje": 9.0, "imparable": true})
+			hit_landed.emit(self, p, result, dealt)
 
 
 func _end_special() -> void:
@@ -150,13 +164,22 @@ func _end_special() -> void:
 	state_t = 0.0
 	model.position.y = 0.0
 	if mark:
-		mark.queue_free()
-		mark = null
+		clear_mark()
+		world.relay("sin_marca", [])
 	special_cd = rng.randf_range(3.0, 5.0) if enraged() else rng.randf_range(5.0, 7.5)
 
 
+func net_state() -> Array:
+	return super() + [special]
+
+
+func net_apply(a: Array) -> void:
+	super(a)
+	special = a[16]
+
+
 func die(killer) -> void:
-	if special != "":
+	if special != "" and not puppet:
 		_end_special()
 	super(killer)
 

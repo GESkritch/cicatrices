@@ -18,6 +18,7 @@ var target_label: Label
 var target_bar
 var lines: Array = []
 var speech_t := 0.0
+var relay: Callable
 
 
 func _ready() -> void:
@@ -25,8 +26,8 @@ func _ready() -> void:
 	st_bar = _bar(Vector2(20, 48), Vector2(240, 16), Color(0.3, 0.75, 0.3))
 	weapon_label = _label(Control.PRESET_TOP_LEFT, Rect2(20, 90, 600, 60), 16)
 	fury_bar = _bar(Vector2(20, 70), Vector2(240, 14), Color(0.95, 0.55, 0.1))
-	for i in Abilities.ORDER.size():
-		skills.append(_label(Control.PRESET_BOTTOM_RIGHT, Rect2(-330, -118 + i * 24, 310, 22), 16, HORIZONTAL_ALIGNMENT_RIGHT))
+	for i in Abilities.ORDER.size() + 1:
+		skills.append(_label(Control.PRESET_BOTTOM_RIGHT, Rect2(-330, -142 + i * 24, 310, 22), 16, HORIZONTAL_ALIGNMENT_RIGHT))
 	place_label = _label(Control.PRESET_TOP_RIGHT, Rect2(-520, 12, 500, 50), 16, HORIZONTAL_ALIGNMENT_RIGHT)
 	minimap = Minimap.new()
 	_place(minimap, Control.PRESET_TOP_RIGHT, Rect2(-180, 66, 160, 140))
@@ -73,6 +74,7 @@ func _bar(pos: Vector2, s: Vector2, color: Color) -> Control:
 
 func show_abilities(player) -> void:
 	var a = player.abilities
+	_show_flask(a)
 	fury_bar.ratio = a.fury / Abilities.MAX_FURY
 	for i in Abilities.ORDER.size():
 		var id: String = Abilities.ORDER[i]
@@ -87,7 +89,18 @@ func show_abilities(player) -> void:
 			skills[i].modulate = Color(1.0, 0.35, 0.2)
 
 
+func _show_flask(a) -> void:
+	skills[-1].text = "[H] Frasco de cura × %d" % a.flasks
+	skills[-1].modulate = Color(0.55, 1.0, 0.6) if a.flasks > 0 else Color(0.6, 0.6, 0.65)
+
+
 func message(text: String) -> void:
+	if relay.is_valid():
+		relay.call("mensaje", [text])
+	message_local(text)
+
+
+func message_local(text: String) -> void:
 	lines.append(text)
 	if lines.size() > 5:
 		lines.pop_front()
@@ -95,6 +108,12 @@ func message(text: String) -> void:
 
 
 func say(who: String, text: String) -> void:
+	if relay.is_valid():
+		relay.call("habla", [who, text])
+	say_local(who, text)
+
+
+func say_local(who: String, text: String) -> void:
 	speech.text = "%s: «%s»" % [who, text]
 	speech_t = 4.5
 

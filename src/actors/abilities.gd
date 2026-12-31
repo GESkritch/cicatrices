@@ -7,6 +7,7 @@ const DATA := {
 	"onda": {"nombre": "Rompefilas", "tecla": "Q", "coste": 35.0, "espera": 8.0, "preparar": 0.35, "dura": 0.75, "anim": "2H_Melee_Attack_Spin"},
 	"remate": {"nombre": "Remate", "tecla": "E", "coste": 45.0, "espera": 4.0, "preparar": 0.4, "dura": 0.9, "anim": "2H_Melee_Attack_Chop"},
 	"embate": {"nombre": "Carga del cuervo", "tecla": "R", "coste": 30.0, "espera": 5.0, "preparar": 0.22, "dura": 0.55, "anim": "1H_Melee_Attack_Stab"},
+	"frasco": {"nombre": "Frasco", "tecla": "H", "coste": 0.0, "espera": 1.0, "preparar": 0.55, "dura": 0.9, "anim": "Use_Item"},
 	"saeta": {"nombre": "Saeta espectral", "tecla": "F", "coste": 20.0, "espera": 2.5, "preparar": 0.25, "dura": 0.55, "anim": "Spellcast_Shoot"},
 }
 const MAX_FURY := 100.0
@@ -17,6 +18,7 @@ var cooldowns := {}
 var current := ""
 var done := false
 var victim  # objetivo del remate o la carga
+var flasks := 2
 
 
 func gain(amount: float) -> void:
@@ -43,7 +45,7 @@ func pick(user, id: String):
 	var best = null
 	var dist := reach
 	for f in user.world.fighters:
-		if f == user or not f.is_alive() or (id == "remate" and not can_finish(f)):
+		if f.team == user.team or not f.is_alive() or (id == "remate" and not can_finish(f)):
 			continue
 		var d: float = user.global_position.distance_to(f.global_position)
 		if f == user.target and d <= reach:
@@ -62,6 +64,11 @@ func try_use(user, id: String) -> String:
 		return "ocupado"
 	if float(cooldowns.get(id, 0.0)) > 0.0:
 		return "%s aún no está lista." % info["nombre"]
+	if id == "frasco":
+		if flasks <= 0:
+			return "No te quedan frascos: bebe de una fuente."
+		if user.hp >= user.max_hp:
+			return "Ya tienes la vida llena."
 	if fury < float(info["coste"]):
 		return "Te falta Furia: pelea para llenarla."
 	victim = null
@@ -111,10 +118,13 @@ func update(user, delta: float) -> Vector3:
 
 func _effect(user) -> void:
 	match current:
+		"frasco":
+			flasks -= 1
+			user.heal(user.max_hp * 0.4)
 		"onda":
 			user.world.shockwave(user.global_position, WAVE_RADIUS)
 			for f in user.world.fighters.duplicate():
-				if f != user and f.is_alive() and user.global_position.distance_to(f.global_position) <= WAVE_RADIUS:
+				if f.team != user.team and f.is_alive() and user.global_position.distance_to(f.global_position) <= WAVE_RADIUS:
 					_hit(user, f, 14.0 * user.damage_mult, 12.0)
 					f.stun(1.3)
 		"remate":

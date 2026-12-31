@@ -3,20 +3,16 @@ extends Node
 
 const DIR := "res://assets/musica/"
 const LOOPED := ["menu", "asalto", "jefe"]
+const Settings = preload("res://src/core/settings.gd")
 const VOLUME := -12.0
-const SETTINGS := "user://ajustes.cfg"
 
 var current := ""
-var enabled := true
 var player: AudioStreamPlayer
 var fading: Tween
 
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
-	var config := ConfigFile.new()
-	if config.load(SETTINGS) == OK:
-		enabled = bool(config.get_value("sonido", "musica", true))
 	player = AudioStreamPlayer.new()
 	add_child(player)
 
@@ -28,19 +24,25 @@ func play(track: String) -> void:
 	_start(true)
 
 
+func enabled() -> bool:
+	return Settings.get_value("musica")
+
+
 func toggle() -> void:
-	enabled = not enabled
-	var config := ConfigFile.new()
-	config.set_value("sonido", "musica", enabled)
-	config.save(SETTINGS)
+	Settings.put("musica", not enabled())
 	_start(false)
+
+
+## Tras cambiar el volumen en Opciones.
+func refresh() -> void:
+	player.volume_db = Settings.db("vol_musica", VOLUME)
 
 
 func _start(fade: bool) -> void:
 	if fading:
 		fading.kill()
 		fading = null
-	if not enabled or current == "":
+	if not enabled() or current == "":
 		player.stop()
 		return
 	var stream: AudioStreamWAV = load(DIR + current + ".wav")
@@ -51,10 +53,10 @@ func _start(fade: bool) -> void:
 		fading = create_tween()
 		fading.tween_property(player, "volume_db", -40.0, 0.5)
 		fading.tween_callback(_swap.bind(stream))
-		fading.tween_property(player, "volume_db", VOLUME, 0.8)
+		fading.tween_property(player, "volume_db", Settings.db("vol_musica", VOLUME), 0.8)
 	else:
 		_swap(stream)
-		player.volume_db = VOLUME
+		refresh()
 
 
 func _swap(stream: AudioStreamWAV) -> void:
