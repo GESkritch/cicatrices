@@ -205,8 +205,13 @@ func _receive(sealed: String) -> void:
 		return
 	_seen[sealed] = true
 	var raw := Marshalls.base64_to_raw(sealed)
-	if raw.size() < 32 or raw.size() > 4096 or (raw.size() - 16) % 16 != 0:
+	if raw.size() < 64 or raw.size() > 4096 or raw.size() % 16 != 0:
 		return
+	var crypto := Crypto.new()
+	var signed := raw.slice(0, raw.size() - 32)  # firma: nadie por el camino puede cambiarlo
+	if not crypto.constant_time_compare(crypto.hmac_digest(HashingContext.HASH_SHA256, _key, signed), raw.slice(raw.size() - 32)):
+		return
+	raw = signed
 	var aes := AESContext.new()
 	aes.start(AESContext.MODE_CBC_DECRYPT, _key, raw.slice(0, 16))
 	var plain := aes.update(raw.slice(16))
@@ -230,6 +235,7 @@ func _seal(message: Dictionary) -> String:
 	var out := iv.duplicate()
 	out.append_array(aes.update(plain))
 	aes.finish()
+	out.append_array(Crypto.new().hmac_digest(HashingContext.HASH_SHA256, _key, out))
 	return Marshalls.raw_to_base64(out)
 
 
