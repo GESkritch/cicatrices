@@ -62,6 +62,7 @@ La primera vez, Godot tarda un poco en importar los modelos.
 | H | frasco de cura (2 por asalto; se rellenan en las fuentes) |
 | M | música sí/no |
 | 4 5 6 | elegir una mejora |
+| G | usar el altar de ceniza |
 | C | copiar la semilla |
 | Esc | pausa |
 
@@ -73,6 +74,14 @@ El comandante no muere de un remate: pierde una buena parte de su vida.
 La primera, tercera, quinta... sala que limpias te ofrece tres mejoras; eliges con 4, 5 o 6 sin
 detener el juego. Duran solo ese asalto. En **Opciones** puedes bajar la calidad gráfica si va lento
 o volver a ver las pistas.
+
+## La fortaleza
+
+- **Ballesteros:** disparan desde lejos. Muévete a un lado, esquiva o desvía la saeta.
+- **Comandante:** por debajo de media vida añade la *Lluvia de ceniza*: cuatro marcas en el suelo.
+- **Altar de ceniza:** hay uno por asalto. Entrega 25 de vida máxima y eliges una mejora.
+- **Tu brasa:** si caes, queda en la fortaleza. Recógela en el siguiente asalto para ganar una mejora.
+- **Estilo:** en *Opciones* puedes elegir sombrío (por defecto) o colorido.
 
 ## Cómo probar cada etapa
 

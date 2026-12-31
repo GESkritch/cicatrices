@@ -6,6 +6,8 @@ const Relations = preload("res://src/core/relations.gd")
 
 signal escaped(enemy)
 
+const AIM := 1.0  # segundos apuntando antes de disparar
+
 var data: Dictionary = {}
 var tactics: Dictionary = {}
 var rng := RandomNumberGenerator.new()
@@ -27,6 +29,8 @@ var strafe_t := 0.0
 var stuck_t := 0.0
 var sidestep_t := 0.0
 var last_pos := Vector3.ZERO
+var shot_done := false
+var shot_cd := 1.5
 
 
 ## `rank`: "soldado", "capitan" o "comandante".
@@ -39,14 +43,14 @@ func setup(enemy_data: Dictionary, enemy_tactics: Dictionary) -> void:
 	weapon_id = data["arma"]
 	weapon = Weapons.get_data(weapon_id)
 	var level := int(data["nivel"])
-	var base: float = {"soldado": 42.0, "capitan": 100.0, "comandante": 300.0}[rank()]
+	var base: float = {"soldado": 42.0, "capitan": 100.0, "comandante": 390.0}[rank()]
 	base *= {"enjuto": 0.85, "fornido": 1.0, "mole": 1.3}[data["cuerpo"]]
 	max_hp = base * (1.0 + 0.15 * level) * float(tactics["vida"])
 	hp = max_hp
 	max_st = 100.0
 	st = max_st
 	st_regen = 24.0
-	damage_mult = {"soldado": 0.55, "capitan": 0.75, "comandante": 0.95}[rank()] * (1.0 + 0.07 * level) * float(tactics["dano"])
+	damage_mult = {"soldado": 0.55, "capitan": 0.75, "comandante": 1.05}[rank()] * (1.0 + 0.07 * level) * float(tactics["dano"])
 	base_speed = {"enjuto": 4.8, "fornido": 4.2, "mole": 3.5}[data["cuerpo"]] * float(tactics["velocidad"])
 
 
@@ -56,12 +60,19 @@ func rank() -> String:
 	return "capitan" if data["capitan"] else "soldado"
 
 
+## Algunos soldados pelean de lejos. Sale de sus propias partes, así que es igual en los dos PC.
+func is_archer() -> bool:
+	return rank() == "soldado" and data["cuerpo"] != "mole" and int(data["azar"]) % 3 == 0
+
+
 func dress() -> void:
 	var body: String = data["cuerpo"]
 	if rank() == "soldado" and body == "fornido" and int(data["azar"]) % 2 == 0:
 		body = "soldado"
 	elif rank() == "soldado" and body == "enjuto" and int(data["azar"]) % 2 == 0:
 		body = "ladron"
+	if is_archer():
+		body = "ballestero"
 	set_look({"cuerpo": body, "color": Color(EnemyGen.COLORS[data["color"]]), "cicatrices": data["heridas"],
 		"capitan": data["capitan"], "comandante": data.get("es_comandante", false)})
 	var label := Label3D.new()
@@ -157,6 +168,12 @@ func think(delta: float) -> void:
 	if _wants_to_flee():
 		return
 	var turn := 4.0 if data["debilidad"] == "lento" else 8.0
+	if is_archer():
+		shot_cd -= delta
+		if state == "libre":
+			face(to, delta, turn)
+			_keep_distance(t, to, dist)
+		return
 	if state == "libre" or (state == "ataque" and state_t < windup_time() * 0.6):
 		face(to, delta, turn)
 	_react(t, dist)
@@ -164,6 +181,47 @@ func think(delta: float) -> void:
 		return
 	set_block(block_hold > 0.0)
 	_decide(to, dist, delta)
+
+
+## El ballestero mantiene la distancia y, si ve al jugador, apunta y dispara.
+func _keep_distance(t, to: Vector3, dist: float) -> void:
+	if strafe_t <= 0.0:
+		strafe_t = rng.randf_range(0.8, 2.0)
+		strafe = 1.0 if rng.randf() < 0.5 else -1.0
+	var dir := to.normalized()
+	var side := dir.cross(Vector3.UP) * strafe
+	if dist < 5.0:
+		wish = -dir * 0.7 + side * 0.5
+	elif dist > 10.0:
+		wish = dir
+	else:
+		wish = side * 0.35
+	if shot_cd <= 0.0 and dist > 2.5 and dist < 12.0 and world.may_shoot(self) and world.clear_line(self, t):
+		state = "especial"
+		state_t = 0.0
+		shot_done = false
+		if model:
+			model.replay()
+
+
+func _special(_delta: float) -> Vector3:
+	var t = target_fighter()
+	# Deja de corregir la puntería poco antes de soltar: moverse a un lado lo esquiva.
+	if state_t < AIM * 0.7 and t:
+		face(t.global_position - global_position)
+	elif not shot_done and state_t >= AIM:
+		shot_done = true
+		world.shoot(self, 20.0 * damage_mult)
+	if state_t >= AIM + 0.5:
+		state = "libre"
+		state_t = 0.0
+		shot_cd = rng.randf_range(2.2, 3.6)
+	return Vector3.ZERO
+
+
+func _special_animation() -> void:
+	model.play("2H_Ranged_Aiming" if state_t < AIM else "2H_Ranged_Shoot")
+	model.overlay(flash_t > 0.0, state_t < AIM)
 
 
 func _wants_to_flee() -> bool:

@@ -23,6 +23,10 @@ var offer_label: Label
 var hint_label: Label
 var hint_t := 0.0
 var vignette: TextureRect
+var prompt_label: Label
+var boss_name: Label
+var boss_bar
+var banner_label: Label
 
 
 func _ready() -> void:
@@ -67,6 +71,19 @@ func _ready() -> void:
 	offer_label.visible = false
 	hint_label = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-450, -250, 900, 40), 20, HORIZONTAL_ALIGNMENT_CENTER)
 	hint_label.modulate = Color(0.6, 0.9, 1.0)
+	prompt_label = _label(Control.PRESET_CENTER, Rect2(-450, 55, 900, 40), 20, HORIZONTAL_ALIGNMENT_CENTER)
+	prompt_label.modulate = Color(1.0, 0.6, 0.7)
+	var serif := SystemFont.new()
+	serif.font_names = PackedStringArray(["Cambria", "Constantia", "serif"])
+	boss_name = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-300, -128, 600, 26), 20, HORIZONTAL_ALIGNMENT_LEFT)
+	boss_name.add_theme_font_override("font", serif)
+	boss_bar = _bar(Vector2.ZERO, Vector2.ZERO, Color(0.62, 0.08, 0.08))
+	_place(boss_bar, Control.PRESET_CENTER_BOTTOM, Rect2(-300, -100, 600, 14))
+	boss_bar.visible = false
+	banner_label = _label(Control.PRESET_CENTER, Rect2(-640, -90, 1280, 120), 76, HORIZONTAL_ALIGNMENT_CENTER)
+	banner_label.add_theme_font_override("font", serif)
+	banner_label.add_theme_constant_override("outline_size", 14)
+	banner_label.modulate.a = 0.0
 	target_bar = _bar(Vector2.ZERO, Vector2.ZERO, Color(0.85, 0.4, 0.15))
 	_place(target_bar, Control.PRESET_CENTER_TOP, Rect2(-170, 104, 340, 14))
 
@@ -169,6 +186,29 @@ func show_health(player) -> void:
 	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.006)
 	var hit := 0.55 if player.flash_t > 0.0 else 0.0
 	vignette.modulate.a = maxf(hit, low * pulse)
+
+
+## Barra grande del comandante, solo mientras dura su combate.
+func show_boss(name: String, ratio: float) -> void:
+	boss_name.text = name
+	boss_bar.visible = name != ""
+	boss_bar.ratio = ratio
+	# Los mensajes de la izquierda se estrechan para no pisar la barra.
+	feed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if name != "" else TextServer.AUTOWRAP_OFF
+	feed.offset_right = feed.offset_left + (310.0 if name != "" else 700.0)
+
+
+## Letrero grande en el centro: aparece despacio y se queda.
+func banner(text: String, color: Color) -> void:
+	if relay.is_valid():
+		relay.call("letrero", [text, color])
+	banner_label.text = text
+	banner_label.add_theme_color_override("font_color", color)
+	create_tween().tween_property(banner_label, "modulate:a", 1.0, 0.9)
+
+
+func show_prompt(text: String) -> void:
+	prompt_label.text = text
 
 
 func hint(text: String) -> void:

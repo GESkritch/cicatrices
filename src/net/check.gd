@@ -8,7 +8,7 @@ const Abilities = preload("res://src/actors/abilities.gd")
 const Boons = preload("res://src/core/boons.gd")
 
 const STATES := ["libre", "ataque", "esquiva", "aturdido", "especial", "muerto"]
-const SPECIALS := ["", "barrido", "salto", "embestida"]
+const SPECIALS := ["", "barrido", "salto", "embestida", "lluvia"]
 const BANNERS := ["carmesí", "esmeralda", "turquesa", "violeta", "ocre", "óxido", "hueso", "ceniza"]
 
 
@@ -78,7 +78,7 @@ static func world(w) -> Dictionary:
 static func event(name: String, a: Array) -> bool:
 	var shapes := {
 		"sonido": ["s"], "mensaje": ["s"], "habla": ["s", "s"], "texto": ["p", "s", "c"], "chispas": ["p", "c", "n", "n"],
-		"onda": ["p", "n"], "saeta": ["p", "p"], "rejas": ["cell"], "marca": ["s", "p", "n"], "sin_marca": [],
+		"onda": ["p", "n"], "saeta": ["p", "p", "b"], "altar": [], "brasa": [], "letrero": ["s", "c"], "rejas": ["cell"], "marca": ["s", "p", "n"], "sin_marca": [],
 		"aparece": ["entry"], "fuera": ["s"], "sabe": ["s", "s"], "cicatriz": ["s", "s"], "fin": ["b", "s"],
 	}
 	if not shapes.has(name) or a.size() != shapes[name].size():

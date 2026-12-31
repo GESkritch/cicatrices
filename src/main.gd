@@ -14,6 +14,8 @@ const Net = preload("res://src/net/net.gd")
 const Check = preload("res://src/net/check.gd")
 const Hero = preload("res://src/core/hero.gd")
 const Settings = preload("res://src/core/settings.gd")
+const Body = preload("res://src/actors/body.gd")
+const Style = preload("res://src/ui/style.gd")
 
 const HELP := """Asalta la fortaleza, llega a la sala del comandante y derrótalo.
 Los enemigos recuerdan: quién te venció, a quién heriste y quién huyó.
@@ -27,6 +29,8 @@ Clic derecho  bloquear. Justo antes del golpe = desvío
 Espacio  esquivar (no recibes daño)
 1 2 3  espada, martillo, lanza
 4 5 6  elegir mejora (aparecen al limpiar salas)
+G  usar el altar de ceniza (vida máxima por una mejora)
+Si caes, tu brasa queda en la fortaleza: recógela en el siguiente asalto.
 C  copiar la semilla    Esc  pausa    M  música
 
 [b]Habilidades[/b] (gastan Furia, que se llena peleando y desviando)
@@ -64,6 +68,8 @@ var final_screen: Array = []  # título, texto y botones, para repetirla con un 
 var update_bar: ProgressBar
 var music
 var updater
+var braziers: Array = []  # luces que titilan en el menú
+var clock := 0.0
 
 
 func _ready() -> void:
@@ -76,6 +82,10 @@ func _ready() -> void:
 	Settings.apply_window()
 	hero = Hero.load_hero(hero_path)
 	ui = CanvasLayer.new()
+	var look := Style.theme()
+	ui.child_entered_tree.connect(func(n):
+		if n is Control:
+			n.theme = look)
 	ui.layer = 5
 	add_child(ui)
 	music = Music.new()
@@ -126,6 +136,54 @@ func _show_backdrop() -> void:
 	statue.equip(c["arma"], false)
 	statue.rotation.y = PI
 	statue.play("2H_Melee_Idle")
+	_decorate()
+
+
+## Pedestal, dos braseros y brasas que suben: el escenario detrás del menú.
+func _decorate() -> void:
+	braziers = []
+	var stone := Body.material(Color(0.13, 0.12, 0.13))
+	for step in [[1.7, 0.16, -0.08], [2.1, 0.16, -0.24]]:
+		var disc := CylinderMesh.new()
+		disc.top_radius = step[0]
+		disc.bottom_radius = step[0]
+		disc.height = step[1]
+		disc.material = stone
+		var slab := MeshInstance3D.new()
+		slab.mesh = disc
+		slab.position.y = step[2]
+		backdrop.add_child(slab)
+	for side in [-2.3, 2.3]:
+		Body.box(backdrop, Vector3(0.3, 1.1, 0.3), Vector3(side, 0.25, -0.6), stone)
+		Body.box(backdrop, Vector3(0.6, 0.18, 0.6), Vector3(side, 0.88, -0.6), stone)
+		backdrop.add_child(_sparks(Vector3(side, 1.05, -0.6), 0.16, 26, 0.9))
+		var fire := OmniLight3D.new()
+		fire.light_color = Color(1.0, 0.45, 0.15)
+		fire.omni_range = 5.0
+		fire.position = Vector3(side, 1.5, -0.4)
+		backdrop.add_child(fire)
+		braziers.append(fire)
+	backdrop.add_child(_sparks(Vector3(0, 0.0, 0), 4.0, 40, 0.5))
+
+
+func _sparks(at: Vector3, width: float, amount: int, speed: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = 3.5 if width > 1.0 else 1.2
+	p.preprocess = 3.5
+	p.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	p.emission_box_extents = Vector3(width, 0.05, width)
+	p.direction = Vector3.UP
+	p.spread = 14.0
+	p.gravity = Vector3.ZERO
+	p.initial_velocity_min = speed * 0.4
+	p.initial_velocity_max = speed
+	var flake := BoxMesh.new()
+	flake.size = Vector3.ONE * (0.02 if width > 1.0 else 0.04)
+	flake.material = Body.material(Color(1.0, 0.35, 0.05), 1.6)
+	p.mesh = flake
+	p.position = at
+	return p
 
 
 func _hide_backdrop() -> void:
@@ -135,6 +193,12 @@ func _hide_backdrop() -> void:
 
 
 func _process(delta: float) -> void:
+	clock += delta
+	if screen == "menu" and statue and is_instance_valid(statue):
+		statue.rotation.y = PI - 0.3 + 0.3 * sin(clock * 0.45)
+	if backdrop:
+		for i in braziers.size():
+			braziers[i].light_energy = 1.7 + 0.35 * sin(clock * 9.0 + i * 2.0) + 0.2 * sin(clock * 23.0 + i)
 	if backdrop and statue:
 		statue.rotation.y += delta * (0.6 if screen == "personaje" else 0.25)
 	if screen == "actualizar" and updater.state == "descargando" and is_instance_valid(update_bar):
@@ -165,8 +229,11 @@ func _panel(title: String, text: String, buttons: Array, with_seed := false, cen
 	box.alignment = BoxContainer.ALIGNMENT_CENTER
 	var head := Label.new()
 	head.text = title
-	head.add_theme_font_size_override("font_size", 40)
-	head.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45))
+	var serif := SystemFont.new()
+	serif.font_names = PackedStringArray(["Cambria", "Constantia", "serif"])
+	head.add_theme_font_override("font", serif)
+	head.add_theme_font_size_override("font_size", 46)
+	head.add_theme_color_override("font_color", Color(0.86, 0.78, 0.6))
 	box.add_child(head)
 	if text != "":
 		var body := RichTextLabel.new()
@@ -199,26 +266,89 @@ func show_main() -> void:
 	_show_backdrop()
 	music.play("menu")
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	var fort: Dictionary = chronicle.data["fortaleza"]
-	var text := "%s, nivel %d. Manda [color=#ffcc55]%s[/color].\nVictorias: %d · Muertes: %d · Versión %s" % [fort["nombre"], fort["nivel"],
-		chronicle.commander()["nombre"], chronicle.data["victorias"], chronicle.data["muertes"], Updater.current()]
-	if updater.state == "hay_nueva":
-		text += "\n[color=#7dff8a]Hay una versión nueva: %s[/color]" % updater.latest
-	var buttons: Array = []
+	_clear()
+	var shade := Style.shade()
+	ui.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 5)
+	ui.add_child(box)
+	box.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	box.offset_left = 64
+	box.offset_right = 404
+	box.offset_top = 16
+	box.offset_bottom = -34
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(Style.label("CICATRICES", 62, Style.BONE, true))
+	box.add_child(Style.label("Ellos también recuerdan", 19, Style.GOLD, true))
+	box.add_child(Style.ornament(340))
+
 	if chronicle.data["asalto"]:
-		buttons.append(["Continuar asalto (%s)" % chronicle.data["asalto"]["semilla"], func(): start("", true)])
-	buttons.append_array([
-		["Nuevo asalto", func(): start(seed_field.text, false)],
-		["Jugar con un amigo", show_coop],
-		["Mi personaje", show_creator],
-		["Los capitanes", show_enemies.bind(show_main)],
-		["Historial", show_history.bind(show_main)],
-		["Cómo jugar", func(): _panel("Cómo jugar", HELP, [["Volver", show_main]])],
-		["Opciones", show_options.bind(show_main)],
-		["Buscar actualizaciones" + (" (¡nueva!)" if updater.state == "hay_nueva" else ""), show_update],
-		["Salir", func(): get_tree().quit()],
-	])
-	_panel("CICATRICES", text, buttons, true)
+		box.add_child(_main_button("Continuar asalto (%s)" % chronicle.data["asalto"]["semilla"], func(): start("", true)))
+	box.add_child(_main_button("Nuevo asalto", func(): start(seed_field.text, false)))
+	seed_field = LineEdit.new()
+	seed_field.placeholder_text = "Semilla (vacía = al azar)"
+	seed_field.custom_minimum_size = Vector2(340, 30)
+	seed_field.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	box.add_child(seed_field)
+	box.add_child(_main_button("Jugar con un amigo", show_coop))
+	box.add_child(_main_button("Mi personaje", show_creator))
+	box.add_child(Style.ornament(340))
+	var pairs := GridContainer.new()
+	pairs.columns = 2
+	pairs.add_theme_constant_override("h_separation", 6)
+	pairs.add_theme_constant_override("v_separation", 5)
+	box.add_child(pairs)
+	for b in [["Los capitanes", show_enemies.bind(show_main)], ["Historial", show_history.bind(show_main)],
+			["Cómo jugar", func(): _panel("Cómo jugar", HELP, [["Volver", show_main]])], ["Opciones", show_options.bind(show_main)]]:
+		var small := _menu_button(b[0], b[1])
+		small.custom_minimum_size = Vector2(167, 32)
+		pairs.add_child(small)
+	box.add_child(_main_button("Buscar actualizaciones" + (" (¡nueva!)" if updater.state == "hay_nueva" else ""), show_update))
+	box.add_child(_main_button("Salir", func(): get_tree().quit()))
+	_commander_card()
+
+	var version := Style.label("Versión %s" % Updater.current(), 13, Style.DIM)
+	if updater.state == "hay_nueva":
+		version.text += "  ·  hay una nueva: %s" % updater.latest
+		version.add_theme_color_override("font_color", Color(0.5, 1.0, 0.55))
+	ui.add_child(version)
+	version.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	version.offset_left = 64
+	version.offset_top = -30
+	version.offset_right = 600
+	version.offset_bottom = -8
+
+
+func _main_button(text: String, action: Callable) -> Button:
+	var button := _menu_button(text, action)
+	button.custom_minimum_size = Vector2(340, 36)
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	return button
+
+
+## Abajo a la derecha: quién manda ahora y cómo va tu historia con la fortaleza.
+func _commander_card() -> void:
+	var fort: Dictionary = chronicle.data["fortaleza"]
+	var card := VBoxContainer.new()
+	card.add_theme_constant_override("separation", 2)
+	ui.add_child(card)
+	card.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	card.offset_left = -500
+	card.offset_right = -40
+	card.offset_top = -190
+	card.offset_bottom = -26
+	card.alignment = BoxContainer.ALIGNMENT_END
+	var lines: Array = [["AL MANDO", 14, Style.GOLD, false], [chronicle.commander()["nombre"], 34, Style.BONE, true],
+		["%s  ·  nivel %d" % [fort["nombre"], fort["nivel"]], 18, Style.BONE, true],
+		["Victorias %d  ·  Muertes %d" % [chronicle.data["victorias"], chronicle.data["muertes"]], 15, Style.DIM, false]]
+	if chronicle.data.has("brasa_caida"):
+		lines.append(["Tu brasa sigue encendida ahí dentro.", 15, Color(1.0, 0.6, 0.25), false])
+	for line in lines:
+		var l := Style.label(line[0], line[1], line[2], line[3])
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		card.add_child(l)
 
 
 # --- actualizaciones ---
@@ -438,6 +568,9 @@ func show_options(back: Callable) -> void:
 		["Calidad gráfica: %s" % Settings.get_value("calidad"), func():
 			Settings.put("calidad", "baja" if Settings.get_value("calidad") == "alta" else "alta")
 			again.call()],
+		["Estilo: %s" % Settings.get_value("estilo"), func():
+			Settings.put("estilo", "colorido" if Settings.get_value("estilo") == "sombrío" else "sombrío")
+			again.call()],
 		["Volver a ver las pistas", func():
 			Settings.put("pistas_vistas", "")
 			again.call()],
@@ -446,7 +579,7 @@ func show_options(back: Callable) -> void:
 	if not run:
 		buttons.append(["Borrar crónica", confirm_wipe])
 	buttons.append(["Volver", back])
-	_panel("Opciones", "La dificultad y la calidad cuentan desde el próximo asalto.", buttons, false, run != null)
+	_panel("Opciones", "Dificultad, calidad y estilo cuentan desde el próximo asalto.", buttons, false, run != null)
 
 
 func confirm_wipe() -> void:

@@ -8,7 +8,10 @@ const ATTACKS := {
 	"barrido": {"aviso": 1.05, "dura": 0.45, "dano": 30.0, "nombre": "Torbellino"},
 	"salto": {"aviso": 1.15, "dura": 0.35, "dano": 34.0, "nombre": "Aplastamiento"},
 	"embestida": {"aviso": 0.85, "dura": 0.55, "dano": 28.0, "nombre": "Embestida"},
+	"lluvia": {"aviso": 1.3, "dura": 0.3, "dano": 26.0, "nombre": "Lluvia de ceniza"},
 }
+## Dónde cae la lluvia respecto al jugador (solo por debajo de media vida).
+const RAIN := [Vector3.ZERO, Vector3(4.8, 0, 1.8), Vector3(-4.0, 0, 4.0), Vector3(-1.8, 0, -4.8)]
 
 var special := ""
 var special_t := 0.0
@@ -18,6 +21,7 @@ var spot := Vector3.ZERO
 var charge := Vector3.ZERO
 var mark: MeshInstance3D
 var called_help := false
+var rain_turn := 0.0
 
 
 func _unflinching(amount: float) -> bool:
@@ -52,11 +56,17 @@ func think(delta: float) -> void:
 
 func _choose() -> String:
 	var dist := global_position.distance_to(target_fighter().global_position)
+	if enraged() and rng.randf() < 0.3:
+		return "lluvia"
 	if dist > 7.0:
 		return "salto" if rng.randf() < 0.5 else "embestida"
 	var favorite: String = {"temerario": "embestida", "cauto": "barrido", "rencoroso": "salto",
 		"cobarde": "barrido", "astuto": "salto", "orgulloso": "embestida"}[data["personalidad"]]
 	return favorite if rng.randf() < 0.45 else ATTACKS.keys()[rng.randi_range(0, 2)]
+
+
+func rain_points(at: Vector3, turn: float) -> Array:
+	return RAIN.map(func(offset): return at + offset.rotated(Vector3.UP, turn))
 
 
 func _begin(id: String) -> void:
@@ -75,6 +85,10 @@ func _begin(id: String) -> void:
 	elif id == "embestida":
 		at = global_position + charge * 5.5
 	var turn := rotation.y
+	if id == "lluvia":
+		at = spot
+		turn = rng.randf() * TAU
+		rain_turn = turn
 	make_mark(id, at, turn)
 	world.relay("marca", [id, at, turn])
 
@@ -85,7 +99,18 @@ func make_mark(id: String, at: Vector3, turn: float) -> void:
 	var mat := Body.material(Color(1.0, 0.2, 0.05, 0.4), 0.6)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mark = MeshInstance3D.new()
-	if id == "embestida":
+	if id == "lluvia":
+		for point in rain_points(Vector3.ZERO, turn):
+			var drop := CylinderMesh.new()
+			drop.top_radius = 2.2
+			drop.bottom_radius = 2.2
+			drop.height = 0.05
+			var child := MeshInstance3D.new()
+			child.mesh = drop
+			child.material_override = mat
+			child.position = point
+			mark.add_child(child)
+	elif id == "embestida":
 		var plane := BoxMesh.new()
 		plane.size = Vector3(2.2, 0.05, 11.0)
 		mark.mesh = plane
@@ -117,6 +142,11 @@ func _special(delta: float) -> Vector3:
 		return Vector3.ZERO
 	var move := Vector3.ZERO
 	match special:
+		"lluvia":
+			if not special_done:
+				special_done = true
+				for point in rain_points(spot, rain_turn):
+					_blast(point, 2.2, info["dano"], true)
 		"barrido":
 			if not special_done:
 				special_done = true
@@ -187,7 +217,8 @@ func die(killer) -> void:
 func _special_animation() -> void:
 	if special == "":
 		return
-	var name: String = {"barrido": "2H_Melee_Attack_Spinning", "salto": "Jump_Full_Long", "embestida": "2H_Melee_Attack_Stab"}[special]
+	var name: String = {"barrido": "2H_Melee_Attack_Spinning", "salto": "Jump_Full_Long", "embestida": "2H_Melee_Attack_Stab",
+		"lluvia": "Spellcast_Raise"}[special]
 	if state_t < float(ATTACKS[special]["aviso"]) * 0.8:
 		model.play("Cheer" if special != "salto" else "2H_Melee_Idle", 1.0)
 	else:

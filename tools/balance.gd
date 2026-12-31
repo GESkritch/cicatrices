@@ -19,6 +19,7 @@ var choice := ""
 var seen := {}
 var rng := RandomNumberGenerator.new()
 var results: Array = []
+var at_boss := -1.0
 
 
 func _initialize() -> void:
@@ -42,6 +43,7 @@ func _start() -> void:
 	step = 0
 	route = []
 	seen = {}
+	at_boss = -1.0
 
 
 func _bot(p) -> void:
@@ -69,6 +71,15 @@ func _bot(p) -> void:
 			if best.state_t > 0.8 and best.state_t < 1.0:
 				p.try_dodge(-to.normalized())
 			return
+	# Ballesteros: si ve venir el disparo, da un paso al lado.
+	for f in run.fighters:
+		if f != p and f != run.boss and f.state == "especial" and f.state_t > 0.8 and f.state_t < 1.2:
+			var shot := "s%s:%d" % [f.net_id, int(run.time / 2.0)]
+			if not seen.has(shot):
+				seen[shot] = rng.randf() < float(args[1])
+			if seen[shot]:
+				p.try_dodge(f.global_transform.basis.x)
+				return
 	var key := "%s:%d" % [best.net_id, best.swing_id]
 	if best.state == "ataque" and d < float(best.weapon["alcance"]) + 1.0 and best.state_t < best.windup_time():
 		if not seen.has(key):
@@ -111,9 +122,11 @@ func _physics_process(_delta: float) -> bool:
 	if frames > 2 and frames % 30 == 0 and p.is_alive() and not run.over and not _busy() and step < route.size() - 1:
 		step += 1
 		p.global_position = Fortress.center(route[step]) + Vector3(0, 0, 5)
+		if step == route.size() - 1:
+			at_boss = p.hp / p.max_hp
 	if run.over or frames > 25000:
 		var room_of := step
-		results.append("%s %s sala %d/%d %.0fs vida=%.0f/%.0f" % [seeds[index], "GANA" if run.won else ("muere" if not p.is_alive() else "atascado"),
+		results.append("%s %s jefe=%.2f sala %d/%d %.0fs vida=%.0f/%.0f" % [seeds[index], "GANA" if run.won else ("muere" if not p.is_alive() else "atascado"), at_boss,
 			room_of, route.size() - 1, frames / 60.0, p.hp if not run.won else -1.0, p.max_hp if not run.won else -1.0])
 		run.free()
 		index += 1

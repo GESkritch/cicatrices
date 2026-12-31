@@ -13,6 +13,10 @@ const DATA := {
 	"pies": ["Pies ligeros", "Te mueves más rápido y esquivar cuesta menos"],
 	"alforja": ["Alforja honda", "Un frasco más, y lleno"],
 	"memoria": ["Manos rápidas", "Las habilidades se recargan un 35% antes"],
+	"trueno": ["Desvío atronador", "Cada desvío suelta una onda que daña y aparta"],
+	"estallido": ["Golpe que estalla", "El golpe final del combo daña a los de alrededor"],
+	"danza": ["Paso cortante", "Esquivar rozando a un enemigo lo hiere"],
+	"fenix": ["Última brasa", "Una vez por asalto, un golpe mortal no te mata"],
 }
 
 
@@ -51,3 +55,5 @@ static func apply(p, id: String) -> void:
 			p.abilities.flasks += 1
 		"memoria":
 			p.abilities.cooldown_mult = 0.65
+		"fenix":
+			p.rebirth = 1

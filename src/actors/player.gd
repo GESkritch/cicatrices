@@ -4,6 +4,7 @@ extends "res://src/actors/fighter.gd"
 const Abilities = preload("res://src/actors/abilities.gd")
 const Settings = preload("res://src/core/settings.gd")
 const SENSITIVITY := 0.003
+const BUFFER := 0.25  # una pulsación algo adelantada no se pierde
 
 var cam_yaw := 0.0
 var cam_pitch := -0.48
@@ -26,6 +27,12 @@ var lifesteal := 0.0
 var fury_mult := 1.0
 var no_fury := false  # el golpe en curso es de una habilidad
 var brain: Callable  # para pruebas automáticas: reemplaza al teclado
+var rebirth := 0  # veces que aún puede esquivar la muerte
+var burst_swing := -1  # golpe que ya estalló
+var dodge_hit := {}
+var buffered := ""
+var buffered_dir := Vector3.ZERO
+var buffered_t := 0.0
 
 
 func _ready() -> void:
@@ -96,6 +103,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				act("habilidad", "saeta")
 			KEY_H:
 				act("habilidad", "frasco")
+			KEY_G:
+				act("usar")
 			KEY_1, KEY_2, KEY_3:
 				act("arma", event.physical_keycode - KEY_1)
 			KEY_4, KEY_5, KEY_6:
@@ -112,10 +121,13 @@ func act(action: String, arg = null) -> void:
 			if arg is int:
 				world.choose_boon(self, arg)
 		"atacar":
-			try_attack()
+			if not try_attack() and state != "ataque":
+				_buffer("atacar")
 		"esquivar":
-			if arg is Vector3:
-				try_dodge(arg)
+			if arg is Vector3 and not try_dodge(arg):
+				_buffer("esquivar", arg)
+		"usar":
+			world.use_altar(self)
 		"fijar":
 			toggle_target()
 		"habilidad":
@@ -124,6 +136,41 @@ func act(action: String, arg = null) -> void:
 		"arma":
 			if arg is int and arg >= 0 and arg < Weapons.ORDER.size() and state == "libre":
 				equip(Weapons.ORDER[arg])
+
+
+func _buffer(action: String, dir := Vector3.ZERO) -> void:
+	buffered = action
+	buffered_dir = dir
+	buffered_t = BUFFER
+
+
+func _replay_buffer(delta: float) -> void:
+	if buffered == "":
+		return
+	buffered_t -= delta
+	var done: bool = try_dodge(buffered_dir) if buffered == "esquivar" else try_attack()
+	if done or buffered_t <= 0.0:
+		buffered = ""
+
+
+## Paso cortante: cada esquiva hiere una vez a quien roce.
+func _dodge_blade() -> void:
+	if state != "esquiva" or not boons.has("danza"):
+		dodge_hit.clear()
+		return
+	for f in world.fighters.duplicate():
+		if f.team != team and f.is_alive() and not dodge_hit.has(f) and global_position.distance_to(f.global_position) < 1.7:
+			dodge_hit[f] = true
+			world.strike_one(self, f, 16.0 * damage_mult, 3.0)
+
+
+func _survive() -> bool:
+	if rebirth <= 0:
+		return false
+	rebirth -= 1
+	hp = max_hp * 0.35
+	world.on_rebirth(self)
+	return true
 
 
 func read_keyboard() -> Dictionary:
@@ -186,6 +233,8 @@ func _input_dir() -> Vector3:
 
 func think(delta: float) -> void:
 	abilities.tick(delta)
+	_replay_buffer(delta)
+	_dodge_blade()
 	if target and (not is_instance_valid(target) or not target.is_alive() or global_position.distance_to(target.global_position) > 22.0):
 		target = null
 	if brain.is_valid():

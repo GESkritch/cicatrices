@@ -202,6 +202,8 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	flash_t = 0.12
 	if from.length() > 0.01:
 		knock = -from.normalized() * float(opts.get("empuje", 2.0))
+	if hp <= 0.0 and _survive():
+		return result
 	if hp <= 0.0:
 		hp = 0.0
 		die(attacker)
@@ -210,6 +212,11 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	elif result == "golpe" and not (state == "ataque" and weapon["firme"]) and not _unflinching(amount):
 		stun(0.28)
 	return result
+
+
+## Última oportunidad antes de morir; la usa la mejora "Última brasa".
+func _survive() -> bool:
+	return false
 
 
 func _react_with(animation: String, time: float) -> void:

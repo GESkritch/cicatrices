@@ -13,6 +13,7 @@ const BODIES := {
 	"mole": {"modelo": "Barbarian.glb", "escala": 1.08},
 	"soldado": {"modelo": "Skeleton_Minion.glb", "escala": 0.9},
 	"ladron": {"modelo": "Rogue_Hooded.glb", "escala": 0.9},
+	"ballestero": {"modelo": "Rogue_Hooded.glb", "escala": 0.92},
 }
 const HIDE := ["Sword", "Shield", "Axe", "Knife", "Crossbow", "Mug", "Throwable", "Spellbook", "Staff"]
 const LOOPS := ["Idle", "2H_Melee_Idle", "Running_A", "Walking_A", "Walking_Backwards", "Blocking", "Running_Strafe_Left", "Running_Strafe_Right"]
@@ -48,11 +49,13 @@ var warn := Body.material(Color(1.0, 0.15, 0.05, 0.4))
 var current := ""
 var style := "normal"
 var hero := {}  # aspecto elegido, si es el personaje de un jugador
+var crossbow := false  # el ballestero lleva la ballesta del modelo, no un arma de mano
 
 
 ## look: {"cuerpo", "color", "cicatrices": [armas], "capitan", "comandante"}
 func setup(look: Dictionary) -> void:
 	style = {"enjuto": "agil", "ladron": "agil", "mole": "bruto"}.get(look.get("cuerpo", ""), "normal")
+	crossbow = look.get("cuerpo", "") == "ballestero"
 	var b: Dictionary = BODIES.get(look.get("cuerpo", "fornido"), BODIES["fornido"])
 	if look.has("heroe"):
 		hero = look["heroe"]
@@ -83,7 +86,7 @@ func setup(look: Dictionary) -> void:
 		original = []
 	for m in original:
 		var n := str(m.name)
-		if HIDE.any(func(word): return n.contains(word)):
+		if HIDE.any(func(word): return n.contains(word)) and not (crossbow and n == "2H_Crossbow"):
 			m.visible = false
 			continue
 		# Los soldados van sin casco; los capitanes y comandantes, con él.
@@ -151,6 +154,8 @@ func equip(id: String, player_shield: bool) -> void:
 		shield = null
 	weapon_node = Node3D.new()
 	hand.add_child(weapon_node)
+	if crossbow:
+		return
 	var steel := Body.material(Color(0.78, 0.82, 0.9))
 	steel.metallic = 0.6
 	steel.roughness = 0.35
