@@ -210,7 +210,7 @@ func _clear() -> void:
 		n.free()
 
 
-## Panel con título, texto opcional y botones [texto, acción].
+## Panel con título, texto opcional y botones [texto, acción] o barras [texto, ajuste, mínimo].
 func _panel(title: String, text: String, buttons: Array, with_seed := false, centered := false) -> void:
 	_clear()
 	var shade := ColorRect.new()
@@ -247,7 +247,35 @@ func _panel(title: String, text: String, buttons: Array, with_seed := false, cen
 		seed_field.placeholder_text = "Semilla (vacía = al azar)"
 		box.add_child(seed_field)
 	for b in buttons:
-		box.add_child(_menu_button(b[0], b[1]))
+		box.add_child(_menu_button(b[0], b[1]) if b.size() == 2 else _slider(b[0], b[1], b[2]))
+
+
+## Barra de 0 (o 1) a 10 que se arrastra con el ratón; el número va al lado.
+func _slider(text: String, key: String, low: int) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 12)
+	row.custom_minimum_size = Vector2(320, 34)
+	row.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	var name_label := Label.new()
+	name_label.text = text
+	name_label.custom_minimum_size.x = 190
+	row.add_child(name_label)
+	var bar := HSlider.new()
+	bar.min_value = low
+	bar.max_value = 10
+	bar.value = Settings.get_value(key)
+	bar.custom_minimum_size.x = 200
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(bar)
+	var number := Label.new()
+	number.text = str(int(bar.value))
+	number.custom_minimum_size.x = 30
+	row.add_child(number)
+	bar.value_changed.connect(func(value: float):
+		Settings.put(key, int(value))
+		number.text = str(int(value))
+		music.refresh())
+	return row
 
 
 func _menu_button(text: String, action: Callable) -> Button:
@@ -544,11 +572,6 @@ func _on_world(received: Dictionary) -> void:
 func show_options(back: Callable) -> void:
 	var again := show_options.bind(back)
 	var on_off := func(value: bool) -> String: return "sí" if value else "no"
-	var cycle := func(key: String, step: int, top: int, low: int):
-		var next: int = Settings.get_value(key) + step
-		Settings.put(key, low if next > top else next)
-		music.refresh()
-		again.call()
 	var flip := func(key: String):
 		Settings.put(key, not Settings.get_value(key))
 		Settings.apply_window()
@@ -561,9 +584,9 @@ func show_options(back: Callable) -> void:
 		["Música: %s (M)" % on_off.call(music.enabled()), func():
 			music.toggle()
 			again.call()],
-		["Volumen de música: %d" % Settings.get_value("vol_musica"), cycle.bind("vol_musica", 1, 10, 0)],
-		["Volumen de efectos: %d" % Settings.get_value("vol_efectos"), cycle.bind("vol_efectos", 1, 10, 0)],
-		["Sensibilidad del ratón: %d" % Settings.get_value("sensibilidad"), cycle.bind("sensibilidad", 1, 10, 1)],
+		["Volumen de música", "vol_musica", 0],
+		["Volumen de efectos", "vol_efectos", 0],
+		["Sensibilidad del ratón", "sensibilidad", 1],
 		["Temblor de cámara: %s" % on_off.call(Settings.get_value("temblor")), flip.bind("temblor")],
 		["Calidad gráfica: %s" % Settings.get_value("calidad"), func():
 			Settings.put("calidad", "baja" if Settings.get_value("calidad") == "alta" else "alta")

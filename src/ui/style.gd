@@ -38,6 +38,15 @@ static func theme() -> Theme:
 	t.set_stylebox("focus", "LineEdit", _box(Color(0, 0, 0, 0), GOLD, 2))
 	t.set_color("font_color", "LineEdit", BONE)
 	t.set_color("font_placeholder_color", "LineEdit", DIM)
+	var track := _box(Color(0.03, 0.03, 0.035, 0.85), GOLD, 0, 0)
+	track.content_margin_top = 3
+	track.content_margin_bottom = 3
+	var filled := track.duplicate()
+	filled.bg_color = Color(GOLD, 0.85)
+	t.set_stylebox("slider", "HSlider", track)
+	t.set_stylebox("grabber_area", "HSlider", filled)
+	t.set_stylebox("grabber_area_highlight", "HSlider", filled)
+	t.set_color("font_color", "Label", BONE)
 	t.set_color("default_color", "RichTextLabel", Color(0.82, 0.79, 0.73))
 	return t
 
