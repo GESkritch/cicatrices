@@ -5,14 +5,16 @@ extends RefCounted
 
 const Weapons = preload("res://src/core/weapons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
+const NetTables = preload("res://src/core/net_tables.gd")
 
-const FULL := 3.0  # informes para que te conozcan del todo
+const FULL := 2.5  # informes para que te conozcan del todo
 const FADE := 0.55  # cuánto pesa lo que ya sabían cuando llega un informe nuevo
-const COUNTS := ["esquiva", "bloqueo", "desvio"]
+const COUNTS := ["esquiva", "bloqueo", "desvio", "fuerte", "golpe", "frasco"]
 
 
 static func empty() -> Dictionary:
-	return {"armas": {}, "habilidades": {}, "esquiva": 0.0, "bloqueo": 0.0, "desvio": 0.0}
+	return {"armas": {}, "habilidades": {}, "elementos": {}, "esquiva": 0.0, "bloqueo": 0.0, "desvio": 0.0, "fuerte": 0.0, "golpe": 0.0,
+		"frasco": 0.0}
 
 
 static func note(habits: Dictionary, kind: String, key := "") -> void:
@@ -21,6 +23,9 @@ static func note(habits: Dictionary, kind: String, key := "") -> void:
 			habits["armas"][key] = float(habits["armas"].get(key, 0.0)) + 1.0
 		"habilidad":
 			habits["habilidades"][key] = float(habits["habilidades"].get(key, 0.0)) + 1.0
+		"elemento":
+			if key != "" and key in NetTables.ELEMENTS:
+				habits["elementos"][key] = float(habits["elementos"].get(key, 0.0)) + 1.0
 		_:
 			if kind in COUNTS:
 				habits[kind] = float(habits[kind]) + 1.0
@@ -37,7 +42,7 @@ static func clean(d) -> Dictionary:
 		return out
 	for key in COUNTS:
 		out[key] = _num(d.get(key))
-	for pair in [["armas", Weapons.ORDER], ["habilidades", Abilities.ORDER]]:
+	for pair in [["armas", Weapons.ORDER], ["habilidades", Abilities.ORDER], ["elementos", NetTables.ELEMENTS.slice(1)]]:
 		if d.get(pair[0]) is Dictionary:
 			for id in pair[1]:
 				var v := _num(d[pair[0]].get(id))
@@ -51,7 +56,7 @@ static func merge(known: Dictionary, seen: Dictionary) -> Dictionary:
 	var new := clean(seen)
 	for key in COUNTS:
 		out[key] = out[key] * FADE + new[key]
-	for group in ["armas", "habilidades"]:
+	for group in ["armas", "habilidades", "elementos"]:
 		for id in out[group]:
 			out[group][id] *= FADE
 		for id in new[group]:
@@ -80,11 +85,15 @@ static func traits(habits: Dictionary) -> Dictionary:
 		if id in ["saeta", "meteoro"]:
 			shots += h["habilidades"][id]
 	return {
+		"habilidad": _favorite(h["habilidades"], 0.45, 8.0),
+		"pesado": h["fuerte"] >= 8.0 and h["fuerte"] >= h["golpe"] * 0.3,
+		"bebedor": h["frasco"] >= 3.0,
 		"arma": _favorite(h["armas"], 0.6, 20.0),
 		"esquivador": h["esquiva"] >= 14.0 and h["esquiva"] >= defense * 0.65,
 		"muralla": h["bloqueo"] >= 10.0 and h["bloqueo"] >= defense * 0.45,
 		"desviador": h["desvio"] >= 7.0,
 		"tirador": shots >= 6.0 and shots >= skills * 0.35,
+		"elemento": _favorite(h["elementos"], 0.55, 14.0),
 	}
 
 
@@ -93,8 +102,14 @@ static func lore(habits: Dictionary, reports: float) -> Dictionary:
 	var out := traits(habits)
 	out["k"] = clampf(reports / FULL, 0.0, 1.0)
 	if out["k"] <= 0.0:
-		return {"arma": "", "esquivador": false, "muralla": false, "desviador": false, "tirador": false, "k": 0.0}
+		return blank()
 	return out
+
+
+## Cuando todavía no saben nada.
+static func blank() -> Dictionary:
+	return {"arma": "", "esquivador": false, "muralla": false, "desviador": false, "tirador": false, "habilidad": "",
+		"pesado": false, "bebedor": false, "elemento": "", "k": 0.0}
 
 
 ## En palabras, para avisar al jugador.
@@ -108,4 +123,14 @@ static func describe(lore_data: Dictionary) -> Array:
 		out.append("saben que te cubres: a veces brillan en violeta, y eso no se bloquea")
 	if lore_data.get("tirador", false):
 		out.append("saben que disparas: se te echan encima")
+	var skill: String = lore_data.get("habilidad", "")
+	if skill != "" and Abilities.DATA.has(skill):
+		out.append("esperan tu %s (les hace menos)" % Abilities.DATA[skill]["nombre"])
+	if lore_data.get("pesado", false):
+		out.append("ven venir tus golpes fuertes y se apartan")
+	if lore_data.get("bebedor", false):
+		out.append("saben que bebes cuando apuras: se te lanzan encima")
+	var element: String = lore_data.get("elemento", "")
+	if element != "":
+		out.append("se protegen de tu %s (les hace menos)" % element)
 	return out

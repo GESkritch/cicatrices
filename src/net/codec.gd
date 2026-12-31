@@ -6,7 +6,7 @@ const NetTables = preload("res://src/core/net_tables.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
 const Boons = preload("res://src/core/boons.gd")
-const MAGIC := [78, 52, 67, 3]
+const MAGIC := [78, 52, 67, 4]
 const MAX_PACKET := 32768
 
 
@@ -63,7 +63,7 @@ static func _put_timer(out: PackedByteArray, value: float, scale: float) -> void
 
 
 static func _put_fighter(out: PackedByteArray, a: Array) -> bool:
-	var boss := a.size() == 17
+	var boss := a.size() == 19
 	if not Check.fighter(a, boss):
 		return false
 	out.append(a.size())
@@ -87,8 +87,11 @@ static func _put_fighter(out: PackedByteArray, a: Array) -> bool:
 	if absf(float(a[15])) > 327.67:
 		return false
 	_put_i16(out, int(round(float(a[15]) * 100.0)))
+	if not _put_string(out, a[16], 24):
+		return false
+	_put_u16(out, int(a[17]))
 	if boss:
-		out.append(NetTables.SPECIALS.find(a[16]))
+		out.append(NetTables.SPECIALS.find(a[18]))
 	return true
 
 
@@ -228,11 +231,13 @@ static func _get_fighter(cursor: Dictionary, boss: bool) -> Array:
 	var react_anim := _get_string(cursor, 48)
 	var react_t := _get_small_float(cursor)
 	var model_y := float(_get_i16(cursor)) / 100.0
+	var move_id := _get_string(cursor, 24)
+	var flags := _get_u16(cursor)
 	if state_index >= NetTables.STATES.size() or weapon_index >= Weapons.ORDER.size() or blocking > 1:
 		cursor["bad"] = true
 		return []
 	var out := [pos, yaw, NetTables.STATES[state_index], state_t, Weapons.ORDER[weapon_index], combo,
-		swing_id, blocking == 1, hp, hp_max, stamina, flash_t, dodge, react_anim, react_t, model_y]
+		swing_id, blocking == 1, hp, hp_max, stamina, flash_t, dodge, react_anim, react_t, model_y, move_id, flags]
 	if boss:
 		var special_index := _get_u8(cursor)
 		if special_index >= NetTables.SPECIALS.size():
@@ -299,10 +304,10 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 		if id.is_empty() or fighters.has(id):
 			return {}
 		var length := _get_u8(cursor)
-		if length != 16 and length != 17:
+		if length != 18 and length != 19:
 			return {}
-		var fighter := _get_fighter(cursor, length == 17)
-		if cursor["bad"] or not Check.fighter(fighter, length == 17):
+		var fighter := _get_fighter(cursor, length == 19)
+		if cursor["bad"] or not Check.fighter(fighter, length == 19):
 			return {}
 		fighters[id] = fighter
 	var extra_count := _get_u8(cursor)

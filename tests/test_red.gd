@@ -31,8 +31,10 @@ func _photo(when: String) -> void:
 	var back := Codec.decode(bytes)
 	_check(back.get("f", {}).size() == state["f"].size() and back.get("j", {}).size() == state["j"].size(),
 		"la foto %s llega incompleta" % when)
-	for f in run.fighters:
-		if not Check.fighter(state["f"][f.net_id], not f in run.players):
+	for p in run.players:
+		_check(state["f"].has(p.net_id), "falta un jugador en la foto " + when)
+	for f in run.fighters:  # los dormidos y lejanos no viajan
+		if state["f"].has(f.net_id) and not Check.fighter(state["f"][f.net_id], not f in run.players):
 			_check(false, "rechaza un estado correcto de %s %s" % [f.net_id, when])
 			return
 
@@ -68,11 +70,18 @@ func _rest() -> void:
 	good["jugadores"].append({"slot": 1, "heroe": Hero.defaults(), "perfil": {}})
 	good["yo"] = 1
 	_check(not Check.world(good).is_empty(), "rechaza un mundo correcto")
-	for event in [["saber", ["jefe", "{}"]], ["zona", [Vector3.ZERO, 2.0, 0.8, true]], ["abrir", ["cofre_1"]],
-			["fin", [true, "resumen ".repeat(400), {"p0": 12}]]]:
+	for event in [["saber", ["jefe", "{}"]], ["zona", [Vector3.ZERO, 2.0, 0.8, true, ""]], ["abrir", ["cofre_1"]],
+			["fin", [true, "resumen ".repeat(400), {"p0": 12}, {"p0": {"bajas": 3, "ceniza": 12}}]],
+			["saeta", [Vector3.ZERO, Vector3.FORWARD, true, "flecha"]],
+			["rayo", [Vector3.ZERO, Vector3.FORWARD, Color.RED]],
+			["charco", [Vector3.ZERO, 2.0, 4.0, "veneno", 1]],
+			["rejas_reto", [Vector2i(3, 4), true]]]:
 		_check(Check.event(event[0], event[1]), "no se manda el aviso " + event[0])
 	for bad in [["sonido", []], ["saeta", [1, 2]], ["marca", ["x", Vector3.ZERO, 0.0]], ["aparece", [{}]], ["nada", []],
-			["saber", ["otro", "{}"]], ["zona", [Vector3.ZERO, 900.0, 0.8, true]]]:
+			["saber", ["otro", "{}"]], ["zona", [Vector3.ZERO, 900.0, 0.8, true, ""]],
+			["saeta", [Vector3.ZERO, Vector3.FORWARD, true, "no-es-un-proyectil"]],
+			["charco", [Vector3.ZERO, 2.0, 4.0, "veneno", 2]],
+			["fin", [true, "fin", {}, {"p0": {"contador": INF}}]]]:
 		_check(not Check.event(bad[0], bad[1]), "acepta un aviso raro: " + bad[0])
 		run.on_event(bad[0], bad[1])
 	run.apply_snapshot({"f": {"p0": [1, 2]}, "j": [[1]], "t": 0.0})

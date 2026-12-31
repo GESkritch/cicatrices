@@ -3,16 +3,20 @@ extends Control
 
 const Style = preload("res://src/ui/style.gd")
 const Icons = preload("res://src/ui/icons.gd")
+const Bar = preload("res://src/ui/bar.gd")
 const Profile = preload("res://src/core/profile.gd")
 const Weapons = preload("res://src/core/weapons.gd")
+const Moves = preload("res://src/core/moves.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
 const Levels = preload("res://src/core/levels.gd")
+const Keys = preload("res://src/core/keys.gd")
 
 signal closed
 
 var profile  # Profile
 var tab := "mejoras"
 var picked := {"armas": 0, "habilidades": 0}  # ranura donde caerá lo que elijas
+var inspected_weapon := ""
 var body: VBoxContainer
 var ash_label: Label
 var info: Label
@@ -20,9 +24,38 @@ var tabs := {}
 var cards := {}  # id -> Card, para las pruebas
 var tiles := {}  # "armas/espada" -> Tile
 var slot_tiles := {}  # "armas" -> [Tile]
+var weapon_panel: Dictionary = {}  # nodos del visor de arma
 
 
-## Una mejora de la tienda.
+static func _draw_star(on: CanvasItem, center: Vector2, r: float, color: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in 10:
+		var a := -PI / 2.0 + TAU * i / 10.0
+		var rad := r if i % 2 == 0 else r * 0.42
+		pts.append(center + Vector2(cos(a), sin(a)) * rad)
+	on.draw_colored_polygon(pts, color)
+
+
+static func _mastery_progress(kills: int, rank: int) -> float:
+	if rank >= Weapons.MASTERY.size():
+		return 1.0
+	var prev: int = 0 if rank == 0 else Weapons.MASTERY[rank - 1]
+	var next_need: int = Weapons.MASTERY[rank]
+	return clampf(float(kills - prev) / float(maxi(1, next_need - prev)), 0.0, 1.0)
+
+
+func _weapon_keys() -> Array:
+	return [Keys.label("arma1"), Keys.label("arma2"), Keys.label("arma3")]
+
+
+func _ability_keys() -> Array:
+	var out: Array = []
+	for i in Abilities.KEYS.size():
+		out.append(Keys.label("hab%d" % (i + 1)))
+	return out
+
+
+## Una mejora permanente de la tienda.
 class Card extends Button:
 	const Icons = preload("res://src/ui/icons.gd")
 	const Style = preload("res://src/ui/style.gd")
@@ -39,7 +72,7 @@ class Card extends Button:
 		var maxed := rank >= ranks
 		Icons.draw(self, icon_id, Rect2(14, 18, 46, 46), Style.GOLD if maxed or affordable else Style.DIM)
 		draw_string(font, Vector2(76, 28), title, HORIZONTAL_ALIGNMENT_LEFT, 280, 19, Style.BONE)
-		draw_string(font, Vector2(76, 50), text_line, HORIZONTAL_ALIGNMENT_LEFT, 320, 14, Style.DIM)
+		draw_string(font, Vector2(76, 50), text_line, HORIZONTAL_ALIGNMENT_LEFT, 348, 13, Style.DIM)
 		for i in ranks:
 			var pip := Rect2(76 + i * 24, 62, 18, 7)
 			draw_rect(pip, Style.GOLD if i < rank else Color(0.3, 0.26, 0.22))
@@ -60,23 +93,61 @@ class Tile extends Button:
 	var badge := ""  # tecla de la ranura
 	var locked := 0  # nivel que hace falta (0 = disponible)
 	var chosen := false  # ranura señalada
+	var selected := false  # arma mostrada en el visor
 	var equipped := ""  # tecla si ya la llevas puesta
+	var show_mastery := false
+	var mastery_rank := 0
+	var mastery_total := 5
+	var mastery_ratio := 0.0
 
 	func _draw() -> void:
 		var font := get_theme_default_font()
 		var color := Color(0.45, 0.4, 0.36) if locked > 0 else Color(1.0, 0.84, 0.5)
-		var art := Rect2(size.x / 2.0 - 22, 14, 44, 44)
+		var art_y := 22.0 if show_mastery else (10.0 if badge != "" else 14.0)
+		var art_sz := 38.0 if show_mastery else (34.0 if badge != "" else 42.0)
+		var art := Rect2(size.x / 2.0 - art_sz / 2.0, art_y, art_sz, art_sz)
 		Icons.draw(self, "candado" if locked > 0 else icon_id, art, color)
 		var text := "Nivel %d" % locked if locked > 0 else title
-		draw_multiline_string(font, Vector2(4, size.y - 24), text, HORIZONTAL_ALIGNMENT_CENTER, size.x - 8, 13, 2,
+		var text_y := size.y - 34.0 if show_mastery else (size.y - 28.0 if badge != "" else size.y - 26.0)
+		draw_multiline_string(font, Vector2(4, text_y), text, HORIZONTAL_ALIGNMENT_CENTER, size.x - 8, 12, 2,
 			Style.DIM if locked > 0 else Style.BONE)
 		var mark := badge if badge != "" else equipped
 		if mark != "":
-			var box := Rect2(4, 4, 19, 18)
+			var box := Rect2(4, 4, 20, 18)
 			draw_rect(box, Color(Style.GOLD, 0.92))
-			draw_string(font, Vector2(box.position.x, box.position.y + 14), mark, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 13, Color(0.1, 0.06, 0.02))
+			draw_string(font, Vector2(box.position.x, box.position.y + 14), mark, HORIZONTAL_ALIGNMENT_CENTER, box.size.x, 12, Color(0.1, 0.06, 0.02))
+		if show_mastery and locked == 0:
+			var star_x := size.x - 56.0
+			for i in mastery_total:
+				var scol := Style.GOLD if i < mastery_rank else Color(0.28, 0.25, 0.22)
+				ForgeStars.draw_star(self, Vector2(star_x + i * 11.0, 13.0), 4.5, scol)
+			var bar := Rect2(10, size.y - 9, size.x - 20, 4)
+			draw_rect(bar, Color(0.16, 0.14, 0.13, 0.95))
+			if mastery_ratio > 0.0:
+				var fill_col := Color(1.0, 0.86, 0.42) if mastery_rank >= mastery_total else Style.GOLD
+				draw_rect(Rect2(bar.position, Vector2(bar.size.x * mastery_ratio, bar.size.y)), fill_col)
 		if chosen:
 			draw_rect(Rect2(Vector2.ONE, size - Vector2.ONE * 2), Style.GOLD, false, 3.0)
+		elif selected:
+			draw_rect(Rect2(Vector2.ONE, size - Vector2.ONE * 2), Color(Style.GOLD, 0.55), false, 1.5)
+
+
+class ForgeStars extends Control:
+	var rank := 0
+	var total := 5
+
+	static func draw_star(on: CanvasItem, center: Vector2, r: float, color: Color) -> void:
+		var pts := PackedVector2Array()
+		for i in 10:
+			var a := -PI / 2.0 + TAU * i / 10.0
+			var rad := r if i % 2 == 0 else r * 0.42
+			pts.append(center + Vector2(cos(a), sin(a)) * rad)
+		on.draw_colored_polygon(pts, color)
+
+	func _draw() -> void:
+		for i in total:
+			var scol := Style.GOLD if i < rank else Color(0.28, 0.25, 0.22)
+			draw_star(self, Vector2(10.0 + i * 18.0, size.y / 2.0), 7.0, scol)
 
 
 func _ready() -> void:
@@ -97,7 +168,7 @@ func _ready() -> void:
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 18)
 	box.add_child(head)
-	head.add_child(Style.label("LA FORJA", 46, Style.BONE, true))
+	head.add_child(Style.label("LA FORJA", 44, Style.BONE, true))
 	var level := Style.label("Nivel más alto alcanzado: %d" % profile.level(), 17, Style.DIM)
 	level.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	level.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -109,9 +180,9 @@ func _ready() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 8)
 	box.add_child(bar)
-	for pair in [["mejoras", "Mejoras permanentes"], ["equipo", "Armas y habilidades"]]:
+	for pair in [["mejoras", "Mejoras"], ["armas", "Armas"], ["habilidades", "Habilidades"]]:
 		var button := _button(pair[1], show_tab.bind(pair[0]))
-		button.custom_minimum_size = Vector2(250, 40)
+		button.custom_minimum_size = Vector2(210, 38)
 		tabs[pair[0]] = button
 		bar.add_child(button)
 
@@ -119,8 +190,8 @@ func _ready() -> void:
 	body.add_theme_constant_override("separation", 8)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	box.add_child(body)
-	info = Style.label("", 16, Color(0.9, 0.86, 0.75))
-	info.custom_minimum_size = Vector2(1112, 44)
+	info = Style.label("", 15, Color(0.9, 0.86, 0.75))
+	info.custom_minimum_size = Vector2(1112, 40)
 	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	box.add_child(info)
 
@@ -128,7 +199,7 @@ func _ready() -> void:
 	foot.add_theme_constant_override("separation", 20)
 	box.add_child(foot)
 	var back := _button("Volver", func(): closed.emit())
-	back.custom_minimum_size = Vector2(200, 40)
+	back.custom_minimum_size = Vector2(200, 38)
 	foot.add_child(back)
 	var soon := Style.label(_next_unlocks(), 14, Color(0.55, 0.85, 0.62))
 	soon.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -155,32 +226,44 @@ func _button(text: String, action: Callable) -> Button:
 
 
 func show_tab(which: String) -> void:
+	if which == "equipo":
+		which = "armas"
 	tab = which
 	for id in tabs:
-		tabs[id].modulate = Color.WHITE if id == tab else Color(0.65, 0.62, 0.6)
+		tabs[id].modulate = Color(1.0, 0.92, 0.72) if id == tab else Color(0.62, 0.59, 0.57)
 	for child in body.get_children():
 		child.free()
 	cards = {}
 	tiles = {}
 	slot_tiles = {}
+	weapon_panel = {}
 	ash_label.text = "%d de ceniza" % profile.ash()
-	if tab == "mejoras":
-		_upgrades()
-	else:
-		_gear()
+	match tab:
+		"mejoras":
+			_upgrades()
+		"armas":
+			_weapons_tab()
+		"habilidades":
+			_abilities_tab()
 
 
 func _upgrades() -> void:
 	info.text = "La ceniza se gana matando enemigos y abriendo cofres. Lo que compras aquí se queda para siempre."
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 12)
 	grid.add_theme_constant_override("v_separation", 8)
-	body.add_child(grid)
+	scroll.add_child(grid)
 	for id in Profile.UPGRADES:
 		var data: Array = Profile.UPGRADES[id]
 		var card := Card.new()
-		card.custom_minimum_size = Vector2(550, 82)
+		card.custom_minimum_size = Vector2(540, 82)
+		card.mouse_filter = Control.MOUSE_FILTER_PASS
 		card.icon_id = data[4]
 		card.title = data[0]
 		card.text_line = data[1] + " por rango"
@@ -203,26 +286,185 @@ func buy(id: String) -> void:
 		info.text = "Te faltan %d de ceniza para %s." % [Profile.cost(id, profile.rank(id)) - profile.ash(), Profile.UPGRADES[id][0]]
 
 
-func _gear() -> void:
-	info.text = "Pulsa una ranura y luego el arma o la habilidad que quieras poner en ella."
-	body.add_child(Style.label("ARMAS  ·  teclas 1, 2 y 3", 17, Style.GOLD))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	body.add_child(row)
-	_slots(row, "armas", ["1", "2", "3"])
-	row.add_child(Style.label("  ◀  ", 20, Style.DIM))  # de aquí se eligen
+func _weapons_tab() -> void:
+	var keys := _weapon_keys()
+	info.text = "Pulsa una ranura y luego un arma para equiparla. Pasa el ratón por un arma para ver su maestría y sus combos."
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	body.add_child(top)
+	var cap := Style.label("EQUIPADAS\n" + " · ".join(keys), 15, Style.GOLD)
+	cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cap.custom_minimum_size = Vector2(120, 82)
+	top.add_child(cap)
+	_slots(top, "armas", keys, Vector2(124, 86))
+
+	var split := HBoxContainer.new()
+	split.add_theme_constant_override("separation", 14)
+	split.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(split)
+
+	var grid := GridContainer.new()
+	grid.columns = 5
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	split.add_child(grid)
+
+	if inspected_weapon == "" or not Weapons.DATA.has(inspected_weapon):
+		var armed: Array = profile.data["armas"]
+		inspected_weapon = armed[picked["armas"]] if picked["armas"] < armed.size() else "espada"
+
 	for id in Weapons.ORDER:
-		_catalog(row, "armas", id, Weapons.DATA[id], Vector2(108, 100), ["1", "2", "3"])
-	body.add_child(Style.label("HABILIDADES  ·  teclas Q, E, R y F", 17, Style.GOLD))
-	var chosen := HBoxContainer.new()
-	chosen.add_theme_constant_override("separation", 8)
-	body.add_child(chosen)
-	_slots(chosen, "habilidades", Abilities.KEYS)
-	var all := HBoxContainer.new()
-	all.add_theme_constant_override("separation", 8)
-	body.add_child(all)
+		_catalog(grid, "armas", id, Weapons.DATA[id], Vector2(134, 110), keys, true)
+
+	_build_weapon_panel(split)
+	_inspect_weapon(inspected_weapon)
+
+
+func _build_weapon_panel(into: Control) -> void:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(390, 0)
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.05, 0.045, 0.055, 0.9)
+	style.border_color = Color(Style.GOLD, 0.45)
+	style.set_border_width_all(1)
+	style.border_width_left = 3
+	style.set_content_margin_all(14)
+	panel.add_theme_stylebox_override("panel", style)
+	into.add_child(panel)
+
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 8)
+	panel.add_child(col)
+
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 12)
+	col.add_child(head)
+	var icon_box := Control.new()
+	icon_box.custom_minimum_size = Vector2(44, 44)
+	head.add_child(icon_box)
+	var title_col := VBoxContainer.new()
+	title_col.add_theme_constant_override("separation", 2)
+	title_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title_col)
+	var name_lbl := Style.label("", 22, Style.GOLD, true)
+	title_col.add_child(name_lbl)
+	var sub_lbl := Style.label("", 13, Style.DIM)
+	title_col.add_child(sub_lbl)
+
+	var desc_lbl := Style.label("", 14, Style.BONE)
+	desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	col.add_child(desc_lbl)
+
+	var mastery_row := HBoxContainer.new()
+	mastery_row.add_theme_constant_override("separation", 8)
+	col.add_child(mastery_row)
+	var stars := ForgeStars.new()
+	stars.total = Weapons.MASTERY.size()
+	stars.custom_minimum_size = Vector2(96, 18)
+	mastery_row.add_child(stars)
+	var rank_lbl := Style.label("", 13, Style.GOLD)
+	rank_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	mastery_row.add_child(rank_lbl)
+
+	var bar := Bar.new()
+	bar.custom_minimum_size = Vector2(0, 9)
+	bar.color = Style.GOLD
+	col.add_child(bar)
+	var kills_lbl := Style.label("", 12, Style.DIM)
+	col.add_child(kills_lbl)
+
+	col.add_child(Style.label("COMBOS Y GOLPES FUERTES", 13, Style.GOLD))
+	var moves_box := VBoxContainer.new()
+	moves_box.add_theme_constant_override("separation", 4)
+	col.add_child(moves_box)
+
+	var icon_state := {"id": ""}
+	icon_box.draw.connect(func():
+		if icon_state["id"] != "":
+			Icons.draw(icon_box, icon_state["id"], Rect2(0, 0, 44, 44), Color(1.0, 0.85, 0.5)))
+
+	weapon_panel = {
+		"icon": icon_box,
+		"icon_state": icon_state,
+		"name": name_lbl,
+		"sub": sub_lbl,
+		"desc": desc_lbl,
+		"stars": stars,
+		"rank": rank_lbl,
+		"bar": bar,
+		"kills": kills_lbl,
+		"moves": moves_box,
+	}
+
+
+func _inspect_weapon(id: String) -> void:
+	if not Weapons.DATA.has(id):
+		return
+	inspected_weapon = id
+	for wid in Weapons.ORDER:
+		var key := "armas/%s" % wid
+		if tiles.has(key):
+			tiles[key].selected = wid == id
+			tiles[key].queue_redraw()
+	if weapon_panel.is_empty():
+		return
+	var data: Dictionary = Weapons.DATA[id]
+	var unlocked: bool = int(data["nivel"]) <= profile.level()
+	weapon_panel["icon_state"]["id"] = id if unlocked else "candado"
+	weapon_panel["icon"].queue_redraw()
+	weapon_panel["name"].text = data["nombre"]
+	weapon_panel["sub"].text = "Desbloqueada" if unlocked else "Se desbloquea al llegar al nivel %d" % data["nivel"]
+	weapon_panel["sub"].add_theme_color_override("font_color", Color(0.55, 0.85, 0.62) if unlocked else Color(0.85, 0.55, 0.38))
+	weapon_panel["desc"].text = data["desc"]
+
+	var kills: int = profile.mastery(id)
+	var m_rank: int = profile.mastery_rank(id)
+	weapon_panel["stars"].rank = m_rank
+	weapon_panel["stars"].queue_redraw()
+	weapon_panel["rank"].text = "Maestría %d/%d (+%d%% daño)" % [m_rank, Weapons.MASTERY.size(), m_rank * 4]
+	weapon_panel["bar"].ratio = _mastery_progress(kills, m_rank)
+	if m_rank >= Weapons.MASTERY.size():
+		weapon_panel["bar"].color = Color(1.0, 0.86, 0.42)
+		weapon_panel["kills"].text = "Maestría máxima alcanzada (%d bajas)" % kills
+	else:
+		weapon_panel["bar"].color = Style.GOLD
+		weapon_panel["kills"].text = "%d / %d bajas para el siguiente rango" % [kills, Weapons.MASTERY[m_rank]]
+
+	var moves_box: VBoxContainer = weapon_panel["moves"]
+	for child in moves_box.get_children():
+		child.free()
+	for line in Moves.describe(id):
+		var lbl := Style.label(line, 13, Color(0.92, 0.88, 0.78))
+		lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		moves_box.add_child(lbl)
+
+
+func _abilities_tab() -> void:
+	var keys := _ability_keys()
+	info.text = "Pulsa una ranura y luego la habilidad que quieras llevar en ella."
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	body.add_child(top)
+	var cap := Style.label("EQUIPADAS\n" + " · ".join(keys), 15, Style.GOLD)
+	cap.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	cap.custom_minimum_size = Vector2(140, 86)
+	top.add_child(cap)
+	_slots(top, "habilidades", keys, Vector2(126, 86))
+
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	scroll.add_child(grid)
 	for id in Abilities.ORDER:
-		_catalog(all, "habilidades", id, Abilities.DATA[id], Vector2(116, 106), Abilities.KEYS)
+		_catalog(grid, "habilidades", id, Abilities.DATA[id], Vector2(178, 108), keys, false)
 
 
 func _data(kind: String, id: String) -> Dictionary:
@@ -237,23 +479,27 @@ func _describe(kind: String, id: String) -> String:
 	return out
 
 
-func _slots(into: Control, kind: String, keys: Array) -> void:
+func _slots(into: Control, kind: String, keys: Array, tile_size: Vector2) -> void:
 	slot_tiles[kind] = []
 	var list: Array = profile.data[kind]
 	for i in list.size():
+		var id: String = list[i]
 		var tile := Tile.new()
-		tile.custom_minimum_size = Vector2(100, 100)
-		tile.icon_id = list[i]
-		tile.title = _data(kind, list[i])["nombre"]
+		tile.custom_minimum_size = tile_size
+		tile.icon_id = id
+		tile.title = _data(kind, id)["nombre"]
 		tile.badge = keys[i]
 		tile.chosen = picked[kind] == i
 		tile.pressed.connect(choose_slot.bind(kind, i), CONNECT_DEFERRED)
-		tile.mouse_entered.connect(func(): info.text = _describe(kind, list[i]))
+		tile.mouse_entered.connect(func():
+			info.text = _describe(kind, id)
+			if kind == "armas":
+				_inspect_weapon(id))
 		slot_tiles[kind].append(tile)
 		into.add_child(tile)
 
 
-func _catalog(into: Control, kind: String, id: String, data: Dictionary, size_wanted: Vector2, keys: Array) -> void:
+func _catalog(into: Control, kind: String, id: String, data: Dictionary, size_wanted: Vector2, keys: Array, mastery: bool) -> void:
 	var tile := Tile.new()
 	tile.custom_minimum_size = size_wanted
 	tile.icon_id = id
@@ -261,22 +507,35 @@ func _catalog(into: Control, kind: String, id: String, data: Dictionary, size_wa
 	tile.locked = 0 if int(data["nivel"]) <= profile.level() else int(data["nivel"])
 	var at: int = profile.data[kind].find(id)
 	tile.equipped = keys[at] if at >= 0 else ""
+	if mastery:
+		tile.show_mastery = true
+		tile.mastery_total = Weapons.MASTERY.size()
+		tile.mastery_rank = profile.mastery_rank(id)
+		tile.mastery_ratio = _mastery_progress(profile.mastery(id), tile.mastery_rank)
 	tile.pressed.connect(equip.bind(kind, id), CONNECT_DEFERRED)
 	tile.mouse_entered.connect(func():
-		info.text = _describe(kind, id) + ("" if tile.locked == 0 else "  Se desbloquea al llegar al nivel %d." % tile.locked))
+		info.text = _describe(kind, id) + ("" if tile.locked == 0 else "  Se desbloquea al llegar al nivel %d." % tile.locked)
+		if kind == "armas":
+			_inspect_weapon(id))
 	if tile.locked == 0:
-		Style.lively(tile, 1.06)
+		Style.lively(tile, 1.05)
 	tiles["%s/%s" % [kind, id]] = tile
 	into.add_child(tile)
 
 
 func choose_slot(kind: String, index: int) -> void:
 	picked[kind] = index
-	show_tab("equipo")
+	if kind == "armas":
+		var armed: Array = profile.data["armas"]
+		if index >= 0 and index < armed.size():
+			inspected_weapon = armed[index]
+	show_tab(kind)
 	info.text = "Ahora elige qué poner en la ranura señalada."
 
 
 func equip(kind: String, id: String) -> void:
+	if kind == "armas":
+		_inspect_weapon(id)
 	var data := _data(kind, id)
 	if int(data["nivel"]) > profile.level():
 		info.text = "%s se desbloquea al llegar al nivel %d." % [data["nombre"], data["nivel"]]
@@ -284,7 +543,7 @@ func equip(kind: String, id: String) -> void:
 	profile.equip(kind, picked[kind], id)
 	profile.save()
 	picked[kind] = (picked[kind] + 1) % profile.data[kind].size()
-	show_tab("equipo")
+	show_tab(kind)
 	info.text = _describe(kind, id)
 
 

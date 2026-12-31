@@ -47,6 +47,7 @@ func _physics_process(_delta: float) -> bool:
 	if run and run.ready_done:
 		if started == 0:
 			started = frames
+			FileAccess.open("user://prueba_coop_listo_%s" % number, FileAccess.WRITE).close()
 			seen["jugadores"] = run.players.size()
 			seen["enemigos"] = run.fighters.size() - run.players.size()
 			seen["nombre"] = run.player.display_name

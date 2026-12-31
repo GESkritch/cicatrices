@@ -150,9 +150,16 @@ func _powers() -> void:
 			_check(p.shield > 0.0, "el manto no protege")
 		elif id == "grito":
 			_check(p.buff_t > 0.0, "el grito no enfurece")
+		elif Abilities.IMBUES.has(id):
+			_check(p.element == Abilities.IMBUES[id], "%s no imbuye las armas" % id)
+		elif id == "sed":
+			_check(p.abilities.drain_t > 0.0, "la sed no activa el robo de vida")
 		else:
 			_check(dummy.hp < before or not dummy.is_alive(), "%s no hace daño" % id)
 		_clear(run, true)
+		p.element = ""
+		p.element_t = 0.0
+		p.abilities.drain_t = 0.0
 	for id in Weapons.ORDER:
 		var data := Weapons.get_data(id)
 		var dummy = _dummy(run, "a_" + id, cell, maxf(float(data["minimo"]) + 0.3, 1.6))

@@ -192,6 +192,19 @@ func open(id: String, animate := true) -> bool:
 	return true
 
 
+## Quita de en medio un cofre que en realidad era un bicho (`hide` ya es de Node3D).
+func conceal(id: String) -> void:
+	if not list.has(id) or list[id].get("oculto", false):
+		return
+	var thing: Dictionary = list[id]
+	thing["abierto"] = true
+	thing["oculto"] = true
+	thing["node"].visible = false
+	if is_instance_valid(thing["body"]):
+		thing["body"].collision_layer = 0
+		thing["body"].queue_free()
+
+
 ## Celdas con un cofre por abrir (para el mapa).
 func chest_cells() -> Array:
 	return list.values().filter(func(t): return t["tipo"] == "cofre" and not t["abierto"]).map(func(t): return t["cell"])

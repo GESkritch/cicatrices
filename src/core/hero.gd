@@ -8,30 +8,44 @@ const SOURCE_NAMES := {"caballero": "Caballero", "barbaro": "Bárbaro", "picaro"
 const COLORS := {
 	"original": Color.WHITE, "azul": Color(0.35, 0.55, 1.0), "rojo": Color(1.0, 0.35, 0.3), "verde": Color(0.45, 0.85, 0.45),
 	"oro": Color(1.0, 0.8, 0.3), "morado": Color(0.7, 0.45, 1.0), "negro": Color(0.3, 0.3, 0.34), "rosa": Color(1.0, 0.6, 0.75),
-	"turquesa": Color(0.35, 0.9, 0.85), "pardo": Color(0.65, 0.45, 0.3),
+	"turquesa": Color(0.35, 0.9, 0.85), "pardo": Color(0.65, 0.45, 0.3), "plata": Color(0.78, 0.82, 0.9),
+	"marfil": Color(0.95, 0.88, 0.7), "granate": Color(0.48, 0.08, 0.16), "cian": Color(0.2, 0.8, 1.0),
 }
 const HAIR_COLORS := {
 	"negro": Color(0.08, 0.07, 0.07), "castaño": Color(0.32, 0.18, 0.08), "rubio": Color(0.95, 0.75, 0.3),
 	"pelirrojo": Color(0.75, 0.24, 0.07), "blanco": Color(0.92, 0.92, 0.9), "azul": Color(0.15, 0.4, 0.95),
-	"verde": Color(0.15, 0.7, 0.3), "morado": Color(0.55, 0.2, 0.8),
+	"verde": Color(0.15, 0.7, 0.3), "morado": Color(0.55, 0.2, 0.8), "gris": Color(0.4, 0.4, 0.42),
+	"plateado": Color(0.72, 0.78, 0.82), "cobre": Color(0.65, 0.32, 0.16), "rosa": Color(0.9, 0.25, 0.55),
 }
 
 ## [clave, título, opciones]
 const OPTIONS := [
 	["cabeza", "Cabeza", SOURCES],
-	["pelo", "Peinado", ["ninguno", "corto", "cresta", "melena", "coleta", "moño", "puntas"]],
-	["color_pelo", "Color de pelo", ["castaño", "negro", "rubio", "pelirrojo", "blanco", "azul", "verde", "morado"]],
-	["barba", "Barba", ["sin barba", "corta", "larga", "bigote"]],
+	["marca", "Marca facial", ["ninguna", "tajo", "pintura de guerra", "parche"]],
+	["ojos", "Color de ojos", ["original", "azul brillante", "rojo brillante", "verde brillante", "oro brillante", "cian brillante", "violeta brillante"]],
+	["pelo", "Peinado", ["ninguno", "corto", "cresta", "melena", "coleta", "moño", "puntas", "trenza", "rapado", "dos coletas"]],
+	["color_pelo", "Color de pelo", ["castaño", "negro", "rubio", "pelirrojo", "blanco", "azul", "verde", "morado", "gris", "plateado", "cobre", "rosa"]],
+	["barba", "Barba", ["sin barba", "corta", "larga", "bigote", "trenzada", "perilla"]],
 	["casco", "Casco", ["yelmo", "ninguno", "gorro de piel", "sombrero de mago"]],
+	["tocado", "Tocado", ["ninguno", "cuernos", "corona", "capucha"]],
 	["torso", "Pechera", SOURCES],
 	["brazos", "Brazos", SOURCES],
 	["piernas", "Piernas y botas", SOURCES],
+	["hombreras", "Hombreras", ["ninguna", "redondas", "de púas", "de piel"]],
+	["guantes", "Guantes", ["ninguno", "cuero", "metal", "piel"]],
+	["fajin", "Cinturón o fajín", ["ninguno", "cuero", "rojo", "azul", "oro", "morado"]],
+	["emblema", "Emblema del pecho", ["ninguno", "sol", "runa", "cráneo", "estrella"]],
 	["capa", "Capa", ["caballero", "barbaro", "picaro", "mago", "ninguna"]],
-	["color_armadura", "Color de armadura", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo"]],
-	["color_capa", "Color de capa", ["azul", "original", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo"]],
-	["color_botas", "Color de botas", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo"]],
+	["color_armadura", "Color de armadura", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
+	["color_capa", "Color de capa", ["azul", "original", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
+	["color_botas", "Color de botas", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
+	["color_detalles", "Color de detalles", ["original", "oro", "plata", "rojo", "azul", "verde", "negro", "cian", "granate", "marfil"]],
 	["escudo", "Escudo", ["redondo", "insignia", "rectangular", "de pinchos", "ninguno"]],
+	["color_escudo", "Color del escudo", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata"]],
+	["espalda", "Accesorio de espalda", ["ninguno", "carcaj", "antorcha", "estandarte"]],
 	["talla", "Complexión", ["normal", "menuda", "robusta", "alta"]],
+	["altura", "Altura", ["original", "baja", "alta", "muy alta"]],
+	["anchura", "Anchura", ["original", "delgada", "ancha", "musculosa"]],
 ]
 
 

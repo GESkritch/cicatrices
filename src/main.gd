@@ -2,6 +2,7 @@
 extends Node
 
 const Run = preload("res://src/world/run.gd")
+const Duel = preload("res://src/world/duel.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
@@ -19,40 +20,14 @@ const Levels = preload("res://src/core/levels.gd")
 const Foes = preload("res://src/core/foes.gd")
 const Hero = preload("res://src/core/hero.gd")
 const Settings = preload("res://src/core/settings.gd")
+const Keys = preload("res://src/core/keys.gd")
+const Logros = preload("res://src/core/logros.gd")
+const Pacts = preload("res://src/core/pacts.gd")
+const Moves = preload("res://src/core/moves.gd")
+const Boons = preload("res://src/core/boons.gd")
+const Weapons = preload("res://src/core/weapons.gd")
 const Body = preload("res://src/actors/body.gd")
 const Style = preload("res://src/ui/style.gd")
-
-const HELP := """Asalta la fortaleza, llega a la sala del comandante y derrótalo.
-Cada victoria sube el nivel de campaña: enemigos más duros y distintos, y más cosas por desbloquear.
-Los enemigos recuerdan quién te venció, a quién heriste, quién huyó... y cómo peleas.
-
-[b]Controles[/b]
-W A S D  moverte        Shift  correr
-Ratón  mirar            Tab o botón central  fijar enemigo
-Clic izquierdo  atacar (repite para combinar)
-Clic derecho  bloquear. Justo antes del golpe = desvío
-Espacio  esquivar (no recibes daño)
-1 2 3  tus tres armas
-Q E R F  tus cuatro habilidades (gastan Furia, que se llena peleando y desviando)
-H  frasco de cura (se rellena en las fuentes)
-4 5 6  elegir mejora (aparecen al limpiar salas)
-G  abrir cofres, leer pergaminos y usar el altar de ceniza
-C  copiar la semilla    Esc  pausa    M  música
-
-[b]Entre asaltos: La Forja[/b]
-La ceniza que ganas compra mejoras que se quedan para siempre.
-Ahí eliges qué armas y habilidades llevas; al subir de nivel se abren más.
-
-[b]Consejos[/b]
-El enemigo brilla en rojo antes de atacar. Si brilla en violeta, no se bloquea: esquiva.
-Las marcas rojas del suelo no se bloquean: sal o esquiva.
-El que huye les cuenta a los demás cómo peleas: cambia de estilo o remátalo.
-El comandante también aprende de ti mientras peleas.
-Rompe jarrones y busca cofres en los callejones sin salida.
-
-[b]Con amigos (hasta 4)[/b]
-Uno crea la sala y copia la invitación; en la misma wifi la sala aparece sola.
-Si un compañero cae, levántalo quedándote a su lado."""
 
 var chronicle := Chronicle.new()
 var run
@@ -61,7 +36,8 @@ var ui: CanvasLayer
 var backdrop: Node3D
 var statue: Node3D
 var backdrop_camera: Camera3D
-var seed_field: LineEdit
+var binding_action := ""
+var binding_back: Callable
 var net
 var lobby  # la sala de amigos, mientras está en pantalla
 var forge  # La Forja, mientras está en pantalla
@@ -215,7 +191,7 @@ func _clear() -> void:
 
 
 ## Panel con título, texto opcional y botones [texto, acción] o barras [texto, ajuste, mínimo].
-func _panel(title: String, text: String, buttons: Array, with_seed := false, centered := false) -> void:
+func _panel(title: String, text: String, buttons: Array, centered := false) -> void:
 	_clear()
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.55 if run else 0.0)
@@ -246,12 +222,64 @@ func _panel(title: String, text: String, buttons: Array, with_seed := false, cen
 		body.fit_content = text.length() < 500
 		body.custom_minimum_size = Vector2(wide, 0 if text.length() < 500 else 430)
 		box.add_child(body)
-	if with_seed:
-		seed_field = LineEdit.new()
-		seed_field.placeholder_text = "Semilla (vacía = al azar)"
-		box.add_child(seed_field)
-	for b in buttons:
-		box.add_child(_menu_button(b[0], b[1]) if b.size() == 2 else _slider(b[0], b[1], b[2]))
+	if buttons.size() > 10:
+		var scroll := ScrollContainer.new()
+		scroll.custom_minimum_size = Vector2(wide, 420)
+		scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var list := VBoxContainer.new()
+		list.add_theme_constant_override("separation", 5)
+		scroll.add_child(list)
+		box.add_child(scroll)
+		for b in buttons:
+			list.add_child(_menu_button(b[0], b[1]) if b.size() == 2 else _slider(b[0], b[1], b[2]))
+	else:
+		for b in buttons:
+			box.add_child(_menu_button(b[0], b[1]) if b.size() == 2 else _slider(b[0], b[1], b[2]))
+
+
+func _help_text() -> String:
+	return """Asalta la fortaleza, llega a la sala del comandante y derrótalo.
+Cada victoria sube el nivel de campaña: enemigos más duros y distintos, y más cosas por desbloquear.
+Los enemigos recuerdan quién te venció, a quién heriste, quién huyó... y cómo peleas.
+
+[b]Controles[/b]
+%s %s %s %s  moverte        %s  correr
+Ratón  mirar            %s o %s  fijar enemigo
+%s  atacar (repite para combinar); mantén esta entrada para un golpe cargado
+%s  golpe fuerte (o %s durante un ataque)
+%s  bloquear. Justo antes del golpe = desvío
+%s  esquivar (no recibes daño)
+%s %s %s  tus tres armas
+%s %s %s %s  tus cuatro habilidades (gastan Furia, que se llena peleando y desviando)
+%s  frasco de cura (se rellena en las fuentes)
+%s %s %s  elegir mejora (aparecen al limpiar salas)
+%s  abrir cofres, leer pergaminos y usar el altar de ceniza
+Esc  pausa    M  música
+
+[b]Consejos[/b]
+El enemigo brilla en rojo antes de atacar. Si brilla en violeta, no se bloquea: esquiva.
+Las marcas rojas del suelo no se bloquean: sal o esquiva.
+Un golpe fuerte abre heridas; un golpe fuerte sobre ellas es un golpe certero.
+El que huye les cuenta a los demás cómo peleas: cambia de estilo o remátalo.
+El comandante también aprende de ti mientras peleas.
+Rompe jarrones y busca cofres en los callejones sin salida. Algunos cofres son mímicos.
+El mercader vende objetos; las salas de desafío ofrecen recompensas.
+Las cacerías esperan en niveles señalados. La maestría mejora tus armas y los logros pagan ceniza.
+Los pactos de ceniza aumentan el reto y la recompensa.
+
+[b]Entre asaltos: La Forja[/b]
+La ceniza que ganas compra mejoras que se quedan para siempre.
+Ahí eliges qué armas y habilidades llevas; al subir de nivel se abren más.
+
+[b]Con amigos (hasta 4)[/b]
+Uno crea la sala y copia la invitación; en la misma wifi la sala aparece sola.
+La fortaleza se pone más dura cuantos más compañeros se unan.
+Si un compañero cae, levántalo quedándote a su lado.""" % [
+		Keys.label("adelante"), Keys.label("atras"), Keys.label("izquierda"), Keys.label("derecha"),
+		Keys.label("correr"), Keys.label("fijar"), Keys.label("fijar"), Keys.label("atacar"),
+		Keys.label("fuerte"), Keys.label("bloquear"), Keys.label("bloquear"), Keys.label("esquivar"), Keys.label("arma1"), Keys.label("arma2"),
+		Keys.label("arma3"), Keys.label("hab1"), Keys.label("hab2"), Keys.label("hab3"), Keys.label("hab4"),
+		Keys.label("frasco"), Keys.label("mejora1"), Keys.label("mejora2"), Keys.label("mejora3"), Keys.label("usar")]
 
 
 ## Barra de 0 (o 1) a 10 que se arrastra con el ratón; el número va al lado.
@@ -318,24 +346,25 @@ func show_main() -> void:
 	box.add_child(Style.ornament(340))
 
 	if chronicle.data["asalto"]:
-		box.add_child(_main_button("Continuar asalto (%s)" % chronicle.data["asalto"]["semilla"], func(): start("", true)))
-	box.add_child(_main_button("Nuevo asalto", func(): start(seed_field.text, false)))
-	seed_field = LineEdit.new()
-	seed_field.placeholder_text = "Semilla (vacía = al azar)"
-	seed_field.custom_minimum_size = Vector2(340, 30)
-	seed_field.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
-	box.add_child(seed_field)
+		var saved_level: int = int(chronicle.data["asalto"].get("nivel", chronicle.level()))
+		box.add_child(_main_button("Continuar asalto (nivel %d)" % saved_level, func(): start("", true)))
+	box.add_child(_main_button("Nuevo asalto", func(): start("", false)))
 	box.add_child(_main_button("Jugar con amigos (hasta 4)", show_lobby))
 	box.add_child(_main_button("La Forja  ·  %d de ceniza" % profile.ash(), show_forge.bind(show_main)))
 	box.add_child(_main_button("Mi personaje", show_creator))
+	if chronicle.level() >= Pacts.UNLOCK:
+		var active_pacts: Array = Pacts.clean(profile.data.get("pactos", []))
+		box.add_child(_main_button("Pactos de ceniza  ·  %d activos  ·  +%d%% ceniza" %
+			[active_pacts.size(), roundi(Pacts.bonus(active_pacts) * 100.0)], show_pacts.bind(show_main)))
 	box.add_child(Style.ornament(340))
 	var pairs := GridContainer.new()
 	pairs.columns = 2
 	pairs.add_theme_constant_override("h_separation", 6)
 	pairs.add_theme_constant_override("v_separation", 5)
 	box.add_child(pairs)
-	for b in [["Los capitanes", show_enemies.bind(show_main)], ["Historial", show_history.bind(show_main)],
-			["Cómo jugar", func(): _panel("Cómo jugar", HELP, [["Volver", show_main]])], ["Opciones", show_options.bind(show_main)]]:
+	for b in [["Los capitanes", show_enemies.bind(show_main)], ["Logros", show_achievements.bind(show_main)],
+			["Historial", show_history.bind(show_main)], ["Cómo jugar", func(): _panel("Cómo jugar", _help_text(), [["Volver", show_main]])],
+			["Opciones", show_options.bind(show_main)]]:
 		var small := _menu_button(b[0], b[1])
 		small.custom_minimum_size = Vector2(167, 32)
 		pairs.add_child(small)
@@ -423,10 +452,7 @@ func _on_update_changed() -> void:
 	if screen == "actualizar":
 		_update_screen()
 	elif screen == "menu":
-		var typed: String = seed_field.text if is_instance_valid(seed_field) else ""
 		show_main()
-		if typed != "":
-			seed_field.text = typed
 
 
 # --- personaje ---
@@ -477,7 +503,7 @@ func show_lobby() -> void:
 	lobby.net = net
 	lobby.can_resume = chronicle.data["asalto"] != null
 	lobby.closed.connect(show_main, CONNECT_DEFERRED)
-	lobby.start_requested.connect(func(resume: bool): start("", resume, true), CONNECT_DEFERRED)
+	lobby.start_requested.connect(func(resume: bool): start("", resume, true, lobby.mode == "pvp"), CONNECT_DEFERRED)
 	ui.add_child(lobby)
 
 
@@ -523,10 +549,11 @@ func _on_world(world: Dictionary) -> void:
 	_hide_backdrop()
 	_clear()
 	screen = "juego"
-	run = Run.new()
+	run = Duel.new() if world.get("pvp", false) else Run.new()
 	run.client = true
 	run.net = net
-	run.profile = profile
+	if not world.get("pvp", false):
+		run.profile = profile
 	run.world_data = world
 	run.ended.connect(_on_run_ended, CONNECT_DEFERRED)
 	run.boss_fight.connect(music.play.bind("jefe"))
@@ -571,11 +598,91 @@ func show_options(back: Callable) -> void:
 			Settings.put("pistas_vistas", "")
 			again.call()],
 		["Pantalla completa: %s" % on_off.call(Settings.get_value("pantalla_completa")), flip.bind("pantalla_completa")],
+		["Controles", show_controls.bind(again)],
 	]
 	if not run:
 		buttons.append(["Borrar crónica", confirm_wipe])
 	buttons.append(["Volver", back])
-	_panel("Opciones", "Dificultad, calidad y estilo cuentan desde el próximo asalto.", buttons, false, run != null)
+	_panel("Opciones", "Dificultad, calidad y estilo cuentan desde el próximo asalto.", buttons, run != null)
+
+
+func show_controls(back: Callable) -> void:
+	screen = "controles"
+	var buttons: Array = []
+	for action in Keys.ACTIONS:
+		var id: String = action[0]
+		var pair: Array = Keys.bindings.get(id, [action[2], action[3]])
+		var shown := Keys.label(id)
+		if int(pair[1]) != 0:
+			shown += " / " + Keys.label_code(int(pair[1]))
+		buttons.append(["%s: %s" % [action[1], shown], _begin_binding.bind(id, back)])
+	buttons.append(["Valores de fábrica", func():
+		Keys.reset()
+		show_controls(back)])
+	buttons.append(["Volver", back])
+	_panel("Controles", "Elige una acción para cambiar su tecla o botón del mouse.", buttons, run != null)
+
+
+func _begin_binding(id: String, back: Callable) -> void:
+	binding_action = id
+	binding_back = back
+	screen = "asignando"
+	var action_name := ""
+	for action in Keys.ACTIONS:
+		if action[0] == id:
+			action_name = action[1]
+			break
+	_panel("Controles", "Pulsa una tecla o botón del mouse para «%s» (Esc cancela)." % action_name,
+		[["Cancelar", func():
+			_cancel_binding()]], run != null)
+
+
+func _cancel_binding() -> void:
+	binding_action = ""
+	show_controls(binding_back)
+
+
+func show_achievements(back: Callable) -> void:
+	screen = "logros"
+	var owned: Array = profile.data.get("logros", [])
+	var stats: Dictionary = profile.data.get("estadisticas", {})
+	var lines: Array = []
+	for id in Logros.DATA:
+		var item: Array = Logros.DATA[id]
+		var current: int = int(stats.get(item[2], 0))
+		var status := "✓" if id in owned else "%d/%d" % [mini(current, int(item[3])), int(item[3])]
+		lines.append("[b]%s[/b]  ·  %s  ·  %s  ·  premio: %d ceniza" %
+			[item[0], item[1], status, int(item[4])])
+	_panel("Logros", "\n".join(lines), [["Volver", back]], run != null)
+
+
+func show_pacts(back: Callable) -> void:
+	if chronicle.level() < Pacts.UNLOCK:
+		back.call()
+		return
+	screen = "pactos"
+	var active: Array = Pacts.clean(profile.data.get("pactos", []))
+	var buttons: Array = []
+	for id in Pacts.DATA:
+		var pact: Array = Pacts.DATA[id]
+		var enabled: bool = id in active
+		buttons.append(["%s  ·  %s  ·  +%d%% ceniza" %
+			["✓" if enabled else "○", pact[0], roundi(float(pact[2]) * 100.0)] + " — " + pact[1],
+			_toggle_pact.bind(id, back)])
+	buttons.append(["Volver", back])
+	_panel("Pactos de ceniza", "Activos: %d  ·  +%d%% ceniza" %
+		[active.size(), roundi(Pacts.bonus(active) * 100.0)], buttons, run != null)
+
+
+func _toggle_pact(id: String, back: Callable) -> void:
+	var active: Array = Pacts.clean(profile.data.get("pactos", []))
+	if id in active:
+		active.erase(id)
+	else:
+		active.append(id)
+	profile.data["pactos"] = active
+	profile.save()
+	show_pacts(back)
 
 
 func confirm_wipe() -> void:
@@ -612,6 +719,9 @@ func show_enemies(back: Callable) -> void:
 		var extras: Array = e.get("afijos", []).map(func(id): return Foes.AFFIXES[id]["nombre"])
 		if job != "soldado" or not extras.is_empty():
 			text += "  Es %s %s\n" % [Foes.DATA[job]["nombre"].to_lower(), ", ".join(extras)]
+		var don: String = str(e.get("don", ""))
+		if EnemyGen.DONES.has(don):
+			text += "  Don: %s — %s\n" % [EnemyGen.DONES[don][0], EnemyGen.DONES[don][1]]
 		text += "  Fuerte: %s\n" % (EnemyGen.STRENGTHS[e["fortaleza"]] if e["sabe_fortaleza"] else "sin descubrir")
 		text += "  Débil: %s\n" % (EnemyGen.WEAKNESSES[e["debilidad"]] if e["sabe_debilidad"] else "sin descubrir")
 		var memory: Array = []
@@ -628,22 +738,39 @@ func show_enemies(back: Callable) -> void:
 			if not names.is_empty():
 				text += "  %s de: %s\n" % [type.capitalize(), ", ".join(names)]
 		text += "\n"
-	text += "[b]Enemigos que ya conoces[/b]\n"
-	for id in Foes.unlocked(maxi(chronicle.level(), profile.level())):
-		text += "[color=#d4a34d]%s[/color]: %s\n" % [Foes.DATA[id]["nombre"], Foes.DATA[id]["consejo"]]
+	text += "[b]Tipos de enemigo[/b]\n"
+	var seen_types: Array = []
+	for foe in chronicle.data["enemigos"].values():
+		var foe_type: String = str(foe.get("tipo", "soldado"))
+		if Foes.DATA.has(foe_type) and not foe_type in seen_types:
+			seen_types.append(foe_type)
+	var seen_level := maxi(chronicle.level(), profile.level())
+	for id in Foes.DATA:
+		if id == "mimico":
+			continue
+		if int(Foes.DATA[id]["nivel"]) <= seen_level or id in seen_types:
+			text += "[color=#d4a34d]%s[/color]: %s\n" % [Foes.DATA[id]["nombre"], Foes.DATA[id]["consejo"]]
+		else:
+			text += "??? — aparece en el nivel %d\n" % int(Foes.DATA[id]["nivel"])
 	_panel("Los capitanes", text, [["Volver", back]])
 
 
-func start(seed_text: String, resume: bool, together := false) -> void:
+func start(seed_text: String, resume: bool, together := false, pvp := false) -> void:
+	if pvp and (not together or resume or net.role != "anfitrion" or net.room_mode != "pvp" or net.guests().is_empty()):
+		return
 	_end_run()
 	_hide_backdrop()
 	_clear()
 	screen = "juego"
-	run = Run.new()
-	run.chronicle = chronicle
-	run.resume = resume
+	run = Duel.new() if pvp else Run.new()
+	if not pvp:
+		run.chronicle = chronicle
+		run.resume = resume
 	run.hero = hero
-	run.profile = profile
+	if pvp:
+		run.loadout = profile.summary()
+	else:
+		run.profile = profile
 	if together and net.role == "anfitrion":
 		net.hero = hero
 		net.profile = profile.summary()
@@ -657,8 +784,8 @@ func start(seed_text: String, resume: bool, together := false) -> void:
 	add_child(run)
 	if run.net:
 		net.run = run
-	if not resume:
-		chronicle.log_event("Asaltas %s (semilla %s)." % [chronicle.data["fortaleza"]["nombre"], run.seed_text])
+	if not resume and not pvp:
+		chronicle.log_event("Asaltas %s." % chronicle.data["fortaleza"]["nombre"])
 		run.store()
 	_capture()
 
@@ -677,7 +804,16 @@ func _end_run() -> void:
 
 
 func _on_run_ended(won: bool, summary: String) -> void:
-	var seed_text: String = run.seed_text
+	if run is Duel:
+		if net.role == "anfitrion":
+			net.end_run()
+		_end_run()
+		_show_backdrop()
+		music.play("victoria")
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		final_screen = ["RESULTADOS PvP", summary]
+		_show_final([["Volver a la sala", show_lobby], ["Menú principal", show_main]])
+		return
 	var together: bool = run.net != null
 	var guest: bool = run.client
 	var level: int = run.level
@@ -704,9 +840,8 @@ func _on_run_ended(won: bool, summary: String) -> void:
 			else:
 				show_main()], ["Volver a la sala", show_lobby]])
 	else:
-		buttons.append_array([["Nuevo asalto", func(): start("", false)],
-			["Repetir la misma semilla", func(): start(seed_text, false)]])
-	final_screen = ["VICTORIA" if won else "HAS CAÍDO", summary + "\n\nSemilla del asalto: " + seed_text]
+		buttons.append(["Nuevo asalto", func(): start("", false)])
+	final_screen = ["VICTORIA" if won else "HAS CAÍDO", summary]
 	buttons.append(["La Forja (gastar ceniza)", func(): show_forge(_show_final.bind(buttons))])
 	buttons.append(["Menú principal", show_main])
 	_show_final(buttons)
@@ -727,8 +862,9 @@ func pause() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	var buttons: Array = [
 		["Seguir", unpause],
-		["Copiar semilla", func(): DisplayServer.clipboard_set(run.seed_text)],
-		["Cómo jugar", func(): _panel("Cómo jugar", HELP, [["Volver", pause]], false, true)],
+		["Cómo jugar", func(): _panel("Cómo jugar", _help_text(), [["Volver", pause]], true)],
+		["Combos", show_combos.bind(pause)],
+		["Mis mejoras", show_boons.bind(pause)],
 		["Los capitanes", show_enemies.bind(pause)],
 		["Historial", show_history.bind(pause)],
 		["Opciones", show_options.bind(pause)],
@@ -737,7 +873,29 @@ func pause() -> void:
 				run.store()
 			show_main()],
 	]
-	_panel("Menú (la partida sigue)" if run.net else "Pausa", "Semilla: " + run.seed_text, buttons, false, true)
+	_panel("Menú (la partida sigue)" if run.net else "Pausa", "", buttons, true)
+
+
+func show_combos(back: Callable) -> void:
+	screen = "combos"
+	var lines: Array = []
+	for id in run.player.weapons:
+		var weapon_name: String = Weapons.DATA.get(id, Weapons.DATA["espada"])["nombre"]
+		lines.append("[b]%s[/b]" % weapon_name)
+		lines.append_array(Moves.describe(id))
+		lines.append("")
+	_panel("Combos", "\n".join(lines), [["Volver", back]], true)
+
+
+func show_boons(back: Callable) -> void:
+	screen = "mis_mejoras"
+	var lines: Array = []
+	for id in run.player.boons:
+		if Boons.DATA.has(id):
+			lines.append("[b]%s[/b] — %s" % [Boons.DATA[id][0], Boons.DATA[id][1]])
+	if lines.is_empty():
+		lines.append("Aún no has elegido mejoras en este asalto.")
+	_panel("Mis mejoras", "\n".join(lines), [["Volver", back]], true)
 
 
 func unpause() -> void:
@@ -750,6 +908,21 @@ func unpause() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if binding_action != "":
+		if event is InputEventKey and event.pressed and not event.echo:
+			if event.physical_keycode == KEY_ESCAPE:
+				_cancel_binding()
+				return
+			if event.physical_keycode > 0:
+				Keys.set_binding(binding_action, event.physical_keycode)
+				binding_action = ""
+				show_controls(binding_back)
+				return
+		elif event is InputEventMouseButton and event.pressed:
+			Keys.set_binding(binding_action, -event.button_index)
+			binding_action = ""
+			show_controls(binding_back)
+			return
 	# En "Mi personaje" está quieto y de frente; se gira arrastrando con el ratón.
 	if screen == "personaje" and statue and event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		statue.rotation.y += event.relative.x * 0.012

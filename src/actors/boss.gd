@@ -1,5 +1,5 @@
 ## El comandante: además de su arma tiene ataques propios que avisan en el suelo.
-## Cuantos más niveles, más ataques conoce y menos avisa.
+## Cuantos más niveles, más ataques conoce y menos avisa; cuantos más jugadores, más bravo.
 extends "res://src/actors/enemy.gd"
 
 const Habits = preload("res://src/core/habits.gd")
@@ -12,25 +12,54 @@ const ATTACKS := {
 	"lluvia": {"aviso": 1.3, "dura": 0.3, "dano": 26.0, "nombre": "Lluvia de ceniza"},
 	"ola": {"aviso": 1.0, "dura": 0.9, "dano": 26.0, "nombre": "Ola de ceniza"},
 	"mazazos": {"aviso": 0.9, "dura": 1.1, "dano": 30.0, "nombre": "Tres mazazos"},
+	"cruz": {"aviso": 1.15, "dura": 0.3, "dano": 30.0, "nombre": "Cruz de fuego"},
+	"tormenta": {"aviso": 0.9, "dura": 2.2, "dano": 22.0, "nombre": "Tormenta de ceniza"},
+	"vortice": {"aviso": 0.8, "dura": 1.35, "dano": 36.0, "nombre": "Vórtice"},
+	"marca": {"aviso": 2.0, "dura": 0.45, "dano": 38.0, "nombre": "Marca de ceniza"},
 }
 ## Dónde cae la lluvia respecto al jugador (solo por debajo de media vida).
 const RAIN := [Vector3.ZERO, Vector3(4.8, 0, 1.8), Vector3(-4.0, 0, 4.0), Vector3(-1.8, 0, -4.8)]
 const WAVE_REACH := 11.0
 const ANIMS := {"barrido": "2H_Melee_Attack_Spinning", "salto": "Jump_Full_Long", "embestida": "2H_Melee_Attack_Stab",
-	"lluvia": "Spellcast_Raise", "ola": "2H_Melee_Attack_Spin", "mazazos": "2H_Melee_Attack_Chop"}
+	"lluvia": "Spellcast_Raise", "ola": "2H_Melee_Attack_Spin", "mazazos": "2H_Melee_Attack_Chop",
+	"cruz": "2H_Melee_Attack_Chop", "tormenta": "Spellcast_Long", "vortice": "2H_Melee_Attack_Spinning",
+	"marca": "Spellcast_Shoot"}
+const CROSS_WIDTH := 2.4
+const CROSS_REACH := 10.0
+const CROSS_GAP := 0.85  # entre la cruz y el aspa
+const CROSS_DOUBLE := 18  # desde este nivel, después de la cruz viene el aspa
+const STORM_EVERY := 0.18
+const STORM_RADIUS := 2.1
+const PULL_TIME := 1.2
+const PULL_SPEED := 4.5
+const VORTEX_RADIUS := 4.0
+const MARK_LOCK := 0.4  # la marca se queda quieta un instante antes de estallar
+const MARK_RADIUS := 3.5
+## Estos ataques quitan su marca cuando les toca, no al primer golpe.
+const KEEPS_MARK := ["mazazos", "cruz", "vortice", "marca"]
 
 var spot := Vector3.ZERO
 var charge := Vector3.ZERO
 var mark: MeshInstance3D
 var called_help := false
 var rain_turn := 0.0
-var steps := 0  # mazazos ya dados
+var steps := 0  # mazazos (o golpes del ataque en curso) ya dados
 var wave: MeshInstance3D
 var wave_hit := {}
-var reading := {"arma": "", "esquivador": false, "muralla": false, "lejos": false}  # lo que lee de ti ahora
+var cross_turn := 0.0
+var marked  # el jugador al que sigue la marca
+var follow_slot := -1  # puesto del jugador al que sigue la marca dibujada (-1: quieta)
+var last_attack := ""
+## Lo que lee de ti ahora.
+var reading := {"arma": "", "esquivador": false, "muralla": false, "lejos": false, "pesado": false, "bebedor": false,
+	"habilidad": ""}
 var read_t := 9.0
 var seen := Habits.empty()  # lo que has hecho desde la última lectura
+var total := Habits.empty()  # lo que has hecho en toda la pelea
 var far_time := 0.0
+var punish_cd := 0.0  # para no castigar cada trago
+var seen_strong := {}  # golpes fuertes ya juzgados, por jugador
+var told := {}  # frases que ya ha dicho
 
 
 func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> void:
@@ -41,11 +70,15 @@ func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> 
 ## Lo que sabe la fortaleza, más lo que él va viendo durante la pelea.
 func lore() -> Dictionary:
 	var known: Dictionary = super().duplicate()
-	if reading["arma"] != "":
+	# El invitado recibe solo parte de la lectura: lo que falte se da por no sabido.
+	if reading.get("arma", "") != "":
 		known["arma"] = reading["arma"]
 		known["k"] = 1.0
-	for key in ["esquivador", "muralla"]:
-		if reading[key]:
+	if reading.get("habilidad", "") != "":
+		known["habilidad"] = reading["habilidad"]
+		known["k"] = 1.0
+	for key in ["esquivador", "muralla", "pesado", "bebedor"]:
+		if reading.get(key, false):
 			known[key] = true
 			known["k"] = 1.0
 	return known
@@ -66,22 +99,39 @@ func _study(delta: float) -> void:
 		hits += seen["armas"][id]
 		if best == "" or seen["armas"][id] > seen["armas"][best]:
 			best = id
+	_remember(seen)
+	var style := Habits.traits(total)
 	var now := {"arma": best if hits >= 4.0 and seen["armas"][best] >= hits * 0.75 else "",
-		"esquivador": seen["esquiva"] >= 4.0, "muralla": seen["bloqueo"] >= 3.0, "lejos": far_time > 4.0}
+		"esquivador": seen["esquiva"] >= 4.0, "muralla": seen["bloqueo"] >= 3.0, "lejos": far_time > 4.0,
+		"pesado": style["pesado"], "bebedor": style["bebedor"], "habilidad": style["habilidad"]}
 	seen = Habits.empty()
 	far_time = 0.0
 	var line := ""
-	if now["arma"] != "" and now["arma"] != reading["arma"]:
+	if now["arma"] != "" and now["arma"] != reading.get("arma", ""):
 		line = "Ya conozco tu %s." % Weapons.DATA[now["arma"]]["nombre"].to_lower()
-	elif now["esquivador"] and not reading["esquivador"]:
+	elif now["bebedor"] and not reading.get("bebedor", false):
+		line = "Bebes cuando te aprieto. No te dejaré."
+	elif now["pesado"] and not reading.get("pesado", false):
+		line = "Tus golpes grandes se ven venir desde la puerta."
+	elif now["habilidad"] != "" and now["habilidad"] != reading.get("habilidad", ""):
+		line = "Otra vez %s... Ya me la sé." % Habits.Abilities.DATA[now["habilidad"]]["nombre"]
+	elif now["esquivador"] and not reading.get("esquivador", false):
 		line = "Siempre ruedas antes de tiempo..."
-	elif now["muralla"] and not reading["muralla"]:
+	elif now["muralla"] and not reading.get("muralla", false):
 		line = "Escóndete detrás de tu escudo. Ya verás."
-	elif now["lejos"] and not reading["lejos"]:
+	elif now["lejos"] and not reading.get("lejos", false):
 		line = "¿Crees que lejos estás a salvo?"
 	if now != reading:
 		reading = now
 		world.on_boss_reads(self, line)
+
+
+func _remember(part: Dictionary) -> void:
+	for key in Habits.COUNTS:
+		total[key] += part[key]
+	for group in ["armas", "habilidades"]:
+		for id in part[group]:
+			total[group][id] = float(total[group].get(id, 0.0)) + part[group][id]
 
 
 func _unflinching(amount: float) -> bool:
@@ -108,37 +158,102 @@ func stun(time: float) -> void:
 
 
 func think(delta: float) -> void:
+	if not brain_off and awake and not fleeing and not dueling():
+		_sidestep()
 	super(delta)
-	if not awake or fleeing or dueling():
+	if brain_off or not awake or fleeing or dueling():
 		return
+	# Contra varios no se toma respiros.
+	cooldown -= delta * 0.25 * (world.players.size() - 1)
+	punish_cd -= delta
 	_study(delta)
 	if state != "libre":
 		return
 	if enraged() and not called_help:
 		called_help = true
 		world.summon_help(self)
+	if _punish_drink():
+		return
 	if special_cd <= 0.0 and target_fighter() and target_fighter().is_alive():
 		_begin(_choose())
 
 
+## Si ya ha visto tus golpes fuertes, se aparta justo cuando vas a descargarlos.
+func _sidestep() -> void:
+	if state != "libre" or not lore().get("pesado", false):
+		return
+	for p in world.players:
+		var strong = p.get("move")
+		if not p.is_alive() or p.state != "ataque" or not strong is Dictionary or strong.is_empty() \
+				or seen_strong.get(p.net_id, -1) == p.swing_id:
+			continue
+		var away: Vector3 = global_position - p.global_position
+		away.y = 0
+		if away.length() > 5.0 or p.state_t < p.windup_time() - 0.18:
+			continue
+		seen_strong[p.net_id] = p.swing_id  # decide una sola vez por golpe
+		if rng.randf() < 0.75 and try_dodge(away.normalized().rotated(Vector3.UP, rng.randf_range(-0.7, 0.7))):
+			if not told.has("pesado"):
+				told["pesado"] = true
+				world.on_boss_reads(self, "Ese golpe lo vi venir.")
+		return
+
+
+## Si sabe que bebes cuando apuras, se te lanza encima en cuanto sacas el frasco.
+func _punish_drink() -> bool:
+	if punish_cd > 0.0 or not lore().get("bebedor", false):
+		return false
+	for p in world.players:
+		if not p.is_alive() or p.state != "especial" or p.abilities.current != "frasco":
+			continue
+		var dist := global_position.distance_to(p.global_position)
+		if dist > 15.0 or not world.clear_line(self, p):
+			continue
+		punish_cd = 7.0
+		var known: Array = Levels.boss_attacks(stage, world.players.size())
+		_begin("embestida" if dist <= 8.0 and "embestida" in known else "salto", p)
+		world.on_boss_reads(self, "¡No bebas delante de mí!")
+		return true
+	return false
+
+
 func _choose() -> String:
-	var known: Array = Levels.boss_attacks(stage)
+	var known: Array = Levels.boss_attacks(stage, world.players.size())
+	if world.players.filter(func(p): return p.is_alive()).size() < 2:
+		known.erase("marca")
 	var dist := global_position.distance_to(target_fighter().global_position)
 	if enraged() and "lluvia" in known and rng.randf() < (0.45 if desperate() else 0.25):
 		return "lluvia"
-	if dist > (4.5 if reading["lejos"] else 7.0):
-		var far: Array = ["salto", "embestida", "ola"].filter(func(id): return id in known)
-		return far[rng.randi_range(0, far.size() - 1)]
+	if known.size() > 2:
+		known.erase(last_attack)  # que no se repita
+	if dist > (4.5 if reading.get("lejos", false) else 7.0):
+		var far: Array = ["salto", "embestida", "ola", "vortice", "tormenta"].filter(func(id): return id in known)
+		if not far.is_empty():
+			return far[rng.randi_range(0, far.size() - 1)]
 	var favorite: String = {"temerario": "embestida", "cauto": "barrido", "rencoroso": "salto",
-		"cobarde": "barrido", "astuto": "salto", "orgulloso": "embestida"}[data["personalidad"]]
+		"cobarde": "barrido", "astuto": "salto", "orgulloso": "embestida", "fanatico": "embestida",
+		"sadico": "mazazos", "paciente": "ola"}.get(data["personalidad"], "barrido")
 	if favorite in known and rng.randf() < 0.35:
 		return favorite
 	var pool: Array = known.filter(func(id): return id != "lluvia" or enraged())
-	return pool[rng.randi_range(0, pool.size() - 1)]
+	return pool[rng.randi_range(0, pool.size() - 1)] if not pool.is_empty() else "barrido"
 
 
 func warning_time(id: String) -> float:
-	return float(ATTACKS[id]["aviso"]) * Levels.boss_warning(stage) * (0.82 if enraged() else 1.0)
+	var arena = world.get("arena") if world else null  # lo aprendido en la sala alarga el aviso
+	var learned: float = arena.warning_multiplier(id) if arena else 1.0
+	if id == "marca":  # es lo que tienen para separarse: no se acorta
+		return float(ATTACKS[id]["aviso"]) * learned
+	return float(ATTACKS[id]["aviso"]) * Levels.boss_warning(stage) * (0.82 if enraged() else 1.0) * learned
+
+
+func _double_cross() -> bool:
+	return stage >= CROSS_DOUBLE
+
+
+func _duration(id: String) -> float:
+	var extra := CROSS_GAP if id == "cruz" and _double_cross() else 0.0
+	return float(ATTACKS[id]["dura"]) + extra
 
 
 func rain_points(at: Vector3, turn: float) -> Array:
@@ -150,11 +265,18 @@ func slam_points(at: Vector3, turn: float) -> Array:
 	return [at, at + dir * 3.4, at + dir * 6.8]
 
 
-func _begin(id: String) -> void:
+## `who`: a quién va dirigido (por defecto, su objetivo).
+func _begin(id: String, who = null) -> void:
+	var victim = who if who else target_fighter()
+	if id == "marca":
+		var alive: Array = world.players.filter(func(p): return p.is_alive())
+		victim = alive[rng.randi_range(0, alive.size() - 1)] if not alive.is_empty() else victim
+		marked = victim
+	last_attack = id
 	start_special(id)
 	steps = 0
 	wave_hit = {}
-	spot = target_fighter().global_position
+	spot = victim.global_position
 	charge = (spot - global_position).normalized()
 	face(charge)
 	world.on_boss_attack(self, ATTACKS[id]["nombre"])
@@ -170,6 +292,12 @@ func _begin(id: String) -> void:
 		at = spot
 		turn = rng.randf() * TAU
 		rain_turn = turn
+	elif id == "cruz":
+		cross_turn = turn
+	elif id == "marca":
+		at = spot
+		turn = float(int(str(victim.net_id).trim_prefix("p")))  # viaja como giro: a quién sigue
+		world.tell(victim, "¡La marca te sigue! Aléjate de los tuyos.")
 	spot = at if id == "mazazos" else spot
 	make_mark(id, at, turn)
 	world.relay("marca", [id, at, turn])
@@ -187,10 +315,12 @@ func _disc(radius: float, at: Vector3, mat: Material) -> MeshInstance3D:
 	return child
 
 
-## La marca roja del suelo que avisa dónde caerá el golpe.
+## La marca roja del suelo que avisa dónde caerá el golpe. En "marca", `turn` es el puesto
+## del jugador al que sigue (negativo: ya se ha quedado quieta).
 func make_mark(id: String, at: Vector3, turn: float) -> void:
 	clear_mark()
-	var mat := Body.material(Color(1.0, 0.2, 0.05, 0.4), 0.6)
+	var color := Color(0.75, 0.15, 1.0, 0.45) if id == "marca" else Color(1.0, 0.2, 0.05, 0.4)
+	var mat := Body.material(color, 0.6)
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mark = MeshInstance3D.new()
 	match id:
@@ -204,25 +334,48 @@ func make_mark(id: String, at: Vector3, turn: float) -> void:
 			var plane := BoxMesh.new()
 			plane.size = Vector3(2.2, 0.05, 11.0)
 			mark.mesh = plane
-		"ola":  # un anillo alrededor: la ola sale desde aquí
+		"cruz":
+			for angle in [0.0, PI * 0.5]:
+				var strip := BoxMesh.new()
+				strip.size = Vector3(CROSS_WIDTH, 0.05, CROSS_REACH * 2.0)
+				var arm := MeshInstance3D.new()
+				arm.mesh = strip
+				arm.material_override = mat
+				arm.rotation.y = angle
+				mark.add_child(arm)
+		"ola", "tormenta":  # un anillo alrededor: sale desde él
 			var ring := TorusMesh.new()
 			ring.inner_radius = 2.0
 			ring.outer_radius = 2.6
 			mark.mesh = ring
+		"vortice":
+			mark.add_child(_disc(VORTEX_RADIUS, Vector3.ZERO, mat))
+		"marca":
+			mark.add_child(_disc(MARK_RADIUS, Vector3.ZERO, mat))
 		_:
 			mark.add_child(_disc(4.6 if id == "barrido" else 3.2, Vector3.ZERO, mat))
 	mark.material_override = mat
 	mark.top_level = true
 	add_child(mark)
 	mark.global_position = Vector3(at.x, 0.12, at.z)
-	if id == "embestida":
+	if id in ["embestida", "cruz"]:
 		mark.rotation.y = turn
+	if id == "marca" and turn >= 0.0:
+		follow_slot = int(turn)
 
 
 func clear_mark() -> void:
+	follow_slot = -1
 	if mark:
 		mark.queue_free()
 		mark = null
+
+
+## Quita la marca aquí y en los otros PC.
+func _drop_mark() -> void:
+	if mark:
+		clear_mark()
+		world.relay("sin_marca", [])
 
 
 func _special(delta: float) -> Vector3:
@@ -230,7 +383,7 @@ func _special(delta: float) -> Vector3:
 	var t := state_t - warning_time(special)
 	if t < 0.0:
 		return Vector3.ZERO
-	var move := Vector3.ZERO
+	var step := Vector3.ZERO
 	match special:
 		"lluvia":
 			if not special_done:
@@ -260,26 +413,112 @@ func _special(delta: float) -> Vector3:
 			var to := spot - global_position
 			to.y = 0
 			if t < float(info["dura"]):
-				move = to / maxf(float(info["dura"]) - t, delta)
+				step = to / maxf(float(info["dura"]) - t, delta)
 				model.position.y = sin(PI * t / float(info["dura"])) * 3.0
 			elif not special_done:
 				special_done = true
 				model.position.y = 0.0
 				_blast(global_position, 3.2, info["dano"], true)
 		"embestida":
-			move = charge * 18.0
+			step = charge * 18.0
 			if not special_done and global_position.distance_to(world.nearest_player(global_position).global_position) < 1.8:
 				special_done = true
 				_blast(global_position, 1.9, info["dano"], false)
-	if t >= float(info["dura"]) + 0.5:
+		"cruz":
+			_cross(t, info["dano"])
+		"tormenta":
+			_storm(t, info["dano"])
+		"vortice":
+			_vortex(t, info["dano"])
+		"marca":
+			_seek(t, info["dano"])
+	if special == "":  # algo lo cortó al golpear
+		return Vector3.ZERO
+	var duration := _duration(special)
+	if t >= duration + 0.5:
 		_end_special()
 		return Vector3.ZERO
-	if t >= float(info["dura"]) and special == "embestida":
-		move = Vector3.ZERO
-	if mark and t > 0.15 and special != "mazazos":
-		clear_mark()
-		world.relay("sin_marca", [])
-	return move
+	if t >= duration and special == "embestida":
+		step = Vector3.ZERO
+	if mark and t > 0.15 and not special in KEEPS_MARK:
+		_drop_mark()
+	return step
+
+
+## Cuatro franjas en +; en los niveles altos, a continuación otras cuatro en x.
+func _cross(t: float, damage: float) -> void:
+	if steps == 0:
+		steps = 1
+		_cross_hit(cross_turn, damage)
+		if _double_cross():
+			make_mark("cruz", global_position, cross_turn + PI * 0.25)
+			world.relay("marca", ["cruz", global_position, cross_turn + PI * 0.25])
+		else:
+			_drop_mark()
+	elif steps == 1 and _double_cross() and t >= CROSS_GAP:
+		steps = 2
+		_cross_hit(cross_turn + PI * 0.25, damage)
+		_drop_mark()
+
+
+func _cross_hit(turn: float, damage: float) -> void:
+	var center := global_position
+	var half := CROSS_WIDTH * 0.5 + 0.3
+	for p in world.players:
+		var flat: Vector3 = p.global_position - center
+		flat.y = 0
+		var local := flat.rotated(Vector3.UP, -turn)
+		if p.is_alive() and ((absf(local.x) <= half and absf(local.z) <= CROSS_REACH) \
+				or (absf(local.z) <= half and absf(local.x) <= CROSS_REACH)):
+			_hurt(p, damage, true)
+	world.shockwave(center, 2.0)
+	for i in 4:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, turn + i * PI * 0.5)
+		for reach in [3.5, 7.5]:
+			world.sparks(center + dir * reach + Vector3(0, 0.4, 0), Color(1.0, 0.45, 0.1), 22, 5.0)
+
+
+## Una zona tras otra donde estén los jugadores: no hay que parar de moverse.
+func _storm(t: float, damage: float) -> void:
+	var count := 8 if enraged() or world.players.size() > 1 else 6
+	while steps < count and t >= steps * STORM_EVERY:
+		var alive: Array = world.players.filter(func(p): return p.is_alive())
+		if alive.is_empty():
+			return
+		var at: Vector3 = alive[steps % alive.size()].global_position
+		if steps >= alive.size():  # la primera de cada uno, a los pies; el resto, alrededor
+			at += Vector3(rng.randf_range(2.0, 4.5), 0, 0).rotated(Vector3.UP, rng.randf() * TAU)
+		world.zone(at, STORM_RADIUS, Levels.warning(stage), _amount(damage), false, net_id)
+		steps += 1
+
+
+## Te arrastra hacia él y revienta: camina hacia fuera o esquiva.
+func _vortex(t: float, damage: float) -> void:
+	if t < PULL_TIME:
+		for p in world.players:
+			var to: Vector3 = global_position - p.global_position
+			to.y = 0
+			if p.is_alive() and to.length() > 1.4 and to.length() < 12.0 and not (p.state == "esquiva" and p.state_t < 0.32):
+				p.knock = to.normalized() * PULL_SPEED
+	elif not special_done:
+		special_done = true
+		_blast(global_position, VORTEX_RADIUS, damage, true)
+		_drop_mark()
+
+
+## La marca ya ha seguido lo suyo: se clava donde esté y estalla.
+func _seek(t: float, damage: float) -> void:
+	if steps == 0:
+		steps = 1
+		if is_instance_valid(marked) and marked.is_alive():
+			spot = marked.global_position
+		make_mark("marca", spot, -1.0)
+		world.relay("marca", ["marca", spot, -1.0])
+		world.sound("aviso")
+	elif not special_done and t >= MARK_LOCK:
+		special_done = true
+		_blast(spot, MARK_RADIUS, damage, true)
+		_drop_mark()
 
 
 func _amount(base: float) -> float:
@@ -298,11 +537,9 @@ func _blast(at: Vector3, radius: float, base: float, unblockable: bool) -> void:
 
 
 func _end_special() -> void:
-	if mark:
-		clear_mark()
-		world.relay("sin_marca", [])
+	_drop_mark()
 	var wait := rng.randf_range(3.0, 5.0) if enraged() else rng.randf_range(5.0, 7.5)
-	end_special(wait * Levels.boss_pause(stage) * (0.7 if desperate() else 1.0))
+	end_special(wait * Levels.boss_pause(stage, world.players.size()) * (0.7 if desperate() else 1.0))
 
 
 func die(killer) -> void:
@@ -314,6 +551,11 @@ func die(killer) -> void:
 func _animate(delta: float) -> void:
 	if wave:
 		wave.visible = false
+	# La marca que persigue a alguien se mueve igual en todos los PC.
+	if mark and follow_slot >= 0:
+		for p in world.players:
+			if p.net_id == "p%d" % follow_slot:
+				mark.global_position = Vector3(p.global_position.x, 0.12, p.global_position.z)
 	super(delta)
 
 
@@ -321,17 +563,31 @@ func _special_animation() -> void:
 	if special == "" or not ATTACKS.has(special):
 		return
 	var warn := warning_time(special)
+	var t := state_t - warn
 	if state_t < warn * 0.8:
 		model.play("Cheer" if special != "salto" else "2H_Melee_Idle", 1.0)
 	else:
 		model.play(ANIMS[special], 1.0)
-	model.overlay(flash_t > 0.0, state_t < warn)
-	if special == "ola" and state_t >= warn:
-		_show_wave((state_t - warn) / float(ATTACKS["ola"]["dura"]))
+	var telegraph := t < 0.0
+	if special == "cruz" and _double_cross():
+		telegraph = t < 0.0 or (t > 0.2 and t < CROSS_GAP)
+	elif special == "vortice":
+		telegraph = t < PULL_TIME
+	model.overlay(flash_t > 0.0, telegraph, false, _overlay_extra())
+	if special == "ola" and t >= 0.0:
+		_show_wave(t / float(ATTACKS["ola"]["dura"]))
+	elif special == "vortice" and t >= 0.0 and t < PULL_TIME:
+		# Anillos que se cierran sobre él: tira hacia dentro.
+		_show_ring(lerpf(9.0, 1.2, fposmod(t * 2.0, 1.0)))
 
 
 ## El anillo se dibuja a partir del reloj del ataque: igual en los dos PC.
 func _show_wave(k: float) -> void:
+	_show_ring(2.3 + (WAVE_REACH - 2.3) * clampf(k, 0.0, 1.0))
+	wave.visible = k < 1.0
+
+
+func _show_ring(radius: float) -> void:
 	if not wave:
 		var mesh := TorusMesh.new()
 		mesh.inner_radius = 0.93
@@ -341,7 +597,6 @@ func _show_wave(k: float) -> void:
 		wave.material_override = Body.material(Color(1.0, 0.45, 0.1), 2.5)
 		wave.top_level = true
 		add_child(wave)
-	wave.visible = k < 1.0
-	var radius := 2.3 + (WAVE_REACH - 2.3) * clampf(k, 0.0, 1.0)
+	wave.visible = true
 	wave.global_position = Vector3(global_position.x, 0.3, global_position.z)
 	wave.scale = Vector3(radius, 4.0, radius)

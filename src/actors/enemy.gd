@@ -7,13 +7,33 @@ const Relations = preload("res://src/core/relations.gd")
 const Foes = preload("res://src/core/foes.gd")
 const Levels = preload("res://src/core/levels.gd")
 const Body = preload("res://src/actors/body.gd")
+const BeastModel = preload("res://src/actors/beast_model.gd")
 
 signal escaped(enemy)
 
 const LOOKS := {"ballestero": "ballestero", "escudero": "escudero", "asesino": "asesino", "portabrasas": "portabrasas",
-	"bruto": "verdugo", "hechicero": "hechicero", "chaman": "chaman", "nigromante": "nigromante", "caballero": "oscuro"}
+	"bruto": "verdugo", "hechicero": "hechicero", "chaman": "chaman", "nigromante": "nigromante", "caballero": "oscuro",
+	"lancero": "lancero", "bombardero": "bombardero", "furioso": "furioso", "saqueador": "saqueador",
+	"abanderado": "abanderado", "gargola": "gargola", "carcelero": "carcelero", "arquero": "arquero",
+	"custodio": "custodio", "segador": "segador", "criomante": "criomante", "desangrador": "desangrador",
+	"coloso": "coloso", "espectro": "espectro", "alimana": "alimana"}
 const TINTS := {"hechicero": Color(0.55, 0.6, 1.0), "chaman": Color(0.55, 0.95, 0.65), "nigromante": Color(0.6, 0.38, 0.85),
-	"caballero": Color(0.24, 0.2, 0.3)}
+	"caballero": Color(0.24, 0.2, 0.3), "gargola": Color(0.5, 0.52, 0.55), "espectro": Color(0.6, 0.75, 1.0),
+	"criomante": Color(0.6, 0.85, 1.0), "desangrador": Color(0.55, 0.08, 0.14), "segador": Color(0.16, 0.14, 0.18),
+	"alimana": Color(0.5, 0.42, 0.3)}
+## Tamaño del cuerpo que choca: [radio, alto].
+const SHAPES := {"rata": [0.25, 0.7], "lobo": [0.45, 1.2], "arana": [0.6, 1.1], "serpiente": [0.45, 1.0],
+	"oso": [0.85, 2.0], "jabali": [0.7, 1.5], "cuervo": [0.55, 1.6], "mimico": [0.65, 1.4], "coloso": [0.9, 2.8]}
+const LABEL_HEIGHT := {"rata": 1.3, "lobo": 1.9, "arana": 1.9, "serpiente": 1.7, "oso": 3.0, "jabali": 2.3,
+	"cuervo": 3.3, "mimico": 2.3, "coloso": 3.9}
+## Elementos: a qué es débil y a qué inmune cada tipo (las rarezas mandan).
+const WEAK_TO := {"lobo": "fuego", "oso": "fuego", "rata": "fuego", "arana": "fuego", "jabali": "veneno",
+	"serpiente": "hielo", "cuervo": "rayo", "escudero": "rayo", "caballero": "rayo", "coloso": "rayo",
+	"furioso": "hielo", "asesino": "hielo", "alimana": "fuego", "espectro": "rayo", "gargola": "veneno",
+	"segador": "fuego", "abanderado": "fuego", "mimico": "fuego"}
+const IMMUNE_TO := {"portabrasas": "fuego", "bombardero": "fuego", "criomante": "hielo", "hechicero": "rayo",
+	"desangrador": "veneno", "nigromante": "veneno", "serpiente": "veneno"}
+const AFFIX_IMMUNE := {"ardiente": "fuego", "gelido": "hielo", "electrico": "rayo", "toxico": "veneno"}
 
 var data: Dictionary = {}
 var tactics: Dictionary = {}
@@ -45,6 +65,23 @@ var duel  # el otro con quien está peleando
 var informer := false  # si lo pasa mal, corre a contar cómo peleas
 var warning_mark: MeshInstance3D  # aviso en el suelo de un movimiento especial
 
+var frenzied := false  # furia visible (berserker, don iracundo)
+var ghost := false  # etéreo: se ve translúcido y no se le puede golpear
+var wound_meter := 0.0  # daño que abre una herida
+var wound_open := false  # herida abierta: el siguiente golpe fuerte es certero
+var wound_t := 0.0
+var chill_count := 0  # golpes de hielo acumulados
+var chill_t := 0.0
+var quiet_t := 0.0  # segundos sin recibir golpes (incansable, regenerante)
+var don_used := false
+var don_t := 0.0
+var affix_t := 0.0
+var bubble: MeshInstance3D
+var wound_mark: Node3D
+var ghost_shown := false
+var skill_hit := ""  # habilidad que me está pegando (para lo que han aprendido)
+var rage := 0  # veces que un "sanguinario" se ha crecido
+
 
 ## `rank`: "soldado", "capitan" o "comandante".
 func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> void:
@@ -60,11 +97,11 @@ func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> 
 	var job: Dictionary = Foes.DATA.get(kind(), Foes.DATA["soldado"])
 	var base: float = {"soldado": 42.0, "capitan": 100.0, "comandante": 390.0}[rank()]
 	base *= {"enjuto": 0.85, "fornido": 1.0, "mole": 1.3}[data["cuerpo"]]
-	max_hp = base * (1.0 + 0.12 * level) * float(tactics["vida"]) * float(job["vida"]) * Levels.hp(stage)
+	max_hp = base * minf(1.0 + 0.12 * level, 1.7) * float(tactics["vida"]) * float(job["vida"]) * Levels.hp(stage)
 	max_st = 100.0
 	st = max_st
 	st_regen = 24.0
-	damage_mult = {"soldado": 0.55, "capitan": 0.75, "comandante": 1.05}[rank()] * (1.0 + 0.05 * level) \
+	damage_mult = {"soldado": 0.55, "capitan": 0.75, "comandante": 1.05}[rank()] * minf(1.0 + 0.05 * level, 1.3) \
 		* float(tactics["dano"]) * float(job["dano"]) * Levels.damage(stage)
 	base_speed = {"enjuto": 4.8, "fornido": 4.2, "mole": 3.5}[data["cuerpo"]] * float(tactics["velocidad"]) \
 		* float(job["vel"]) * Levels.speed(stage)
@@ -79,8 +116,13 @@ func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> 
 	if rank() == "comandante":
 		max_hp *= Levels.boss_strength(stage)
 		damage_mult *= Levels.boss_strength(stage)
-	informer = rank() != "comandante" and int(data["azar"]) % 4 == 1 and kind() != "portabrasas"
+	informer = rank() != "comandante" and int(data["azar"]) % 4 == 1 and kind() != "portabrasas" and not Foes.is_beast(kind())
 	hp = max_hp
+	if affix("escudado"):
+		shield = max_hp * 0.4
+		shield_t = 1e9
+	don_t = 2.0 + rng.randf() * 3.0
+	affix_t = 2.0 + rng.randf() * 2.0
 
 
 func rank() -> String:
@@ -95,6 +137,10 @@ func kind() -> String:
 
 func affix(id: String) -> bool:
 	return id in data.get("afijos", [])
+
+
+func don(id: String) -> bool:
+	return str(data.get("don", "")) == id
 
 
 func is_elite() -> bool:
@@ -115,7 +161,27 @@ func title() -> String:
 		text = "Capitán" if kind() == "soldado" else "Capitán %s" % job.to_lower()
 	for id in data.get("afijos", []):
 		text += " " + Foes.AFFIXES[id]["nombre"]
+	if EnemyGen.DONES.has(str(data.get("don", ""))):
+		text += " · " + str(EnemyGen.DONES[data["don"]][0])
 	return text
+
+
+func _ready() -> void:
+	super()
+	var size: Array = SHAPES.get(kind(), [])
+	if size.is_empty() or rank() == "comandante":
+		return
+	for child in get_children():
+		if child is CollisionShape3D:
+			var capsule := CapsuleShape3D.new()
+			capsule.radius = size[0]
+			capsule.height = maxf(size[1], size[0] * 2.0)
+			child.shape = capsule
+			child.position.y = capsule.height / 2.0
+
+
+func _make_model(look: Dictionary) -> Node3D:
+	return BeastModel.new() if look.has("bestia") else super(look)
 
 
 func dress() -> void:
@@ -131,6 +197,8 @@ func dress() -> void:
 		"capitan": data["capitan"], "comandante": data.get("es_comandante", false)}
 	if TINTS.has(job) and rank() != "comandante":
 		look["tinte"] = TINTS[job]
+	if Foes.is_beast(job) and rank() != "comandante":
+		look["bestia"] = Foes.DATA[job]["bestia"]
 	set_look(look)
 	if affix("gigante"):
 		model.scale = Vector3.ONE * 1.3
@@ -148,6 +216,8 @@ func dress() -> void:
 	var label := Label3D.new()
 	var named: bool = data["capitan"] or data.get("es_comandante", false)
 	label.text = data["nombre"] if named else (title() if job != "soldado" or is_elite() else "")
+	if named and EnemyGen.DONES.has(str(data.get("don", ""))):
+		label.text += "\n" + str(EnemyGen.DONES[data["don"]][0])
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.font_size = 44 if named else 30
 	label.outline_size = 12
@@ -155,7 +225,8 @@ func dress() -> void:
 	label.modulate = Color(1.0, 0.85, 0.4) if data.get("es_comandante", false) else (Color.WHITE if named else Color(0.85, 0.8, 0.72))
 	if is_elite():
 		label.modulate = Foes.AFFIXES[data["afijos"][0]]["color"].lightened(0.3)
-	label.position.y = 3.2 if data.get("es_comandante", false) else (3.1 if affix("gigante") else 2.7)
+	var height: float = LABEL_HEIGHT.get(job, 2.7)
+	label.position.y = 3.2 if data.get("es_comandante", false) else (height + (0.4 if affix("gigante") else 0.0))
 	add_child(label)
 
 
@@ -193,7 +264,7 @@ func strike_opts() -> Dictionary:
 
 func windup_time() -> float:
 	# avisa en rojo antes de pegar; en niveles altos, menos
-	return float(weapon["preparar"]) * Levels.warning(stage) * (0.82 if affix("veloz") else 1.0) + 0.14 + feint()
+	return float(weapon["preparar"]) * Levels.warning(stage) * (0.82 if affix("veloz") or frenzied else 1.0) + 0.14 + feint()
 
 
 func related(other) -> String:
@@ -213,18 +284,90 @@ func wake() -> void:
 		world.on_enemy_awake(self)
 
 
+func untouchable() -> bool:
+	return ghost
+
+
 func take_hit(attacker, amount: float, opts := {}) -> String:
-	if data["debilidad"] == "guardia_rota":
+	if data["debilidad"] == "guardia_rota" or opts.get("fuerte", false) and state != "libre":
 		opts = opts.merged({"rompe_guardia": true}, true)
+	var by_player: bool = attacker != null and attacker.team == 0
+	if by_player and affix("fantasmal") and state != "muerto" and rng.randf() < 0.18:
+		if world:
+			world.float_text(global_position + Vector3(0, 2.4, 0), "lo atraviesa", Color(0.75, 0.7, 1.0))
+		return "esquivado"
+	var sure: bool = by_player and wound_open and bool(opts.get("fuerte", false))
+	if sure:
+		amount *= 1.8
+	skill_hit = str(opts.get("habilidad", ""))
+	var before := hp
 	var result := super(attacker, amount, opts)
+	skill_hit = ""
+	if result in ["golpe", "roto"]:
+		quiet_t = 0.0
+		if by_player:
+			_wounds(attacker, before - hp, sure)
+			if affix("espinoso") and attacker.is_alive() and global_position.distance_to(attacker.global_position) < 3.2:
+				attacker.take_hit(self, maxf(before - hp, 0.0) * 0.1, {"sin_bloqueo": true, "empuje": 0.0})
 	if attacker and attacker.team != 0 and result == "golpe" and state != "muerto" and not duel:
 		rival_target = attacker
 		grudge_t = 3.0
-	if attacker and attacker.team == 0 and duel:
+	if by_player and duel:
 		world.break_duel(self)
 	if result != "nada" and state != "muerto":
 		wake()
 	return result
+
+
+## Las heridas abiertas: pegar mucho las abre; un golpe fuerte sobre ellas es certero.
+func _wounds(attacker, dealt: float, sure: bool) -> void:
+	if state == "muerto" or dealt <= 0.0:
+		return
+	if sure:
+		wound_open = false
+		wound_meter = 0.0
+		world.on_sure_hit(attacker, self)
+		if rank() != "comandante":
+			stun(1.3)
+		return
+	if wound_open:
+		return
+	wound_meter += dealt
+	if wound_meter >= max_hp * (0.12 if world.is_champion(self) else 0.3):
+		wound_open = true
+		wound_t = 9.0
+		wound_meter = 0.0
+		world.float_text(global_position + Vector3(0, 2.8, 0), "¡Herida abierta!", Color(1.0, 0.3, 0.25))
+
+
+## Golpes de hielo seguidos: al quinto (más en los grandes) se congela.
+func chill(strength: float) -> bool:
+	chill_count += 1
+	chill_t = 4.0
+	var need := 10 if world and world.is_champion(self) else 5
+	if chill_count * maxf(strength, 0.5) >= need:
+		chill_count = 0
+		return true
+	return false
+
+
+func element_immune(element: String) -> bool:
+	if IMMUNE_TO.get(kind(), "") == element:
+		return true
+	return data.get("afijos", []).any(func(id): return AFFIX_IMMUNE.get(id, "") == element)
+
+
+## Cuánto le afecta un elemento de tus armas (lo que han aprendido lo frena).
+func element_mult(element: String) -> float:
+	var out := 1.0
+	if element_immune(element):
+		out = 0.85
+	elif WEAK_TO.get(kind(), "") == element or (affix("acorazado") and element == "rayo"):
+		out = 1.35
+	var known := lore()
+	if known.get("elemento", "") == element:
+		out *= 1.0 - 0.3 * float(known["k"])
+	return out
 
 
 func incoming_mult(attacker, used: String) -> float:
@@ -234,15 +377,20 @@ func incoming_mult(attacker, used: String) -> float:
 	var known := lore()
 	if known.get("arma", "") == used:
 		mult *= 1.0 - 0.25 * float(known["k"])
+	if skill_hit != "" and known.get("habilidad", "") == skill_hit:
+		mult *= 1.0 - 0.3 * float(known["k"])
 	var strength: String = data["fortaleza"]
 	if (strength == "coraza" and used == "espada") or (strength == "cuero" and used == "lanza") \
-			or (strength == "inquebrantable" and used == "martillo"):
+			or (strength == "inquebrantable" and used == "martillo") \
+			or (strength == "antimagia" and used == "habilidad") or (strength == "correoso" and used in ["dagas", "sable"]):
 		mult *= 0.6 if used != "martillo" else 0.8
 		world.discover(self, "sabe_fortaleza", "Resiste")
 	var behind: bool = forward().dot((attacker.global_position - global_position).normalized()) < -0.3
 	var weak: String = data["debilidad"]
 	if (weak == "teme_martillo" and used == "martillo") or (weak == "teme_lanza" and used == "lanza") \
-			or (weak == "teme_espada" and used == "espada") or (weak == "espalda" and behind):
+			or (weak == "teme_espada" and used == "espada") or (weak == "espalda" and behind) \
+			or (weak == "teme_hacha" and used == "hacha") or (weak == "teme_dagas" and used == "dagas") \
+			or (weak == "teme_habilidad" and used == "habilidad") or (weak == "teme_disparo" and used in ["ballesta", "baculo"]):
 		mult *= 1.8 if weak == "espalda" else 1.5
 		world.discover(self, "sabe_debilidad", "¡Punto débil!")
 	return mult
@@ -250,6 +398,17 @@ func incoming_mult(attacker, used: String) -> float:
 
 func _unflinching(amount: float) -> bool:
 	return data["fortaleza"] == "inquebrantable" and amount < max_hp * 0.4
+
+
+## "Tenaz" aguanta un golpe mortal una vez.
+func _survive() -> bool:
+	if not don("tenaz") or don_used:
+		return false
+	don_used = true
+	hp = max_hp * 0.25
+	if world:
+		world.float_text(global_position + Vector3(0, 3.0, 0), "¡No caigo todavía!", Color(1.0, 0.8, 0.35))
+	return true
 
 
 func dueling() -> bool:
@@ -284,14 +443,54 @@ func think(delta: float) -> void:
 	sidestep_t -= delta
 	grudge_t -= delta
 	special_cd -= delta
+	_traits(t, dist, delta)
 	if fleeing:
 		_flee(t, delta)
 		return
 	if _wants_to_flee():
 		return
 	_behave(t, to, dist, delta)
-	if lore().get("tirador", false):
-		wish *= 1.0 + 0.2 * float(lore()["k"])
+	var known := lore()
+	if known.get("tirador", false):
+		wish *= 1.0 + 0.2 * float(known["k"])
+	# Saben que bebes cuando apuras: se te lanzan encima.
+	if known.get("bebedor", false) and not dueling() and t.team == 0 and t.state == "especial" \
+			and t.abilities.current == "frasco" and dist < 14.0:
+		cooldown = 0.0
+		wish = to.normalized() * (1.0 + 0.5 * float(known["k"]))
+
+
+## Los dones de capitán y las rarezas que hacen cosas cada cierto tiempo.
+func _traits(t, dist: float, delta: float) -> void:
+	quiet_t += delta
+	don_t -= delta
+	affix_t -= delta
+	if affix("regenerante") and quiet_t > 2.0 and hp < max_hp:
+		heal(max_hp * 0.02 * delta)
+	if don("incansable") and quiet_t > 4.0 and hp < max_hp:
+		heal(max_hp * 0.05 * delta)
+	if don("iracundo") and not don_used and hp < max_hp * 0.4:
+		don_used = true
+		frenzied = true
+		base_speed *= 1.25
+		damage_mult *= 1.25
+		world.float_text(global_position + Vector3(0, 3.0, 0), "¡Enfurece!", Color(1.0, 0.35, 0.2))
+	if don("llamador") and not don_used and hp < max_hp * 0.55:
+		don_used = true
+		world.reinforce(self, 2)
+	if don("nigromante") and not don_used and hp < max_hp * 0.65:
+		don_used = true
+		world.summon(self, 2)
+	if don("arengador") and don_t <= 0.0:
+		don_t = 0.5
+		for ally in world.allies_of(self, 8.0):
+			ally.buff_t = maxf(ally.buff_t, 1.0)
+	if don("portallama") and don_t <= 0.0 and velocity.length() > 1.0:
+		don_t = 0.7
+		world.patch(global_position, 1.0, 3.5, 7.0 * damage_mult / 0.55, "fuego", 1)
+	if affix("electrico") and affix_t <= 0.0 and dist < 4.5:
+		affix_t = 4.5
+		world.zone(global_position, 3.0, 0.9, 12.0 * damage_mult / 0.55, false, net_id, "rayo")
 
 
 func turn_speed() -> float:
@@ -398,10 +597,76 @@ func show_mark(shape: String, size: float) -> void:
 	warning_mark.visible = true
 
 
+func _overlay_extra() -> String:
+	var out := super()
+	return "furia" if out == "" and frenzied else out
+
+
 func _animate(delta: float) -> void:
 	if warning_mark:
 		warning_mark.visible = false  # el movimiento en curso lo vuelve a encender
+	if wound_t > 0.0 and not puppet:
+		wound_t -= delta
+		if wound_t <= 0.0:
+			wound_open = false
+	if chill_t > 0.0:
+		chill_t -= delta
+		if chill_t <= 0.0:
+			chill_count = 0
 	super(delta)
+	_show_effects()
+
+
+## Escudo, herida abierta, aspecto etéreo, y se esconde lo que está muy lejos (rinde más).
+func _show_effects() -> void:
+	if world and not world.players.is_empty():
+		var near: bool = world.players.any(func(p): return is_instance_valid(p) and p.global_position.distance_to(global_position) < 36.0)
+		visible = near or rank() == "comandante"
+	if shield > 0.0 and state != "muerto" and not bubble and shield < 1e8:
+		var mesh := SphereMesh.new()
+		mesh.radius = 1.0
+		mesh.height = 2.2
+		var mat := Body.material(Color(1.0, 0.85, 0.45, 0.2), 0.8)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		bubble = MeshInstance3D.new()
+		bubble.mesh = mesh
+		bubble.material_override = mat
+		bubble.position.y = 1.1
+		add_child(bubble)
+	if bubble:
+		bubble.visible = shield > 0.0 and state != "muerto"
+	if wound_open and not wound_mark:
+		wound_mark = Node3D.new()
+		var red := Body.material(Color(1.0, 0.08, 0.05), 3.0)
+		Body.box(wound_mark, Vector3(0.34, 0.08, 0.08), Vector3.ZERO, red, Vector3(0, 0, 40))
+		Body.box(wound_mark, Vector3(0.34, 0.08, 0.08), Vector3.ZERO, red, Vector3(0, 0, -40))
+		wound_mark.position = Vector3(0, 1.45, -0.55)
+		add_child(wound_mark)
+	if wound_mark:
+		wound_mark.visible = wound_open and state != "muerto"
+		wound_mark.scale = Vector3.ONE * (1.0 + 0.2 * sin(Time.get_ticks_msec() * 0.012))
+	if ghost != ghost_shown and model and model.has_method("set_ghost"):
+		ghost_shown = ghost
+		model.set_ghost(ghost)
+
+
+func net_flags() -> int:
+	var out := super()
+	if wound_open:
+		out |= NetTables.FLAG_WOUND
+	if frenzied:
+		out |= NetTables.FLAG_FRENZY
+	if ghost:
+		out |= NetTables.FLAG_GHOST
+	return out
+
+
+func apply_flags(value: int) -> void:
+	super(value)
+	wound_open = value & NetTables.FLAG_WOUND != 0
+	frenzied = value & NetTables.FLAG_FRENZY != 0
+	ghost = value & NetTables.FLAG_GHOST != 0
 
 
 func net_state() -> Array:
@@ -410,14 +675,20 @@ func net_state() -> Array:
 
 func net_apply(a: Array) -> void:
 	super(a)
-	special = a[16]
+	special = a[18]
 
 
 func die(killer) -> void:
+	wound_open = false
+	ghost = false
 	if not puppet:
 		special = ""
 		if affix("ardiente"):
 			world.zone(global_position, 2.6, 0.8, 20.0 * damage_mult / 0.55)
+		if affix("toxico"):
+			world.patch(global_position, 2.2, 5.0, 9.0 * damage_mult / 0.55, "veneno", 1)
+		if don("nigromante"):
+			world.release_minions.call_deferred(self)
 	if warning_mark:
 		warning_mark.visible = false
 	super(killer)
@@ -456,6 +727,9 @@ func _react(t, dist: float) -> void:
 	seen_swing = t.swing_id  # decide una sola vez por cada golpe
 	var roll := rng.randf()
 	var dodge: float = tactics["esquiva"]
+	var known := lore()
+	if known.get("pesado", false) and not t.move.is_empty():
+		dodge += 0.45 * float(known["k"])  # ven venir tus golpes fuertes
 	if roll < dodge:
 		try_dodge(global_transform.basis.x * (1.0 if rng.randf() < 0.5 else -1.0) - forward())
 	elif roll < dodge + float(tactics["bloqueo"]) and state == "libre":
@@ -464,7 +738,7 @@ func _react(t, dist: float) -> void:
 
 
 func _decide(to: Vector3, dist: float, delta: float) -> void:
-	var aggression: float = float(tactics["agresion"]) * Levels.aggression(stage)
+	var aggression: float = float(tactics["agresion"]) * Levels.aggression(stage) * (1.3 if frenzied else 1.0)
 	var reach: float = weapon["alcance"]
 	var ideal: float = reach * 0.8 * float(tactics["distancia"])
 	var dir := to.normalized()

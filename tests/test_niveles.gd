@@ -21,6 +21,8 @@ func _go() -> void:
 		var run = await _start(level, "CAMPAÑA")  # misma semilla: mismo comandante
 		var foes: Array = run.fighters.filter(func(f): return f != run.player and f != run.boss)
 		for f in foes:
+			if str(f.data["id"]).begins_with("caza_"):
+				continue  # la bestia legendaria estrena su especie
 			_check(Foes.DATA[f.kind()]["nivel"] <= level, "nivel %d: aparece %s antes de tiempo" % [level, f.kind()])
 		var newest := Foes.newest(level)
 		if newest != "":
@@ -45,7 +47,8 @@ func _jobs() -> void:
 	var run = await _start(10, "OFICIOS")
 	_clear(run)
 	var r := SeedUtil.rng("OFICIOS", "prueba")
-	var cases: Array = Foes.DATA.keys().map(func(id): return [id, []])
+	# El sello es una pieza de la sala del comandante, no un enemigo que ataque.
+	var cases: Array = Foes.DATA.keys().filter(func(id): return id != "sello").map(func(id): return [id, []])
 	for affix in Foes.AFFIXES:
 		cases.append(["soldado", [affix]])
 	var p = run.player

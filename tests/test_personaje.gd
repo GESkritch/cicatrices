@@ -21,7 +21,8 @@ func _process(_delta: float) -> bool:
 			var look := Hero.random(rng)
 			look[o[0]] = value
 			looks.append(look)
-	for look in looks:
+	for i in looks.size():
+		var look: Dictionary = looks[i]
 		var m = Model.new()
 		root.add_child(m)
 		m.setup({"heroe": look})
@@ -34,6 +35,18 @@ func _process(_delta: float) -> bool:
 			errors += 1
 			print("faltan piezas: ", look)
 		m.free()
+	var legacy := Hero.clean({"nombre": "Veterana", "cabeza": "caballero", "pelo": "melena", "torso": "caballero"})
+	if legacy["nombre"] != "Veterana":
+		errors += 1
+		print("FALLO al conservar personaje antiguo")
+	for option in Hero.OPTIONS:
+		if legacy[option[0]] not in option[2]:
+			errors += 1
+			print("FALLO de valor por defecto: ", option[0])
+	var unknown := Hero.clean({"marca": "dragón", "ojos": "luna", "hombreras": "gigantes"})
+	if unknown["marca"] != "ninguna" or unknown["ojos"] != "original" or unknown["hombreras"] != "ninguna":
+		errors += 1
+		print("FALLO: acepta una personalización desconocida")
 	var path := "user://prueba_personaje.json"
 	var chosen := Hero.random(rng)
 	chosen["nombre"] = "  Ana la de Hierro y nombre larguísimo "
@@ -46,6 +59,6 @@ func _process(_delta: float) -> bool:
 		errors += 1
 		print("FALLO: acepta valores desconocidos")
 	DirAccess.remove_absolute(path)
-	print("personaje: %d combinaciones, %d errores" % [looks.size(), errors])
+	print("personaje: %d variantes montadas, %d errores" % [looks.size(), errors])
 	quit(1 if errors else 0)
 	return true

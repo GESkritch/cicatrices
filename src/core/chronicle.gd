@@ -6,10 +6,24 @@ const SeedUtil = preload("res://src/core/seed_util.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
 const Habits = preload("res://src/core/habits.gd")
+const Foes = preload("res://src/core/foes.gd")
+const Levels = preload("res://src/core/levels.gd")
+const Weapons = preload("res://src/core/weapons.gd")
 
 const PATH := "user://cronica.json"
-const ROSTER := 6  # capitanes vivos, comandante incluido
-const RUN_FORMAT := 3  # un asalto guardado con otro formato ya no encaja en el mapa
+const RUN_FORMAT := 4  # un asalto guardado con otro formato ya no encaja en el mapa
+## Qué aprende quien sobrevive a cada arma: [táctica, cuánto cambia, cómo se cuenta].
+const WOUND_LESSONS := {
+	"espada": ["bloqueo", 0.3, "se cubre de tu espada"], "martillo": ["esquiva", 0.3, "esquiva tu martillo"],
+	"lanza": ["distancia", -0.45, "se pega a ti para anular la lanza"], "dagas": ["bloqueo", 0.2, "no te deja clavar las dagas"],
+	"mandoble": ["esquiva", 0.2, "no se deja alcanzar por tu mandoble"], "hacha": ["esquiva", 0.25, "teme tu hacha"],
+	"ballesta": ["distancia", -0.4, "se te echa encima para que no dispares"], "guadana": ["distancia", 0.25, "se aparta de tu guadaña"],
+	"mayal": ["esquiva", 0.2, "no se fía de tu mayal"], "estoque": ["bloqueo", 0.2, "adivina tus estocadas"],
+	"guanteletes": ["distancia", 0.3, "no te deja acercarte"], "alabarda": ["distancia", -0.35, "se mete dentro del alcance de tu alabarda"],
+	"baculo": ["distancia", -0.4, "corre hacia ti antes de que lances fuego"], "sable": ["bloqueo", 0.2, "frena tus tajos curvos"],
+}
+## Oficios que un capitán puede tener (los animales no son capitanes de salida).
+const NO_CAPTAIN := ["portabrasas", "alimana", "mimico"]
 const PLACES := ["Umbral Pálido", "Torre de la Vigilia", "Bastión Hundido", "Alcázar de Sal", "La Campana Rota", "Fuerte Insomne"]
 
 var path := PATH
@@ -56,10 +70,12 @@ func _upgrade(d) -> void:
 		return
 	for e in d["enemigos"].values():
 		if e is Dictionary:
-			if not e.has("tipo"):
+			if not e.has("tipo") or not Foes.DATA.has(e["tipo"]):
 				e["tipo"] = "soldado"
 			if not e.has("afijos"):
 				e["afijos"] = []
+			if not e.has("don") or (e["don"] != "" and not EnemyGen.DONES.has(e["don"])):
+				e["don"] = ""
 
 
 func _knowledge() -> Dictionary:
@@ -158,13 +174,39 @@ func living() -> Array:
 	return data["enemigos"].values().filter(func(e): return e["vivo"])
 
 
+## La fortaleza guarda más capitanes cuanto más alto el nivel; los nuevos traen oficios y dones.
 func _replenish() -> void:
-	while living().size() < ROSTER:
+	while living().size() < Levels.roster(level()):
 		var id := "c%d" % int(data["siguiente"])
 		data["siguiente"] = int(data["siguiente"]) + 1
 		var others: Array = living().map(func(e): return e["id"])
-		data["enemigos"][id] = EnemyGen.make(data["semilla_mundo"], id, true)
+		var e := EnemyGen.make(data["semilla_mundo"], id, true)
+		_assign_role(e, SeedUtil.rng(data["semilla_mundo"], "oficio " + id))
+		data["enemigos"][id] = e
 		Relations.link(data["relaciones"], data["semilla_mundo"], id, others)
+
+
+func _assign_role(e: Dictionary, r: RandomNumberGenerator) -> void:
+	if level() < 3:
+		return
+	if r.randf() < 0.6:
+		_learn_job(e, Foes.pick(r, level(), _not_captains()))
+	var dones := EnemyGen.dones_at(level())
+	if not dones.is_empty() and r.randf() < minf(0.2 + 0.03 * level(), 0.7):
+		e["don"] = SeedUtil.pick(r, dones)
+
+
+static func _not_captains() -> Array:
+	return NO_CAPTAIN + Foes.DATA.keys().filter(func(id): return Foes.is_beast(id))
+
+
+func _learn_job(e: Dictionary, job: String) -> void:
+	e["tipo"] = job
+	var info: Dictionary = Foes.DATA[job]
+	if info["cuerpo"] != "":
+		e["cuerpo"] = info["cuerpo"]
+	if info["arma"] != "":
+		e["arma"] = info["arma"]
 
 
 func _strongest() -> Dictionary:
@@ -180,8 +222,9 @@ func _crown(e: Dictionary) -> void:
 	var fort: Dictionary = data["fortaleza"]
 	fort["color"] = e["color"]
 	var traits := {"temerario": ["guardias"], "orgulloso": ["guardias"], "cauto": ["barricadas"],
-		"cobarde": ["barricadas", "trampas"], "astuto": ["trampas"], "rencoroso": ["trampas", "guardias"]}
-	fort["rasgos"] = traits[e["personalidad"]]
+		"cobarde": ["barricadas", "trampas"], "astuto": ["trampas"], "rencoroso": ["trampas", "guardias"],
+		"fanatico": ["guardias", "trampas"], "sadico": ["trampas"], "paciente": ["barricadas"]}
+	fort["rasgos"] = traits.get(e["personalidad"], [])
 
 
 ## Un soldado que sobrevive a algo importante pasa a ser capitán con nombre propio.
@@ -195,10 +238,13 @@ func remember(e: Dictionary) -> Dictionary:
 	copy["id"] = id
 	copy["capitan"] = true
 	copy.erase("invocado")
-	if copy.get("tipo") == "portabrasas":  # quien vive para estallar no llega a capitán así
+	if copy.get("tipo") in NO_CAPTAIN or Foes.is_beast(str(copy.get("tipo", ""))):  # quien vive para estallar no llega a capitán así
 		copy["tipo"] = "soldado"
 	var r := SeedUtil.rng(data["semilla_mundo"], "apodo " + id)
 	copy["nombre"] = "%s %s" % [e["nombre"], SeedUtil.pick(r, EnemyGen.EPITHETS)]
+	var dones := EnemyGen.dones_at(level())
+	if copy.get("don", "") == "" and not dones.is_empty() and r.randf() < 0.45:
+		copy["don"] = SeedUtil.pick(r, dones)  # sobrevivir enseña algo
 	data["enemigos"][id] = copy
 	Relations.link(data["relaciones"], data["semilla_mundo"], id, others)
 	log_event("Un soldado gana nombre propio: %s." % copy["nombre"])
@@ -235,6 +281,8 @@ func player_died(killer: Dictionary) -> String:
 	var text := ""
 	if killer.is_empty():
 		text = "Las trampas acabaron contigo. %s sigue al mando." % old["nombre"]
+	elif Foes.is_beast(str(killer.get("tipo", ""))):
+		text = "Las fauces de %s acabaron contigo. %s sigue al mando." % [killer.get("nombre", "una bestia"), old["nombre"]]
 	else:
 		var victor := remember(killer)
 		victor["victorias"] = int(victor["victorias"]) + 1
@@ -266,6 +314,7 @@ func victory() -> String:
 	var fort: Dictionary = data["fortaleza"]
 	fort["nivel"] = int(fort["nivel"]) + 1
 	fort["nombre"] = PLACES[int(fort["nivel"]) % PLACES.size()]
+	_captains_learn()
 	_replenish()
 	_crown(_strongest())
 	var text := "Cayó el comandante %s.\n%s toma el mando en %s." % [old["nombre"], commander()["nombre"], fort["nombre"]]
@@ -293,6 +342,16 @@ func tactics(e: Dictionary) -> Dictionary:
 			t["esquiva"] = 0.4
 		"orgulloso":
 			t["vida"] = 1.15
+		"fanatico":
+			t["agresion"] = 1.3
+			t["vida"] = 1.1
+		"sadico":
+			t["agresion"] = 1.2
+			t["dano"] = 1.1
+		"paciente":
+			t["agresion"] = 0.8
+			t["bloqueo"] = 0.35
+			t["esquiva"] = 0.25
 		"rencoroso":
 			if not e["heridas"].is_empty():
 				t["agresion"] = 1.6
@@ -309,17 +368,23 @@ func tactics(e: Dictionary) -> Dictionary:
 	if e["debilidad"] == "lento":
 		t["velocidad"] *= 0.82
 
+	if e.get("don", "") == "escurridizo":
+		t["esquiva"] += 0.35
+
 	var notes: Array = t["notas"]
-	if "martillo" in e["heridas"]:
-		t["esquiva"] += 0.3
-		notes.append("esquiva tu martillo")
-	if "espada" in e["heridas"]:
-		t["bloqueo"] += 0.3
-		notes.append("se cubre de tu espada")
-	if "lanza" in e["heridas"]:
-		t["distancia"] = 0.55
-		t["esquiva"] += 0.12
-		notes.append("se pega a ti para anular la lanza")
+	var learned: Array = []
+	for weapon in e["heridas"]:
+		if weapon in learned or not WOUND_LESSONS.has(weapon):
+			continue
+		learned.append(weapon)
+		var lesson: Array = WOUND_LESSONS[weapon]
+		if lesson[0] == "distancia":
+			t["distancia"] *= 1.0 + float(lesson[1])
+			if float(lesson[1]) < 0.0:
+				t["esquiva"] += 0.1
+		else:
+			t[lesson[0]] += float(lesson[1])
+		notes.append(lesson[2])
 	if int(e["victorias"]) > 0:
 		t["agresion"] += 0.3
 		t["dano"] += 0.1 * int(e["victorias"])
@@ -333,6 +398,8 @@ func tactics(e: Dictionary) -> Dictionary:
 
 ## Lo que dice al verte. Vacío si no tiene nada que decir.
 func greeting(e: Dictionary) -> String:
+	if Foes.is_beast(str(e.get("tipo", ""))):
+		return ""
 	if int(e["victorias"]) > 0:
 		return "Ya te enterré una vez. Puedo hacerlo otra."
 	if "martillo" in e["heridas"]:
@@ -341,10 +408,28 @@ func greeting(e: Dictionary) -> String:
 		return "Me costó un ojo tu lanza. Esta vez no tendrás distancia."
 	if "espada" in e["heridas"]:
 		return "Me marcaste la cara con esa espada. Ya me sé tus tajos."
+	if not e["heridas"].is_empty() and Weapons.DATA.has(e["heridas"][-1]):
+		return "Tu %s me dejó huella. No te va a servir dos veces." % Weapons.DATA[e["heridas"][-1]]["nombre"].to_lower()
 	if int(e["huidas"]) > 0:
 		return "Antes corrí. Hoy no."
 	if not e["capitan"]:
 		return ""
 	return {"temerario": "¡Por fin algo que romper!", "cauto": "Acércate. Yo puedo esperar.",
 		"rencoroso": "Anotaré cada golpe que me des.", "cobarde": "¿No puedes molestar a otro?",
-		"astuto": "Te vi entrar hace rato.", "orgulloso": "Recuerda mi nombre: %s." % e["nombre"]}[e["personalidad"]]
+		"astuto": "Te vi entrar hace rato.", "orgulloso": "Recuerda mi nombre: %s." % e["nombre"],
+		"fanatico": "¡La ceniza me reclama, pero antes vienes conmigo!", "sadico": "Voy a disfrutar cada segundo.",
+		"paciente": "Tengo todo el tiempo del mundo."}.get(e["personalidad"], "")
+
+
+## Al caer un comandante, algunos capitanes que quedan aprenden algo de la derrota.
+func _captains_learn() -> void:
+	var newest := Foes.newest(level())
+	for e in living():
+		if e["id"] == data["comandante"]:
+			continue
+		var r := SeedUtil.rng(data["semilla_mundo"], "aprende %s %d" % [e["id"], level()])
+		if newest != "" and not newest in _not_captains() and e["tipo"] == "soldado" and r.randf() < 0.35:
+			_learn_job(e, newest)
+		var dones := EnemyGen.dones_at(level())
+		if e.get("don", "") == "" and not dones.is_empty() and r.randf() < 0.2:
+			e["don"] = SeedUtil.pick(r, dones)

@@ -3,7 +3,11 @@
 extends CharacterBody3D
 
 const Weapons = preload("res://src/core/weapons.gd")
+const Moves = preload("res://src/core/moves.gd")
+const NetTables = preload("res://src/core/net_tables.gd")
 const Model = preload("res://src/actors/model.gd")
+
+const CHARGE_TIME := 0.7  # mantener el botón hasta que el golpe cargado está listo
 
 signal died(fighter, killer)
 signal hit_landed(attacker, victim, result, amount)
@@ -19,8 +23,11 @@ var st_regen := 30.0
 var base_speed := 5.0
 var damage_mult := 1.0
 var armor := 1.0  # parte del daño que se recibe (menos es mejor)
+var vulnerable := 1.0  # lo contrario: daño de más que se recibe
 var sturdy := false  # los golpes normales no lo interrumpen
-var finisher_mult := 1.0  # golpe final del combo
+var finisher_mult := 1.0  # golpe final del combo y golpes fuertes
+var attack_speed := 1.0
+var reach_mult := 1.0
 var shield := 0.0  # escudo que absorbe daño
 var shield_t := 0.0
 var buff_t := 0.0  # grito de guerra
@@ -31,7 +38,7 @@ var parry_window := 0.17  # margen para desviar
 var dodge_cost := 22.0
 var weapon: Dictionary = Weapons.get_data("espada")
 
-var state := "libre"  # libre, ataque, esquiva, aturdido, muerto
+var state := "libre"  # libre, ataque, carga, esquiva, aturdido, especial, muerto
 var state_t := 0.0
 var stun_time := 0.0
 var blocking := false
@@ -39,6 +46,9 @@ var block_t := 0.0
 var combo_step := 0
 var combo_window := 0.0
 var queued := false
+var queued_heavy := false
+var move := {}  # golpe fuerte o cargado en curso (Moves.get_move), o {}
+var hit_slice := 0  # en golpes múltiples, cuál va
 var swing_id := 0
 var already_hit := {}
 var wish := Vector3.ZERO
@@ -49,6 +59,17 @@ var flash_t := 0.0
 var fx_done := false  # la estela del golpe actual ya se dibujó
 var react_t := 0.0  # reacción breve al bloquear o desviar
 var react_anim := ""
+
+# Daño que sigue haciendo: fuego y veneno.
+var burn_t := 0.0
+var burn_dps := 0.0
+var burn_source
+var poison_t := 0.0
+var poison_dps := 0.0
+var poison_stacks := 0
+var poison_source
+var dot_tick := 0.0
+var flags := 0  # en el PC del invitado: lo que llegó del anfitrión (NetTables.FLAG_*)
 
 var model: Node3D
 var net_id := ""
@@ -78,10 +99,15 @@ func _ready() -> void:
 	add_child(shape)
 
 
+## Qué modelo 3D usar; las bestias ponen el suyo.
+func _make_model(_look: Dictionary) -> Node3D:
+	return Model.new()
+
+
 func set_look(look: Dictionary) -> void:
 	if model:
 		model.queue_free()
-	model = Model.new()
+	model = _make_model(look)
 	add_child(model)
 	model.setup(look)
 	equip(weapon_id)
@@ -111,7 +137,26 @@ func is_alive() -> bool:
 
 
 func windup_time() -> float:
-	return float(weapon["preparar"])
+	return float(move["preparar"]) if not move.is_empty() else float(weapon["preparar"])
+
+
+func active_time() -> float:
+	return float(move["golpe"]) if not move.is_empty() else float(weapon["golpe"])
+
+
+func recover_time() -> float:
+	return float(move["recuperar"]) if not move.is_empty() else float(weapon["recuperar"])
+
+
+## Corta el golpe fuerte o la carga en curso.
+func end_move() -> void:
+	move = {}
+	queued_heavy = false
+	if state == "carga":
+		state = "libre"
+		state_t = 0.0
+	if state != "muerto":
+		collision_mask = 3
 
 
 func try_attack() -> bool:
@@ -126,24 +171,81 @@ func try_attack() -> bool:
 	return true
 
 
+## Golpe fuerte: depende de cuántos golpes normales llevas encadenados.
+func try_heavy() -> bool:
+	if state == "ataque":
+		if move.is_empty() and state_t > windup_time() * 0.5:
+			queued_heavy = true
+		return false
+	if state != "libre" or st <= 1.0:
+		return false
+	var lights := combo_step + 1 if combo_window > 0.0 else 0
+	_start_move(Moves.heavy(weapon_id, lights))
+	return true
+
+
+func start_charge() -> bool:
+	if state != "libre" or st <= 1.0:
+		return false
+	state = "carga"
+	state_t = 0.0
+	blocking = false
+	move = {}
+	return true
+
+
+## Suelta la carga: si estaba lista, sale el golpe cargado.
+func release_charge() -> void:
+	if state != "carga":
+		return
+	var ready := charge_ratio() >= 1.0
+	state = "libre"
+	state_t = 0.0
+	if ready:
+		_start_move(Moves.charged(weapon_id))
+
+
+func charge_ratio() -> float:
+	return clampf(state_t / CHARGE_TIME, 0.0, 1.0) if state == "carga" else 0.0
+
+
 func _start_attack() -> void:
+	move = {}
+	_begin_swing()
+	_spend(float(weapon["coste"]))
+
+
+func _start_move(data: Dictionary) -> void:
+	if data.is_empty():
+		return
+	move = data
+	_begin_swing()
+	combo_step = 0
+	combo_window = 0.0
+	_spend(float(weapon["coste"]) * clampf(float(move["dano"]) * 0.55, 0.9, 1.7))
+
+
+func _begin_swing() -> void:
 	state = "ataque"
 	state_t = 0.0
 	queued = false
+	queued_heavy = false
 	blocking = false
 	fx_done = false
+	hit_slice = 0
 	swing_id += 1
 	already_hit = {}
+	collision_mask = 3
 	if model:
 		model.replay()
-	_spend(float(weapon["coste"]))
 
 
 func try_dodge(dir: Vector3) -> bool:
 	# Se puede cortar la recuperación de un ataque con una esquiva.
-	var in_recovery: bool = state == "ataque" and state_t > windup_time() + float(weapon["golpe"])
-	if (state != "libre" and not in_recovery) or st < 8.0:
+	var in_recovery: bool = state == "ataque" and state_t > windup_time() + active_time()
+	if (state != "libre" and state != "carga" and not in_recovery) or st < 8.0:
 		return false
+	end_move()
 	dir.y = 0
 	dodge_dir = dir.normalized() if dir.length() > 0.1 else -forward()
 	state = "esquiva"
@@ -154,6 +256,8 @@ func try_dodge(dir: Vector3) -> bool:
 
 
 func set_block(on: bool) -> void:
+	if on and state == "carga":
+		end_move()  # cubrirse corta la carga
 	if on and state == "libre" and st > 0.0:
 		if not blocking:
 			block_t = 0.0
@@ -164,12 +268,13 @@ func set_block(on: bool) -> void:
 
 func _spend(amount: float) -> void:
 	st = max(0.0, st - amount)
-	regen_delay = 0.6
+	regen_delay = 0.45
 
 
 func stun(time: float) -> void:
 	if state == "muerto":
 		return
+	end_move()
 	state = "aturdido"
 	state_t = 0.0
 	stun_time = time
@@ -179,6 +284,75 @@ func stun(time: float) -> void:
 
 func heal(amount: float) -> void:
 	hp = min(max_hp, hp + amount)
+
+
+func burn(dps: float, time: float, source = null) -> void:
+	if state == "muerto":
+		return
+	burn_dps = maxf(burn_dps if burn_t > 0.0 else 0.0, dps)
+	burn_t = maxf(burn_t, time)
+	burn_source = source
+
+
+## El veneno se acumula (hasta tres veces).
+func poison(dps: float, time: float, source = null) -> void:
+	if state == "muerto":
+		return
+	poison_stacks = mini((poison_stacks if poison_t > 0.0 else 0) + 1, 3)
+	poison_dps = dps * poison_stacks
+	poison_t = maxf(poison_t, time)
+	poison_source = source
+
+
+## Lo que dejan los charcos del suelo: no se acumula por quedarse encima.
+func seep(effect: String, dps: float, time: float, source = null) -> void:
+	if state == "muerto":
+		return
+	match effect:
+		"veneno":
+			poison_stacks = maxi(poison_stacks, 1)
+			poison_dps = maxf(poison_dps if poison_t > 0.0 else 0.0, dps)
+			poison_t = maxf(poison_t, time)
+			poison_source = source
+		"lento":
+			slow_t = maxf(slow_t, time)
+		_:
+			burn(dps, time, source)
+
+
+func _damage_over_time(delta: float) -> void:
+	if burn_t <= 0.0 and poison_t <= 0.0:
+		poison_stacks = 0
+		return
+	dot_tick -= delta
+	burn_t = maxf(burn_t - delta, 0.0)
+	poison_t = maxf(poison_t - delta, 0.0)
+	if dot_tick > 0.0:
+		return
+	dot_tick = 0.5
+	var source = null
+	var amount := 0.0
+	if burn_t > 0.0:
+		amount += burn_dps * 0.5
+		source = burn_source
+		if world:
+			world.sparks(global_position + Vector3(0, 1.4, 0), Color(1.0, 0.45, 0.1), 5, 2.0)
+	if poison_t > 0.0:
+		amount += poison_dps * 0.5
+		if source == null:
+			source = poison_source
+		if world:
+			world.sparks(global_position + Vector3(0, 1.2, 0), Color(0.4, 0.95, 0.25), 4, 1.5)
+	amount *= armor * vulnerable
+	var absorbed := minf(shield, amount)
+	shield -= absorbed
+	amount -= absorbed
+	if amount <= 0.0:
+		return
+	hp -= amount
+	if hp <= 0.0 and not _survive():
+		hp = 0.0
+		die(source if source != null and is_instance_valid(source) else null)
 
 
 ## Multiplicador por fortalezas y debilidades; lo redefine el enemigo.
@@ -196,11 +370,16 @@ func outgoing(_other, amount: float) -> float:
 	return amount
 
 
+## Los que vuelan o son etéreos un momento: los golpes los atraviesan.
+func untouchable() -> bool:
+	return false
+
+
 ## Devuelve "golpe", "bloqueado", "desvio", "roto", "esquivado" o "nada".
 func take_hit(attacker, amount: float, opts := {}) -> String:
 	if state == "muerto":
 		return "nada"
-	if state == "esquiva" and state_t > 0.03 and state_t < 0.32:
+	if untouchable() or (state == "esquiva" and state_t > 0.03 and state_t < 0.32):
 		return "esquivado"
 	var from: Vector3 = attacker.global_position - global_position if attacker else Vector3.ZERO
 	from.y = 0
@@ -210,7 +389,8 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	amount *= incoming_mult(attacker, used_weapon)
 	if blocking and frontal and not opts.get("sin_bloqueo", false):
 		if block_t < parry_window and not opts.get("imparable", false):
-			attacker.stun(1.0)
+			if attacker:
+				attacker.stun(1.0)
 			_react_with("Block_Attack", 0.35)
 			return "desvio"
 		if opts.get("rompe_guardia", false):
@@ -223,13 +403,15 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 			amount *= 1.0 - float(weapon["bloqueo"])
 			result = "bloqueado" if st > 0.0 else "roto"
 			_react_with("Block_Hit", 0.25)
-	amount *= armor
+	amount *= armor * vulnerable
 	if shield > 0.0:
 		var absorbed := minf(shield, amount)
 		shield -= absorbed
 		amount -= absorbed
 		if amount <= 0.0 and result == "golpe":
 			result = "bloqueado"
+		if shield <= 0.0:
+			_on_shield_broken()
 	hp -= amount
 	flash_t = 0.12
 	if from.length() > 0.01:
@@ -241,9 +423,20 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 		die(attacker)
 	elif result == "roto":
 		stun(0.9)
-	elif result == "golpe" and not sturdy and not (state == "ataque" and weapon["firme"]) and not _unflinching(amount):
+	elif result == "golpe" and not sturdy and not _firm() and not _unflinching(amount):
 		stun(0.28)
 	return result
+
+
+## En pleno golpe pesado (o cargando un arma pesada) los golpes flojos no lo cortan.
+func _firm() -> bool:
+	if state == "ataque":
+		return bool(weapon["firme"]) or bool(move.get("firme", false))
+	return state == "carga" and bool(weapon["firme"])
+
+
+func _on_shield_broken() -> void:
+	pass
 
 
 ## Última oportunidad antes de morir; la usa la mejora "Última brasa".
@@ -261,12 +454,15 @@ func _unflinching(_amount: float) -> bool:
 
 
 func die(killer) -> void:
+	end_move()
 	state = "muerto"
 	state_t = 0.0
 	blocking = false
 	shield = 0.0
 	buff_t = 0.0
 	slow_t = 0.0
+	burn_t = 0.0
+	poison_t = 0.0
 	collision_layer = 0
 	collision_mask = 1
 	if model:
@@ -284,9 +480,12 @@ func _strike() -> void:
 		var to: Vector3 = other.global_position - global_position
 		to.y = 0
 		var dist := to.length()
-		var arc: float = weapon["arco"]
-		var last: bool = int(weapon["combo"]) > 1 and combo_step == int(weapon["combo"]) - 1
-		if dist > float(weapon["alcance"]) + 0.45:
+		var arc := float(move.get("arco", weapon["arco"]))
+		if move.is_empty():
+			arc *= reach_mult
+		var reach := float(weapon["alcance"]) * float(move.get("alcance", 1.0)) * reach_mult
+		var last: bool = move.is_empty() and int(weapon["combo"]) > 1 and combo_step == int(weapon["combo"]) - 1
+		if dist > reach + 0.45:
 			continue
 		if dist > 0.9 and rad_to_deg(forward().angle_to(to.normalized())) > arc * 0.5 + (20.0 if last else 0.0):
 			continue
@@ -294,13 +493,28 @@ func _strike() -> void:
 		var amount: float = float(weapon["dano"]) * damage_bonus()
 		if last:
 			amount *= 1.5 * finisher_mult
-		if dist < float(weapon["minimo"]):
+		if not move.is_empty():
+			amount *= float(move["dano"]) * finisher_mult
+		if dist < float(weapon["minimo"]) and move.is_empty():
 			amount *= 0.45  # la lanza rinde mal de muy cerca
 		if float(weapon["espalda"]) > 1.0 and other.forward().dot(-to.normalized()) < -0.3:
 			amount *= float(weapon["espalda"])
+		if move.has("ejecuta") and other.hp <= other.max_hp * float(move["ejecuta"]) and not world.is_champion(other):
+			amount = other.hp * 3.0 + 10.0
 		amount = outgoing(other, amount)
 		var result: String = other.take_hit(self, amount, strike_opts())
+		if result in ["golpe", "roto"] and not move.is_empty():
+			_after_move_hit(other)
 		hit_landed.emit(self, other, result, amount)
+
+
+func _after_move_hit(other) -> void:
+	if move.has("robo"):
+		heal(float(move["robo"]))
+	if move.has("quema") and other.is_alive():
+		other.burn(float(move["quema"]) * damage_bonus(), 3.0, self)
+	if move.has("aturde") and other.is_alive():
+		other.stun(float(move["aturde"]))
 
 
 func can_hurt(other) -> bool:
@@ -308,7 +522,13 @@ func can_hurt(other) -> bool:
 
 
 func strike_opts() -> Dictionary:
-	return {"arma": weapon_id, "rompe_guardia": weapon["rompe_guardia"], "empuje": weapon["empuje"]}
+	var opts := {"arma": weapon_id, "rompe_guardia": weapon["rompe_guardia"], "empuje": weapon["empuje"]}
+	if not move.is_empty():
+		opts["fuerte"] = true
+		opts["empuje"] = float(move["empuje"]) * (-1.0 if move.get("tira", false) else 1.0)
+		if float(move["dano"]) >= 1.4 and not move.has("golpes"):
+			opts["rompe_guardia"] = true
+	return opts
 
 
 ## Un golpe en preparación que no se puede bloquear (brilla en violeta).
@@ -316,7 +536,29 @@ func unblockable_swing() -> bool:
 	return false
 
 
-## Ataques especiales (solo el jefe).
+## Flechas y fuego: armas a distancia y los golpes que lanzan algo.
+func _shot_kind() -> String:
+	if not move.is_empty():
+		return str(move.get("disparo", ""))
+	return str(weapon.get("proyectil", ""))
+
+
+## Lo que pasa justo cuando el golpe "sale": proyectiles y ondas.
+func _release() -> void:
+	var kind := _shot_kind()
+	if kind != "":
+		var count := int(move.get("abanico", 1))
+		var amount := float(weapon["dano"]) * damage_bonus() * float(move.get("dano", 1.0)) * (finisher_mult if not move.is_empty() else 1.0)
+		for i in count:
+			world.shoot(self, amount, (i - (count - 1) / 2.0) * 0.18, "jabalina" if move.get("atraviesa", false) else kind, true)
+	elif move.has("onda"):
+		var ahead := float(move.get("lejos", float(weapon["alcance"]) * float(move["alcance"]) * 0.55))
+		var at := global_position + forward() * ahead
+		var amount := float(weapon["dano"]) * damage_bonus() * float(move["dano"]) * 0.55 * finisher_mult
+		world.burst(self, at, float(move["onda"]) * reach_mult, amount, 8.0, null)
+
+
+## Ataques especiales (jefe, oficios y habilidades).
 func _special(_delta: float) -> Vector3:
 	return Vector3.ZERO
 
@@ -338,7 +580,7 @@ func _physics_process(delta: float) -> void:
 		return
 	wish = Vector3.ZERO
 	think(delta)
-	state_t += delta
+	state_t += delta * (attack_speed if state == "ataque" else 1.0)
 	block_t += delta
 	combo_window = max(0.0, combo_window - delta)
 	regen_delay -= delta
@@ -348,39 +590,30 @@ func _physics_process(delta: float) -> void:
 	if shield_t <= 0.0:
 		shield = 0.0
 	if regen_delay <= 0.0 and state != "esquiva":
-		st = min(max_st, st + st_regen * delta * (0.4 if blocking else 1.0))
+		st = min(max_st, st + st_regen * delta * (0.4 if blocking or state == "carga" else 1.0))
+	_damage_over_time(delta)
+	if state == "muerto":
+		return
 
-	var move := Vector3.ZERO
+	var step := Vector3.ZERO
 	var speed := base_speed * float(weapon["velocidad"]) * (0.6 if slow_t > 0.0 else 1.0)
 	match state:
 		"libre":
-			move = wish.limit_length(1.6) * speed * (0.45 if blocking else 1.0)
+			step = wish.limit_length(1.6) * speed * (0.45 if blocking else 1.0)
+		"carga":
+			step = wish.limit_length(1.0) * speed * 0.35
 		"ataque":
-			var w := windup_time()
-			var active: float = weapon["golpe"]
-			if state_t >= w and state_t < w + active:
-				move = forward() * float(weapon["paso"])
-				if not fx_done:
-					fx_done = true
-					world.swing_fx(self)
-				_strike()
-			elif state_t >= w + active:
-				if queued and combo_step < int(weapon["combo"]) - 1 and state_t > w + active + 0.08 and st > 1.0:
-					combo_step += 1
-					_start_attack()
-				elif state_t >= w + active + float(weapon["recuperar"]):
-					state = "libre"
-					combo_window = 0.35
+			step = _attack_step()
 		"esquiva":
-			move = dodge_dir * 11.0 * (1.0 - state_t / 0.55)
+			step = dodge_dir * 11.0 * (1.0 - state_t / 0.55)
 			if state_t >= 0.42:
 				state = "libre"
 		"especial":
-			move = _special(delta)
+			step = _special(delta)
 		"aturdido":
 			if state_t >= stun_time:
 				state = "libre"
-	velocity = move + knock
+	velocity = step + knock
 	knock = knock.move_toward(Vector3.ZERO, 30.0 * delta)
 	move_and_slide()
 	global_position.y = 0.0
@@ -388,21 +621,86 @@ func _physics_process(delta: float) -> void:
 	_animate(delta)
 
 
+func _attack_step() -> Vector3:
+	var w := windup_time()
+	var active := active_time()
+	if state_t >= w and state_t < w + active:
+		var step := forward() * float(move.get("paso", weapon["paso"]))
+		if move.get("atraviesa", false) or float(move.get("paso", 0.0)) > 9.0:
+			collision_mask = 1  # las embestidas pasan entre los enemigos
+		if not fx_done:
+			fx_done = true
+			_release()
+			world.swing_fx(self)
+		var hits := int(move.get("golpes", 1))
+		if hits > 1:
+			var slice := mini(int((state_t - w) / (active / hits)), hits - 1)
+			if slice != hit_slice:
+				hit_slice = slice
+				already_hit = {}
+				world.swing_fx(self)
+		if _shot_kind() == "":
+			_strike()
+		return step
+	if state_t >= w + active:
+		collision_mask = 3
+		if queued_heavy and move.is_empty() and state_t > w + active + 0.06 and st > 1.0:
+			_start_move(Moves.heavy(weapon_id, combo_step + 1))
+		elif queued and move.is_empty() and combo_step < int(weapon["combo"]) - 1 and state_t > w + active + 0.08 and st > 1.0:
+			combo_step += 1
+			_start_attack()
+		elif state_t >= w + active + recover_time():
+			state = "libre"
+			combo_window = 0.35 if move.is_empty() else 0.0
+			move = {}
+	return Vector3.ZERO
+
+
 func revive(health: float) -> void:
 	state = "libre"
 	state_t = 0.0
 	hp = health
 	st = max_st
+	burn_t = 0.0
+	poison_t = 0.0
 	collision_layer = 2
 	collision_mask = 3
 	if model:
 		model.replay()
 
 
+## Estados visibles que viajan por la red.
+func net_flags() -> int:
+	var out := 0
+	if shield > 0.0:
+		out |= NetTables.FLAG_SHIELD
+	if buff_t > 0.0:
+		out |= NetTables.FLAG_BUFF
+	if burn_t > 0.0:
+		out |= NetTables.FLAG_BURN
+	if poison_t > 0.0:
+		out |= NetTables.FLAG_POISON
+	if slow_t > 0.0:
+		out |= NetTables.FLAG_SLOW
+	if charge_ratio() >= 1.0:
+		out |= NetTables.FLAG_READY
+	return out
+
+
+func apply_flags(value: int) -> void:
+	flags = value
+	shield = maxf(shield, 1.0) if value & NetTables.FLAG_SHIELD else 0.0
+	buff_t = 1.0 if value & NetTables.FLAG_BUFF else 0.0
+	burn_t = 1.0 if value & NetTables.FLAG_BURN else 0.0
+	poison_t = 1.0 if value & NetTables.FLAG_POISON else 0.0
+	slow_t = 1.0 if value & NetTables.FLAG_SLOW else 0.0
+
+
 ## Lo que el anfitrión manda de este combatiente.
 func net_state() -> Array:
 	return [global_position, rotation.y, state, state_t, weapon_id, combo_step, swing_id, blocking,
-		hp, max_hp, st, flash_t, dodge_dir, react_anim, react_t, model.position.y if model else 0.0]
+		hp, max_hp, st, flash_t, dodge_dir, react_anim, react_t, model.position.y if model else 0.0,
+		str(move.get("id", "")), net_flags()]
 
 
 func net_apply(a: Array) -> void:
@@ -433,6 +731,9 @@ func net_apply(a: Array) -> void:
 	react_t = a[14]
 	if model:
 		model.position.y = a[15]
+	if str(a[16]) != str(move.get("id", "")):
+		move = Moves.get_move(a[16]) if a[16] != "" else {}
+	apply_flags(int(a[17]))
 
 
 func _puppet_step(delta: float) -> void:
@@ -453,17 +754,33 @@ func _puppet_step(delta: float) -> void:
 	_animate(delta)
 
 
+## El brillo que se ve encima además del golpe recibido y los avisos.
+func _overlay_extra() -> String:
+	if charge_ratio() >= 1.0 or flags & NetTables.FLAG_READY:
+		return "cargado"
+	if burn_t > 0.0:
+		return "fuego"
+	if poison_t > 0.0:
+		return "veneno"
+	return ""
+
+
 func _animate(delta: float) -> void:
 	if not model:
 		return
 	flash_t -= delta
 	react_t -= delta
 	var warning := team != 0 and state == "ataque" and state_t < windup_time()
-	model.overlay(flash_t > 0.0, warning, warning and unblockable_swing())
+	model.overlay(flash_t > 0.0, warning, warning and unblockable_swing(), _overlay_extra())
 	var heavy: bool = weapon_id in Model.HEAVY
 	match state:
 		"ataque":
-			model.attack_pose(weapon_id, combo_step, state_t, windup_time(), float(weapon["golpe"]), float(weapon["recuperar"]))
+			if move.is_empty():
+				model.attack_pose(weapon_id, combo_step, state_t, windup_time(), active_time(), recover_time())
+			else:
+				model.attack_pose_move(move, state_t, windup_time(), active_time(), recover_time())
+		"carga":
+			model.charge_pose(Moves.charged(weapon_id), charge_ratio())
 		"esquiva":
 			var local := global_transform.basis.inverse() * dodge_dir
 			var side := "Dodge_Forward" if local.z < 0.0 else "Dodge_Backward"

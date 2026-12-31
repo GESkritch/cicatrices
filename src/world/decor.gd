@@ -10,14 +10,15 @@ const CORNERS := [Vector3(-8.3, 0, -8.3), Vector3(8.3, 0, -8.3), Vector3(-8.3, 0
 const WALL := 9.35  # cara interior de las paredes
 
 var f  # la fortaleza
-var theme := 0  # 0 murallas, 1 catacumbas, 2 forja, 3 trono de ceniza
+var theme := 0  # 0 murallas, 1 catacumbas, 2 forja, 3 pantano, 4 cumbres, 5 trono
 var mats := {}
 
 
-func _mat(color: Color, glow := 0.0) -> StandardMaterial3D:
-	var key := "%s %s" % [color.to_html(), glow]
+func _mat(color: Color, glow := 0.0, priority := 0) -> StandardMaterial3D:
+	var key := "%s %s %d" % [color.to_html(), glow, priority]
 	if not mats.has(key):
 		var m := Body.material(color, glow)
+		m.render_priority = priority
 		if color.a < 1.0:
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -25,10 +26,14 @@ func _mat(color: Color, glow := 0.0) -> StandardMaterial3D:
 	return mats[key]
 
 
+func _wall_dist(cell: Vector2i, d: Vector2i) -> float:
+	return f.wall_face(cell, d)
+
+
 func room(cell: Vector2i, info: Dictionary, r: RandomNumberGenerator) -> void:
 	var c: Vector3 = f.center(cell)
 	var type: String = info["type"]
-	_scatter(c, r)
+	_scatter(c, info, r)
 	_walls(cell, info, c, r)
 	match type:
 		"trono":
@@ -38,7 +43,10 @@ func room(cell: Vector2i, info: Dictionary, r: RandomNumberGenerator) -> void:
 			_campfire(cell, c + Vector3(-6.0, 0, 6.0))
 		_:
 			if info["main"]:
-				_carpet(c, info, [Color(0.3, 0.08, 0.06), Color(0.07, 0.2, 0.14), Color(0.24, 0.1, 0.04), Color(0.16, 0.08, 0.28)][theme])
+				_carpet(c, info, [
+					Color(0.3, 0.08, 0.06), Color(0.07, 0.2, 0.14), Color(0.24, 0.1, 0.04),
+					Color(0.1, 0.19, 0.12), Color(0.18, 0.3, 0.37), Color(0.16, 0.08, 0.28)
+				][theme])
 			_corners(cell, type, c, r)
 	_theme_touch(cell, type, c, r)
 
@@ -46,35 +54,54 @@ func room(cell: Vector2i, info: Dictionary, r: RandomNumberGenerator) -> void:
 # --- suelo ---
 
 ## Piedrecitas y restos sueltos, muchos de una vez (cuestan casi nada).
-func _scatter(c: Vector3, r: RandomNumberGenerator) -> void:
-	var stone: Color = [Color(0.27, 0.25, 0.23), Color(0.2, 0.25, 0.21), Color(0.24, 0.17, 0.14), Color(0.22, 0.2, 0.27)][theme]
+func _scatter(c: Vector3, info: Dictionary, r: RandomNumberGenerator) -> void:
+	var type: String = info["type"]
+	var has_carpet: bool = type == "entrada" or type == "trono" or bool(info.get("main", false))
+	var stone: Color = [
+		Color(0.27, 0.25, 0.23), Color(0.2, 0.25, 0.21), Color(0.24, 0.17, 0.14),
+		Color(0.18, 0.24, 0.19), Color(0.27, 0.33, 0.38), Color(0.22, 0.2, 0.27)
+	][theme]
 	var pebble := BoxMesh.new()
 	pebble.size = Vector3(0.22, 0.09, 0.17)
-	_many(pebble, _mat(stone), c, r, 26, 0.045, 0.5, 1.6)
+	_many(pebble, _mat(stone), c, r, 26, 0.075, 0.5, 1.5, false, has_carpet, type == "trono")
 	var chip := PrismMesh.new()
 	chip.size = Vector3(0.26, 0.06, 0.2)
-	_many(chip, _mat(stone.darkened(0.3)), c, r, 18, 0.055, 0.6, 1.4)
+	_many(chip, _mat(stone.darkened(0.3)), c, r, 18, 0.082, 0.6, 1.35, false, has_carpet, type == "trono")
 	var bone := CapsuleMesh.new()
 	bone.radius = 0.045
 	bone.height = 0.55
-	_many(bone, _mat(Color(0.72, 0.68, 0.56)), c, r, [3, 14, 4, 7][theme], 0.05, 0.8, 1.2, true)
+	_many(bone, _mat(Color(0.72, 0.68, 0.56)), c, r, [3, 14, 4, 2, 5, 7][theme], 0.075, 0.8, 1.2, true, has_carpet, type == "trono")
 
 
-func _many(mesh: Mesh, mat: Material, c: Vector3, r: RandomNumberGenerator, amount: int, height: float, low: float, high: float, flat := false) -> void:
+func _avoid_carpet(at: Vector3, r: RandomNumberGenerator, has_carpet: bool, throne_room: bool) -> Vector3:
+	if not has_carpet:
+		return at
+	if throne_room and absf(at.x) < 2.1:
+		at.x = r.randf_range(2.2, 8.8) * (1.0 if at.x >= 0.0 else -1.0)
+	elif absf(at.x) < 1.65:
+		at.x = r.randf_range(1.75, 8.8) * (1.0 if at.x >= 0.0 else -1.0)
+	if not throne_room and absf(at.z) < 1.65:
+		at.z = r.randf_range(1.75, 8.8) * (1.0 if at.z >= 0.0 else -1.0)
+	return at
+
+
+func _many(mesh: Mesh, mat: Material, c: Vector3, r: RandomNumberGenerator, amount: int, height: float, low: float, high: float,
+		flat := false, has_carpet := false, throne_room := false) -> void:
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
 	multi.mesh = mesh
 	multi.instance_count = amount
 	for i in amount:
 		# Más restos cerca de las paredes, donde nadie barre.
-		var at := Vector3(r.randf_range(-9.0, 9.0), height, r.randf_range(-9.0, 9.0))
+		var at := Vector3(r.randf_range(-8.8, 8.8), height, r.randf_range(-8.8, 8.8))
 		if i % 2 == 0:
 			var axis := r.randi_range(0, 1)
-			var edge := r.randf_range(7.6, 9.1) * (1.0 if r.randf() < 0.5 else -1.0)
+			var edge := r.randf_range(7.5, 8.8) * (1.0 if r.randf() < 0.5 else -1.0)
 			if axis == 0:
 				at.x = edge
 			else:
 				at.z = edge
+		at = _avoid_carpet(at, r, has_carpet, throne_room)
 		var basis := Basis(Vector3.UP, r.randf() * TAU)
 		if flat:
 			basis = basis * Basis(Vector3.RIGHT, PI / 2)
@@ -82,6 +109,24 @@ func _many(mesh: Mesh, mat: Material, c: Vector3, r: RandomNumberGenerator, amou
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = multi
 	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	f.add_child(node)
+
+
+func _many_near_wall(mesh: Mesh, mat: Material, c: Vector3, r: RandomNumberGenerator, amount: int, height: float, low: float, high: float) -> void:
+	var multi := MultiMesh.new()
+	multi.transform_format = MultiMesh.TRANSFORM_3D
+	multi.mesh = mesh
+	multi.instance_count = amount
+	for i in amount:
+		var at := _near_wall(r)
+		at.y = height
+		var basis := Basis(Vector3.UP, r.randf() * TAU)
+		multi.set_instance_transform(i, Transform3D(basis.scaled(Vector3.ONE * r.randf_range(low, high)), c + at))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = multi
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.add_child(node)
 
 
@@ -94,11 +139,12 @@ func _carpet(c: Vector3, info: Dictionary, color: Color) -> void:
 		var dir := Vector3(d.x, 0, d.y)
 		var side := Vector3(absf(d.y), 0, absf(d.x))
 		var along := Vector3(absf(d.x), 0, absf(d.y))
-		var mid := c + dir * 5.5  # empieza donde acaba el cuadro central
-		Body.box(f, along * 8.4 + side * 2.6 + Vector3(0, 0.02, 0), mid + Vector3(0, 0.06, 0), _mat(color))
+		# Extiende hasta +/-10,0 para cruzar el umbral sin dejar hueco entre salas vecinas.
+		var mid := c + dir * 5.65
+		Body.box(f, along * 8.7 + side * 2.6 + Vector3(0, 0.016, 0), mid + Vector3(0, 0.066, 0), _mat(color))
 		for s in [-1.0, 1.0]:
-			Body.box(f, along * 8.4 + side * 0.14 + Vector3(0, 0.03, 0), mid + side * s * 1.18 + Vector3(0, 0.067, 0), edge)
-	Body.box(f, Vector3(2.6, 0.02, 2.6), c + Vector3(0, 0.06, 0), _mat(color.darkened(0.15)))
+			Body.box(f, along * 8.7 + side * 0.14 + Vector3(0, 0.022, 0), mid + side * s * 1.18 + Vector3(0, 0.075, 0), edge)
+	Body.box(f, Vector3(2.6, 0.018, 2.6), c + Vector3(0, 0.068, 0), _mat(color.darkened(0.15)))
 
 
 # --- paredes ---
@@ -106,31 +152,41 @@ func _carpet(c: Vector3, info: Dictionary, color: Color) -> void:
 func _walls(cell: Vector2i, info: Dictionary, c: Vector3, r: RandomNumberGenerator) -> void:
 	for d in MapGen.DIRS:
 		if d.y == 1:
-			continue  # las del sur son bajas
+			continue  # las del sur son bajas o pertenecen a la sala vecina
 		var dir := Vector3(d.x, 0, d.y)
 		var along := Vector3(absf(d.y), 0, absf(d.x))
 		var inward := atan2(float(-d.x), float(-d.y))
-		var face := c + dir * WALL
+		var inner := _wall_dist(cell, d)
+		var face := c + dir * inner
 		if d.x != 0:  # estandartes también en los costados
 			for s in [-1.0, 1.0]:
-				f._piece(f.banner, face + along * s * 6.2 + Vector3(0, -0.2, 0), inward, Vector3(0.85, 0.85, 0.85))
+				f._piece(f.banner, c + dir * (inner + 0.24) + along * s * 6.2 + Vector3(0, -0.2, 0), inward, Vector3(0.85, 0.85, 0.85))
 		for s in [-1.0, 1.0]:
 			var roll := r.randf()
-			var spot: Vector3 = face + along * s * r.randf_range(7.4, 8.4)
 			if roll < 0.3:
-				_chain(spot + Vector3(0, 3.2, 0) - dir * 0.1, r.randi_range(5, 9))
+				var spot: Vector3 = face + along * s * r.randf_range(7.4, 8.4)
+				_chain(spot + Vector3(0, 3.2, 0) - dir * 0.12, r.randi_range(5, 9))
 			elif roll < 0.5:
-				f._piece("sword_shield", face + along * s * 5.2 + Vector3(0, 1.3, 0) - dir * 0.05, inward, Vector3(0.6, 0.6, 0.6))
+				# Separado del estandarte (en +/-6,0..6,2) para que no se atraviesen.
+				f._piece("sword_shield", face + along * s * 8.0 + Vector3(0, 1.35, 0) - dir * 0.08, inward, Vector3(0.55, 0.55, 0.55))
 		# Saeteras con luz fría de fuera.
 		if d.y == -1 and not info["doors"].has(d):
-			var glow := _mat([Color(0.5, 0.62, 0.95), Color(0.35, 0.9, 0.6), Color(1.0, 0.45, 0.12), Color(0.7, 0.55, 1.0)][theme], 1.6)
-			for x in [-2.2, 0.0, 2.2]:
-				Body.box(f, Vector3(0.28, 1.15, 0.06), face + Vector3(x, 2.3, 0.02), glow)
-				Body.box(f, Vector3(0.62, 0.14, 0.14), face + Vector3(x, 1.65, 0.05), _mat(Color(0.16, 0.14, 0.14)))
-	# Telarañas en un par de esquinas.
+			var glow := _mat([
+				Color(0.5, 0.62, 0.95), Color(0.35, 0.9, 0.6), Color(1.0, 0.45, 0.12),
+				Color(0.35, 0.72, 0.35), Color(0.35, 0.72, 1.0), Color(0.7, 0.55, 1.0)
+			][theme], 1.2)
+			var xs: Array = [-2.6, 2.6] if info["type"] == "trono" else [-2.2, 0.0, 2.2]
+			for x in xs:
+				Body.box(f, Vector3(0.26, 1.1, 0.06), face - dir * 0.07 + Vector3(x, 2.3, 0), glow)
+				Body.box(f, Vector3(0.56, 0.12, 0.14), face - dir * 0.09 + Vector3(x, 1.69, 0), _mat(Color(0.16, 0.14, 0.14)))
+	# Telarañas pegadas a las esquinas interiores de los muros.
 	for i in 4:
-		if r.randf() < [0.2, 0.75, 0.15, 0.4][theme]:
-			_web(c + Vector3(CORNERS[i].x, 3.0, CORNERS[i].z) * Vector3(1.1, 1, 1.1), CORNERS[i])
+		if r.randf() < [0.2, 0.75, 0.15, 0.28, 0.08, 0.4][theme]:
+			var corner: Vector3 = CORNERS[i]
+			var dx := Vector2i(int(signf(corner.x)), 0)
+			var dz := Vector2i(0, int(signf(corner.z)))
+			var web_at := c + Vector3(signf(corner.x) * (_wall_dist(cell, dx) - 0.08), 3.05, signf(corner.z) * (_wall_dist(cell, dz) - 0.08))
+			_web(web_at, corner)
 
 
 func _chain(top: Vector3, links: int) -> void:
@@ -172,6 +228,8 @@ func _web(at: Vector3, corner: Vector3) -> void:
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	node.material_override = mat
 	node.position = at
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visibility_range_end = 26.0
 	f.add_child(node)
 
 
@@ -238,7 +296,10 @@ func _flames(cell: Vector2i, at: Vector3, color: Color, amount: int, width: floa
 
 
 func _fire_color() -> Color:
-	return [Color(1.0, 0.5, 0.1), Color(0.3, 1.0, 0.45), Color(1.0, 0.3, 0.05), Color(0.7, 0.45, 1.0)][theme]
+	return [
+		Color(1.0, 0.5, 0.1), Color(0.3, 1.0, 0.45), Color(1.0, 0.3, 0.05),
+		Color(0.38, 0.78, 0.32), Color(0.4, 0.72, 1.0), Color(0.7, 0.45, 1.0)
+	][theme]
 
 
 func _brazier(cell: Vector2i, at: Vector3) -> void:
@@ -263,7 +324,10 @@ func _candles(cell: Vector2i, at: Vector3, r: RandomNumberGenerator, lit: bool) 
 
 ## Guardias de piedra: antiguos caídos de la fortaleza.
 func _statue(at: Vector3, yaw: float, r: RandomNumberGenerator) -> void:
-	var stone := _mat([Color(0.3, 0.29, 0.28), Color(0.25, 0.31, 0.27), Color(0.2, 0.17, 0.17), Color(0.3, 0.27, 0.36)][theme])
+	var stone := _mat([
+		Color(0.3, 0.29, 0.28), Color(0.25, 0.31, 0.27), Color(0.2, 0.17, 0.17),
+		Color(0.2, 0.27, 0.2), Color(0.31, 0.38, 0.44), Color(0.3, 0.27, 0.36)
+	][theme])
 	f._solid(at + Vector3(0, 1.1, 0), Vector3(1.2, 2.2, 1.2))
 	Body.box(f, Vector3(1.25, 0.5, 1.25), at + Vector3(0, 0.25, 0), stone)
 	Body.box(f, Vector3(1.0, 0.14, 1.0), at + Vector3(0, 0.57, 0), stone)
@@ -318,10 +382,10 @@ func _throne(cell: Vector2i, c: Vector3) -> void:
 	var stone := _mat(Color(0.14, 0.12, 0.14))
 	var gold := _mat(Color(0.75, 0.55, 0.18), 0.25)
 	var cloth := _mat(Color(0.35, 0.04, 0.05))
-	# Alfombra larga desde la entrada hasta el trono.
-	Body.box(f, Vector3(3.4, 0.02, 16.0), c + Vector3(0, 0.06, 0.6), cloth)
+	# Alfombra larga desde la entrada hasta el trono (cruza el umbral hasta +10,0).
+	Body.box(f, Vector3(3.4, 0.016, 17.6), c + Vector3(0, 0.066, 1.2), cloth)
 	for x in [-1.55, 1.55]:
-		Body.box(f, Vector3(0.18, 0.03, 16.0), c + Vector3(x, 0.067, 0.6), gold)
+		Body.box(f, Vector3(0.18, 0.022, 17.6), c + Vector3(x, 0.075, 1.2), gold)
 	var back := c + Vector3(0, 0, -8.3)
 	Body.box(f, Vector3(4.6, 0.3, 2.4), back + Vector3(0, 0.15, 0), stone)
 	f._solid(back + Vector3(0, 1.2, -0.3), Vector3(2.4, 2.4, 1.6))
@@ -343,16 +407,17 @@ func _throne(cell: Vector2i, c: Vector3) -> void:
 func _theme_touch(cell: Vector2i, type: String, c: Vector3, r: RandomNumberGenerator) -> void:
 	match theme:
 		0:  # murallas viejas: musgo y hierbajos
-			var moss := _mat(Color(0.18, 0.3, 0.12, 0.6))
+			var moss := _mat(Color(0.18, 0.3, 0.12, 0.6), 0.0, 1)
 			for i in 7:
-				_patch(c + _near_wall(r), r.randf_range(0.5, 1.3), moss)
+				_patch(c + _near_wall(r), r.randf_range(0.5, 1.3), moss, i)
 			var leaf := PrismMesh.new()
 			leaf.size = Vector3(0.09, 0.3, 0.05)
-			_many(leaf, _mat(Color(0.24, 0.36, 0.13)), c, r, 36, 0.13, 0.7, 1.5)
+			_many(leaf, _mat(Color(0.24, 0.36, 0.13)), c, r, 36, 0.16, 0.7, 1.5, false, true, type == "trono")
 		1:  # catacumbas: nichos, sarcófagos y fuegos fatuos
 			for s in [-1.0, 1.0]:
 				if r.randf() < 0.6 and type != "trono":
-					_coffin(c + Vector3(s * 8.6, 0, 6.45 * (1.0 if r.randf() < 0.5 else -1.0)))  # entre jarrones y esquina
+					var dir := Vector2i(int(s), 0)
+					_coffin(c + Vector3(s * (_wall_dist(cell, dir) - 0.65), 0, 4.6 * (1.0 if r.randf() < 0.5 else -1.0)))
 			_flames(cell, c + Vector3(0, 0.4, 0), Color(0.35, 1.0, 0.55), 10, 7.5, 0.5, 3.5)
 		2:  # la forja: grietas de lava, yunques y chispas
 			var lava := _mat(Color(1.0, 0.32, 0.03), 2.0)
@@ -360,31 +425,127 @@ func _theme_touch(cell: Vector2i, type: String, c: Vector3, r: RandomNumberGener
 				var at := c + _near_wall(r)
 				var yaw := r.randf() * 360.0
 				for step in 3:
-					Body.box(f, Vector3(0.09, 0.02, r.randf_range(0.4, 0.9)), at + Vector3(step * 0.2, 0.055, step * 0.35), lava,
-						Vector3(0, yaw + step * r.randf_range(-35, 35), 0))
+					var h := 0.060 + i * 0.0012 + step * 0.0003
+					Body.box(f, Vector3(0.09, 0.016, r.randf_range(0.4, 0.85)), at + Vector3(step * 0.18, h, step * 0.25), lava,
+						Vector3(0, yaw + step * r.randf_range(-35, 35), 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if r.randf() < 0.4 and type != "trono":
 				_anvil(c + Vector3(8.4 * (1.0 if r.randf() < 0.5 else -1.0), 0, 6.4))
 			_flames(cell, c + Vector3(0, 0.1, 0), Color(1.0, 0.45, 0.05), 18, 8.0, 1.1, 2.6)
-		_:  # trono de ceniza: cristales y ceniza amontonada
+		3:  # el pantano podrido: agua estancada, juncos y raíces
+			var water := _mat(Color(0.18, 0.34, 0.12, 0.72), 0.0, 1)
+			for i in 5:
+				_patch(c + _near_wall(r), r.randf_range(0.65, 1.4), water, i)
+			var reed := BoxMesh.new()
+			reed.size = Vector3(0.055, 0.55, 0.055)
+			_many_near_wall(reed, _mat(Color(0.25, 0.34, 0.11)), c, r, 18, 0.28, 0.7, 1.35)
+			var mushroom := SphereMesh.new()
+			mushroom.radius = 0.12
+			mushroom.height = 0.12
+			_many_near_wall(mushroom, _mat(Color(0.62, 0.92, 0.28), 1.8), c, r, 8, 0.14, 0.7, 1.25)
+			var root_mat := _mat(Color(0.19, 0.15, 0.1))
+			for i in 3:
+				var at := c + _near_wall(r)
+				var along_x := absf(at.x - c.x) < absf(at.z - c.z)
+				var root_size := Vector3(0.12, 0.16, 1.25) if along_x else Vector3(1.25, 0.16, 0.12)
+				for branch in 3:
+					var offset := Vector3(r.randf_range(-0.35, 0.35), 0.08, r.randf_range(-0.35, 0.35))
+					Body.box(f, root_size * Vector3(r.randf_range(0.8, 1.2), 1.0, 1.0), at + offset, root_mat,
+						Vector3(r.randf_range(-8, 8), r.randf_range(-35, 35), r.randf_range(-8, 8)))
+			_ambient_particles(cell, c + Vector3(0, 0.18, 0), Color(0.48, 0.68, 0.35, 0.2), 9,
+				Vector3(7.0, 0.16, 7.0), Vector3(0.0, 0.2, 0.0), 160.0, 0.02, 0.08, Vector3.ZERO, 5.0, Vector3(0.3, 0.09, 0.16))
+		4:  # las cumbres heladas: nieve, hielo y escarcha
+			var snow := _mat(Color(0.78, 0.88, 0.95, 0.78), 0.0, 1)
+			for i in 8:
+				_patch(c + _near_wall(r), r.randf_range(0.7, 1.5), snow, i)
+			var ice := PrismMesh.new()
+			ice.size = Vector3(0.28, 0.9, 0.28)
+			_many_near_wall(ice, _mat(Color(0.35, 0.72, 0.95), 0.55), c, r, 9, 0.42, 0.55, 1.15)
+			# Carámbanos colgados del borde superior interior de los muros (las salas no tienen techo).
+			var icicle := CylinderMesh.new()
+			icicle.bottom_radius = 0.09
+			icicle.top_radius = 0.015
+			icicle.height = 0.55
+			var icicle_places: Array = []
+			for d in MapGen.DIRS:
+				if d.y == 1:
+					continue
+				var dir := Vector3(d.x, 0, d.y)
+				var along := Vector3(absf(d.y), 0, absf(d.x))
+				var face := c + dir * (_wall_dist(cell, d) - 0.12)
+				for k in 3:
+					var s := -1.0 if k == 0 else (1.0 if k == 1 else (1.0 if r.randf() < 0.5 else -1.0))
+					var dist := r.randf_range(3.0, 8.2)
+					icicle_places.append(face + along * s * dist + Vector3(0, 3.05, 0))
+			var icicles := MultiMesh.new()
+			icicles.transform_format = MultiMesh.TRANSFORM_3D
+			icicles.mesh = icicle
+			icicles.instance_count = icicle_places.size()
+			for i in icicle_places.size():
+				var basis := Basis(Vector3.UP, r.randf() * TAU) * Basis(Vector3.RIGHT, PI)
+				icicles.set_instance_transform(i, Transform3D(basis.scaled(Vector3.ONE * r.randf_range(0.6, 1.05)), icicle_places[i]))
+			var icicle_node := MultiMeshInstance3D.new()
+			icicle_node.multimesh = icicles
+			icicle_node.material_override = _mat(Color(0.64, 0.82, 0.91, 0.88), 0.15)
+			icicle_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			f.add_child(icicle_node)
+			var rock_mat := _mat(Color(0.28, 0.34, 0.37))
+			var frost := _mat(Color(0.72, 0.86, 0.91))
+			for i in 4:
+				var at := c + _near_wall(r)
+				Body.box(f, Vector3(0.48, 0.3, 0.4), at + Vector3(0, 0.15, 0), rock_mat,
+					Vector3(r.randf_range(-12, 12), r.randf() * 180, r.randf_range(-12, 12))).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				Body.box(f, Vector3(0.34, 0.045, 0.27), at + Vector3(0, 0.32, 0), frost,
+					Vector3(0, r.randf() * 180, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_ambient_particles(cell, c + Vector3(0, 3.0, 0), Color(0.82, 0.92, 1.0, 0.95), 20,
+				Vector3(7.0, 1.8, 7.0), Vector3(0.0, -1.0, 0.0), 12.0, 0.12, 0.34, Vector3(0.0, -0.08, 0.0), 5.0, Vector3(0.045, 0.045, 0.045))
+		5:  # trono de ceniza: cristales y ceniza amontonada
 			var crystal := _mat(Color(0.62, 0.42, 1.0), 1.6)
 			for i in 5:
 				var at := c + _near_wall(r)
 				for k in 3:
 					Body.box(f, Vector3(0.14, r.randf_range(0.35, 1.0), 0.14), at + Vector3(k * 0.18 - 0.18, 0.25, r.randf_range(-0.2, 0.2)), crystal,
 						Vector3(r.randf_range(-22, 22), r.randf() * 90, r.randf_range(-22, 22)))
+			var ash_mat := _mat(Color(0.5, 0.47, 0.52, 0.5), 0.0, 1)
 			for i in 6:
-				_patch(c + _near_wall(r), r.randf_range(0.6, 1.6), _mat(Color(0.5, 0.47, 0.52, 0.5)))
+				_patch(c + _near_wall(r), r.randf_range(0.6, 1.6), ash_mat, i)
 			_flames(cell, c + Vector3(0, 0.3, 0), Color(0.72, 0.55, 1.0), 12, 8.0, 0.6, 3.5)
 
 
-## Un punto pegado a una pared, lejos de los pasos entre puertas.
+func _ambient_particles(cell: Vector2i, at: Vector3, color: Color, amount: int, extents: Vector3,
+		direction: Vector3, spread: float, velocity_min: float, velocity_max: float, gravity: Vector3, life: float, size: Vector3) -> void:
+	var particles := CPUParticles3D.new()
+	particles.amount = amount
+	particles.lifetime = life
+	particles.preprocess = life
+	particles.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	particles.emission_box_extents = extents
+	particles.direction = direction
+	particles.spread = spread
+	particles.gravity = gravity
+	particles.initial_velocity_min = velocity_min
+	particles.initial_velocity_max = velocity_max
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	particles.mesh = mesh
+	var material := _mat(color)
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	particles.material_override = material
+	particles.position = at
+	particles.visible = false
+	f.add_child(particles)
+	if not f.effects.has(cell):
+		f.effects[cell] = []
+	f.effects[cell].append(particles)
+
+
+## Un punto pegado a una pared, lejos de los pasos entre puertas y esquinas ocupadas.
 func _near_wall(r: RandomNumberGenerator) -> Vector3:
-	var far := r.randf_range(8.0, 9.0) * (1.0 if r.randf() < 0.5 else -1.0)
-	var along := r.randf_range(3.2, 8.6) * (1.0 if r.randf() < 0.5 else -1.0)
+	var far := r.randf_range(7.2, 8.4) * (1.0 if r.randf() < 0.5 else -1.0)
+	var along := r.randf_range(3.2, 7.6) * (1.0 if r.randf() < 0.5 else -1.0)
 	return Vector3(far, 0, along) if r.randf() < 0.5 else Vector3(along, 0, far)
 
 
-func _patch(at: Vector3, radius: float, mat: Material) -> void:
+func _patch(at: Vector3, radius: float, mat: Material, layer := 0) -> void:
 	var mesh := CylinderMesh.new()
 	mesh.top_radius = radius
 	mesh.bottom_radius = radius
@@ -393,8 +554,9 @@ func _patch(at: Vector3, radius: float, mat: Material) -> void:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
 	node.material_override = mat
-	node.position = at + Vector3(0, 0.056, 0)
+	node.position = at + Vector3(0, 0.056 + (layer % 8) * 0.002, 0)
 	node.scale.z = 0.7
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.add_child(node)
 
 
@@ -426,16 +588,26 @@ func outside(map: Dictionary) -> void:
 		high = high.max(c)
 	var span := high - low + Vector3(90, 0, 90)
 	Body.box(f, Vector3(span.x, 0.2, span.z), (low + high) / 2.0 + Vector3(0, -1.2, 0),
-		_mat([Color(0.045, 0.04, 0.038), Color(0.02, 0.045, 0.033), Color(0.06, 0.02, 0.012), Color(0.04, 0.032, 0.062)][theme]))
+		_mat([
+			Color(0.045, 0.04, 0.038), Color(0.02, 0.045, 0.033), Color(0.06, 0.02, 0.012),
+			Color(0.025, 0.045, 0.02), Color(0.52, 0.62, 0.68), Color(0.04, 0.032, 0.062)
+		][theme]))
 	var r := SeedUtil.rng("fuera", str(map["rooms"].size()) + str(map["boss"]))
-	var rock := _mat([Color(0.14, 0.13, 0.13), Color(0.09, 0.14, 0.11), Color(0.13, 0.08, 0.07), Color(0.13, 0.11, 0.18)][theme])
+	var rock := _mat([
+		Color(0.14, 0.13, 0.13), Color(0.09, 0.14, 0.11), Color(0.13, 0.08, 0.07),
+		Color(0.08, 0.13, 0.07), Color(0.28, 0.36, 0.42), Color(0.13, 0.11, 0.18)
+	][theme])
 	for cell in map["rooms"]:
 		for d in MapGen.DIRS:
 			if map["rooms"].has(cell + d):
 				continue
 			var c: Vector3 = f.center(cell) + Vector3(d.x, 0, d.y) * r.randf_range(13.0, 17.0) + Vector3(absf(d.y), 0, absf(d.x)) * r.randf_range(-8.0, 8.0)
 			var height := r.randf_range(2.0, 7.0) * (0.35 if d.y == 1 else 1.0)
-			Body.box(f, Vector3(r.randf_range(2.0, 4.5), height, r.randf_range(2.0, 4.5)), c + Vector3(0, height / 2.0 - 1.2, 0), rock,
-				Vector3(0, r.randf() * 90, r.randf_range(-6, 6)))
+			var size := Vector3(r.randf_range(2.0, 4.5), height, r.randf_range(2.0, 4.5))
+			var tower := Node3D.new()
+			tower.position = c + Vector3(0, height / 2.0 - 1.2, 0)
+			tower.rotation_degrees = Vector3(0, r.randf() * 90, r.randf_range(-6, 6))
+			f.add_child(tower)
+			Body.box(tower, size, Vector3.ZERO, rock)
 			if r.randf() < 0.25 and d.y != 1:
-				Body.box(f, Vector3(0.3, 0.55, 0.05), c + Vector3(0, height * 0.6, 2.4), _mat(_fire_color(), 1.8))
+				Body.box(tower, Vector3(0.3, 0.55, 0.05), Vector3(0, height * 0.12, size.z / 2.0 + 0.03), _mat(_fire_color(), 1.8))

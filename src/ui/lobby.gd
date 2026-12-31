@@ -21,6 +21,10 @@ var _room_stamp := ""
 var _refresh_t := 0.0
 var _manual_box: VBoxContainer
 var _manual_open := false
+var mode := "cooperativo"
+var mode_label: Label
+var start_button: Button
+var resume_button: Button
 
 
 func _ready() -> void:
@@ -32,8 +36,10 @@ func _ready() -> void:
 		net.lobby_changed.connect(_on_lobby_changed)
 		net.invite_ready.connect(_on_invite_ready)
 	if net and net.role == "anfitrion":
+		mode = net.room_mode
 		show_host()
 	elif net and net.role == "invitado":
+		mode = net.room_mode
 		show_wait()
 	else:
 		show_home()
@@ -62,7 +68,7 @@ func show_home() -> void:
 
 func show_host() -> void:
 	page = "anfitrion"
-	var body := _build_base("Tu sala", "Comparte la invitación y espera a tu equipo.")
+	var body := _build_base("Tu sala", "Comparte la invitación y espera a tu equipo. El anfitrión elige el modo.")
 	var invitation_card := _card()
 	var invite_stack := VBoxContainer.new()
 	invite_stack.add_theme_constant_override("separation", 8)
@@ -85,6 +91,19 @@ func show_host() -> void:
 	_roster_grid.add_theme_constant_override("h_separation", 12)
 	_roster_grid.add_theme_constant_override("v_separation", 12)
 	body.add_child(_roster_grid)
+	var mode_row := HBoxContainer.new()
+	mode_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	mode_row.add_theme_constant_override("separation", 12)
+	mode_label = Style.label("Modo:", 18, Style.BONE, true)
+	mode_row.add_child(mode_label)
+	var mode_picker := OptionButton.new()
+	mode_picker.add_item("Cooperativo", 0)
+	mode_picker.add_item("PvP · todos contra todos", 1)
+	mode_picker.select(1 if mode == "pvp" else 0)
+	mode_picker.item_selected.connect(_set_mode)
+	mode_picker.disabled = not net or net.role != "anfitrion"
+	mode_row.add_child(mode_picker)
+	body.add_child(mode_row)
 	_ping_label = Style.label("Ping: —", 14, Style.DIM)
 	_ping_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	body.add_child(_ping_label)
@@ -94,13 +113,13 @@ func show_host() -> void:
 	var actions := HBoxContainer.new()
 	actions.alignment = BoxContainer.ALIGNMENT_CENTER
 	actions.add_theme_constant_override("separation", 12)
-	var begin := _button("Empezar asalto", func(): _request_start(false))
-	begin.custom_minimum_size = Vector2(220, 50)
-	actions.add_child(begin)
-	if can_resume:
-		var resume := _button("Continuar asalto guardado", func(): _request_start(true))
-		resume.custom_minimum_size = Vector2(280, 50)
-		actions.add_child(resume)
+	start_button = _button("Empezar PvP" if mode == "pvp" else "Empezar asalto", func(): _request_start(false))
+	start_button.custom_minimum_size = Vector2(220, 50)
+	actions.add_child(start_button)
+	if can_resume and mode != "pvp":
+		resume_button = _button("Continuar asalto guardado", func(): _request_start(true))
+		resume_button.custom_minimum_size = Vector2(280, 50)
+		actions.add_child(resume_button)
 	var close_button := _button("Cerrar sala", _leave)
 	close_button.custom_minimum_size = Vector2(160, 50)
 	actions.add_child(close_button)
@@ -164,7 +183,8 @@ func show_join() -> void:
 
 func show_wait() -> void:
 	page = "espera"
-	var body := _build_base("Sala de espera", "El equipo se prepara para el próximo asalto.")
+	mode = net.room_mode if net else "cooperativo"
+	var body := _build_base("Sala de espera", "Modo: %s. El anfitrión decide cuándo empezar." % ("PvP" if mode == "pvp" else "Cooperativo"))
 	_roster_grid = GridContainer.new()
 	_roster_grid.columns = 4
 	_roster_grid.add_theme_constant_override("h_separation", 12)
@@ -173,6 +193,7 @@ func show_wait() -> void:
 	var message := Style.label("Está en un asalto: entrarás en el siguiente" if net and net.in_run() else "El anfitrión empieza cuando quiera", 20, Style.BONE, true)
 	message.name = "WaitMessage"
 	message.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mode_label = message
 	body.add_child(message)
 	_ping_label = Style.label("Ping: —", 14, Style.DIM)
 	_ping_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -276,7 +297,24 @@ func _create_room() -> void:
 	if not net:
 		return
 	if net.host():
+		mode = net.room_mode
 		show_host()
+
+
+func _set_mode(index: int) -> void:
+	var requested := "pvp" if index == 1 else "cooperativo"
+	if not net or not net.set_room_mode(requested):
+		return
+	mode = requested
+	if is_instance_valid(start_button):
+		start_button.text = "Empezar PvP" if mode == "pvp" else "Empezar asalto"
+	if is_instance_valid(resume_button):
+		resume_button.visible = mode != "pvp"
+	if mode == "pvp" and is_instance_valid(mode_label):
+		mode_label.text = "Modo: PvP (todos contra todos)"
+	elif is_instance_valid(mode_label):
+		mode_label.text = "Modo: Cooperativo"
+	_refresh_roster()
 
 
 func _copy_invite() -> void:
@@ -331,6 +369,9 @@ func _toggle_manual() -> void:
 
 func _request_start(resume: bool) -> void:
 	if net and net.role == "anfitrion":
+		if mode == "pvp" and net.roster().size() < 2:
+			_on_status("PvP necesita al menos dos jugadores.")
+			return
 		start_requested.emit(resume)
 
 
@@ -349,6 +390,8 @@ func _refresh_invite() -> void:
 func _refresh_roster() -> void:
 	if not is_instance_valid(_roster_grid) or not net:
 		return
+	if page == "espera" and is_instance_valid(mode_label):
+		mode_label.text = "Modo: %s. El anfitrión decide cuándo empezar." % ("PvP" if net.room_mode == "pvp" else "Cooperativo")
 	for child in _roster_grid.get_children():
 		child.queue_free()
 	for player_slot in 4:
@@ -376,6 +419,8 @@ func _refresh_roster() -> void:
 			stack.add_child(kick_button)
 	if is_instance_valid(_ping_label):
 		_refresh_ping()
+	if is_instance_valid(start_button):
+		start_button.disabled = mode == "pvp" and net.roster().size() < 2
 
 
 func _refresh_ping() -> void:
@@ -402,7 +447,8 @@ func _refresh_rooms() -> void:
 		_room_list.add_child(empty)
 		return
 	for room in rooms:
-		var label := "%s  ·  %d/4%s" % [room["nombre"], room["jugadores"], "  ·  En asalto" if room["en_partida"] else ""]
+		var room_mode: String = "PvP" if room.get("modo", "cooperativo") == "pvp" else "Cooperativo"
+		var label := "%s  ·  %s  ·  %d/4%s" % [room["nombre"], room_mode, room["jugadores"], "  ·  En asalto" if room["en_partida"] else ""]
 		var compatible: bool = room["version"] == Updater.current()
 		if not compatible:
 			label += "  ·  Versión distinta"
@@ -429,6 +475,8 @@ func _on_lobby_changed(_players: Array) -> void:
 	_refresh_roster()
 	_refresh_invite()
 	_refresh_ping()
+	if is_instance_valid(start_button):
+		start_button.disabled = mode == "pvp" and net.roster().size() < 2
 
 
 func _on_invite_ready(_text: String) -> void:

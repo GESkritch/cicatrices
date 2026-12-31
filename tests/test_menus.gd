@@ -31,10 +31,23 @@ func _physics_process(_delta: float) -> bool:
 			main.show_lobby()
 			main.show_forge(main.show_main)
 			main.show_main()
+			main.show_controls(main.show_main)
+			assert(main.screen == "controles")
+			main.show_achievements(main.show_main)
+			assert(main.screen == "logros")
+			main.chronicle.data["nivel"] = 3
+			main.show_pacts(main.show_main)
+			assert(main.screen == "pactos")
+			main.show_main()
 		11:
 			main.start("menu", false)
 		20:
 			main.pause()
+		21:
+			main.show_combos(main.pause)
+			assert(main.screen == "combos")
+			main.show_boons(main.pause)
+			assert(main.screen == "mis_mejoras")
 		25:
 			main.unpause()
 		30:

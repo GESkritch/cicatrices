@@ -1,33 +1,43 @@
-## Cómo cambia la fortaleza con el nivel de campaña: más dura, enemigos nuevos y más por desbloquear.
-## Lógica pura (sin 3D), fácil de probar y de ajustar.
+## Cómo cambia la fortaleza con el nivel de campaña y con cuántos juegan: más dura,
+## enemigos nuevos y más por desbloquear. Lógica pura (sin 3D), fácil de probar y de ajustar.
 extends RefCounted
 
 const Foes = preload("res://src/core/foes.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 const Boons = preload("res://src/core/boons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
+const EnemyGen = preload("res://src/core/enemy_gen.gd")
 
-const FINAL := 10  # hasta aquí cada nivel trae algo nuevo; después sigue subiendo
+const FINAL := 30  # hasta aquí cada nivel trae algo nuevo; después sigue sin fin
 
-## Cada tres niveles cambia el ambiente.
+## Cada cinco niveles cambia el ambiente.
 const THEMES := [
 	{"nombre": "Las Murallas", "niebla": Color(0.1, 0.085, 0.075), "ambiente": Color(0.5, 0.47, 0.5), "antorcha": Color(1.0, 0.6, 0.25), "luna": Color(0.82, 0.8, 0.82)},
 	{"nombre": "Las Catacumbas", "niebla": Color(0.04, 0.11, 0.08), "ambiente": Color(0.4, 0.55, 0.47), "antorcha": Color(0.45, 0.95, 0.6), "luna": Color(0.65, 0.9, 0.75)},
 	{"nombre": "La Forja Negra", "niebla": Color(0.17, 0.05, 0.02), "ambiente": Color(0.62, 0.42, 0.36), "antorcha": Color(1.0, 0.36, 0.1), "luna": Color(1.0, 0.68, 0.55)},
+	{"nombre": "El Pantano Podrido", "niebla": Color(0.08, 0.1, 0.03), "ambiente": Color(0.5, 0.55, 0.36), "antorcha": Color(0.75, 0.95, 0.3), "luna": Color(0.8, 0.88, 0.6)},
+	{"nombre": "Las Cumbres Heladas", "niebla": Color(0.1, 0.13, 0.18), "ambiente": Color(0.55, 0.66, 0.82), "antorcha": Color(0.55, 0.8, 1.0), "luna": Color(0.8, 0.9, 1.0)},
 	{"nombre": "El Trono de Ceniza", "niebla": Color(0.09, 0.07, 0.14), "ambiente": Color(0.55, 0.52, 0.7), "antorcha": Color(0.75, 0.6, 1.0), "luna": Color(0.82, 0.8, 1.0)},
 ]
 
-## Ataques del comandante y desde qué nivel los conoce.
-const BOSS_ATTACKS := {"barrido": 1, "salto": 1, "embestida": 2, "lluvia": 3, "ola": 5, "mazazos": 7}
-const BOSS_NAMES := {"embestida": "Embestida", "lluvia": "Lluvia de ceniza", "ola": "Ola de ceniza", "mazazos": "Tres mazazos"}
+## Ataques del comandante y desde qué nivel los conoce. "marca" solo sale con compañeros.
+const BOSS_ATTACKS := {"barrido": 1, "salto": 1, "embestida": 2, "lluvia": 3, "ola": 5, "mazazos": 7,
+	"cruz": 11, "tormenta": 16, "vortice": 21}
+const BOSS_NAMES := {"barrido": "Torbellino", "salto": "Aplastamiento", "embestida": "Embestida", "lluvia": "Lluvia de ceniza",
+	"ola": "Ola de ceniza", "mazazos": "Tres mazazos", "cruz": "Cruz de fuego", "tormenta": "Tormenta de ceniza", "vortice": "Vórtice"}
+
+## Bestias legendarias que se cazan en su guarida cada cinco niveles.
+const HUNTS := {5: "oso", 10: "jabali", 15: "arana", 20: "lobo", 25: "serpiente", 30: "cuervo"}
+const HUNT_NAMES := {"oso": "El Viejo Oso", "jabali": "Colmillo de Hierro", "arana": "La Tejedora", "lobo": "El Alfa Gris",
+	"serpiente": "La Sierpe Ancestral", "cuervo": "El Cuervo de Ceniza"}
 
 
 static func hp(level: int) -> float:
-	return 1.0 + 0.11 * (level - 1)
+	return 1.0 + 0.11 * minf(level - 1, 9) + 0.06 * maxf(level - 10, 0)
 
 
 static func damage(level: int) -> float:
-	return 1.0 + 0.075 * (level - 1)
+	return 1.0 + 0.075 * minf(level - 1, 9) + 0.035 * maxf(level - 10, 0)
 
 
 static func speed(level: int) -> float:
@@ -35,94 +45,157 @@ static func speed(level: int) -> float:
 
 
 static func aggression(level: int) -> float:
-	return 1.0 + minf(0.045 * (level - 1), 0.5)
+	return 1.0 + minf(0.045 * (level - 1), 0.55)
 
 
 ## Cuánto avisa en rojo un soldado antes de pegar (cada vez menos).
 static func warning(level: int) -> float:
-	return maxf(1.45 - 0.035 * (level - 1), 1.1)
+	return maxf(1.4 - 0.035 * (level - 1), 1.08)
 
 
 ## Cuántos enemigos pueden atacar a la vez, además de uno por jugador.
 static func attackers(level: int) -> int:
-	return 1 if level < 5 else 2
+	if level < 3:
+		return 1
+	return 2 if level < 12 else 3
 
 
 ## Guardias por sala: [mínimo, máximo].
 static func guards(level: int) -> Array:
 	if level <= 1:
-		return [1, 2]
-	if level <= 3:
 		return [2, 2]
-	if level <= 5:
+	if level <= 8:
 		return [2, 3]
-	return [2, 3] if level <= 8 else [3, 4]
+	return [3, 4]
 
 
-static func captains(level: int) -> int:
-	return clampi(2 + level / 2, 2, 4)
+static func captains(level: int, players := 1) -> int:
+	return clampi(2 + level / 4, 2, 7) + [0, 0, 1, 1, 2][clampi(players, 1, 4)]
 
 
-static func affix_chance(level: int) -> float:
-	return 0.0 if level < 3 else minf(0.1 + 0.04 * (level - 3), 0.45)
+## Cuántos capitanes vivos guarda la crónica.
+static func roster(level: int) -> int:
+	return clampi(6 + level / 2, 6, 18)
+
+
+static func affix_chance(level: int, players := 1) -> float:
+	if level < 3:
+		return 0.0
+	return minf(0.08 + 0.022 * (level - 3), 0.45) + 0.06 * (players - 1)
 
 
 static func affix_count(level: int) -> int:
-	return 2 if level >= 9 else 1
+	if level < 10:
+		return 1
+	return 2 if level < 24 else 3
 
 
 ## Salas del camino principal: [mínimo, máximo].
 static func path_rooms(level: int) -> Array:
 	if level <= 1:
-		return [5, 6]
-	if level <= 3:
 		return [6, 7]
-	return [7, 8] if level <= 6 else [8, 9]
+	if level <= 3:
+		return [7, 8]
+	if level <= 7:
+		return [8, 9]
+	return [9, 11] if level <= 15 else [10, 12]
 
 
 static func branches(level: int) -> Array:
 	if level <= 1:
-		return [2, 3]
-	return [3, 4] if level <= 4 else [4, 5]
+		return [3, 4]
+	if level <= 5:
+		return [4, 5]
+	return [5, 6] if level <= 15 else [6, 8]
+
+
+static func theme_index(level: int) -> int:
+	return clampi((level - 1) / 5, 0, THEMES.size() - 1)
 
 
 static func theme(level: int) -> Dictionary:
-	return THEMES[clampi((level - 1) / 3, 0, THEMES.size() - 1)]
+	return THEMES[theme_index(level)]
 
 
-static func boss_attacks(level: int) -> Array:
-	return BOSS_ATTACKS.keys().filter(func(id): return BOSS_ATTACKS[id] <= level)
+static func boss_attacks(level: int, players := 1) -> Array:
+	var out: Array = BOSS_ATTACKS.keys().filter(func(id): return BOSS_ATTACKS[id] <= level)
+	if players > 1:
+		out.append("marca")
+	return out
 
 
-## Los dos primeros comandantes son para aprender: menos vida y golpes más flojos.
+## El primer comandante es para aprender: algo menos de vida y golpes.
 static func boss_strength(level: int) -> float:
-	return minf(0.78 + 0.11 * (level - 1), 1.0)
+	return minf(0.9 + 0.1 * (level - 1), 1.0)
 
 
 static func boss_warning(level: int) -> float:
-	return maxf(1.0 - 0.03 * (level - 1), 0.74)
+	return maxf(1.0 - 0.025 * (level - 1), 0.72)
 
 
-static func boss_pause(level: int) -> float:
-	return maxf(1.0 - 0.04 * (level - 1), 0.66)
+static func boss_pause(level: int, players := 1) -> float:
+	return maxf(1.0 - 0.035 * (level - 1), 0.62) * (1.0 - 0.07 * (players - 1))
 
 
-## Lo que se estrena en un nivel, en frases cortas: enemigo, desbloqueos y jefe.
+## Con compañeros, la fortaleza se pone más brava: vida y daño de todos.
+static func crowd_hp(players: int) -> float:
+	return 1.0 + 0.65 * (players - 1)
+
+
+static func crowd_damage(players: int) -> float:
+	return 1.0 + 0.08 * (players - 1)
+
+
+## La bestia legendaria de este nivel ("" si no hay): fija cada cinco niveles y,
+## desde el seis, a veces aparece otra ya conocida.
+static func hunt(level: int, roll: float) -> String:
+	if HUNTS.has(level):
+		return HUNTS[level]
+	var beasts: Array = HUNTS.values()
+	if level > FINAL:
+		return beasts[level % beasts.size()] if roll < 0.6 else ""
+	var seen: Array = HUNTS.keys().filter(func(l): return l < level)
+	if level >= 6 and not seen.is_empty() and roll < 0.18:
+		return HUNTS[seen[int(roll * 1000.0) % seen.size()]]
+	return ""
+
+
+## Lo que se estrena en un nivel, en frases cortas.
 static func news(level: int) -> Array:
 	var out: Array = []
+	if level <= 1:
+		return out
+	if theme_index(level) != theme_index(level - 1):
+		out.append("Nueva zona: %s" % theme(level)["nombre"])
 	for id in Foes.DATA:
-		if Foes.DATA[id]["nivel"] == level and level > 1:
+		if Foes.DATA[id]["nivel"] == level:
 			out.append("Nuevo enemigo: %s" % Foes.DATA[id]["nombre"])
+	if HUNTS.has(level):
+		out.append("Cacería: %s" % HUNT_NAMES[HUNTS[level]])
+	for id in Foes.AFFIXES:
+		if Foes.AFFIXES[id]["nivel"] == level:
+			out.append("Nueva rareza: %s" % Foes.AFFIXES[id]["nombre"])
+	for id in EnemyGen.DONES:
+		if EnemyGen.DONES[id][2] == level:
+			out.append("Capitanes con don nuevo: %s" % EnemyGen.DONES[id][0])
 	for id in Weapons.ORDER:
-		if Weapons.DATA[id]["nivel"] == level and level > 1:
+		if Weapons.DATA[id]["nivel"] == level:
 			out.append("Nueva arma: %s" % Weapons.DATA[id]["nombre"])
 	for id in Abilities.ORDER:
-		if Abilities.DATA[id]["nivel"] == level and level > 1:
+		if Abilities.DATA[id]["nivel"] == level:
 			out.append("Nueva habilidad: %s" % Abilities.DATA[id]["nombre"])
+	var boons: Array = []
 	for id in Boons.DATA:
-		if Boons.DATA[id][2] == level and level > 1:
-			out.append("Nueva mejora de asalto: %s" % Boons.DATA[id][0])
+		if Boons.DATA[id][2] == level:
+			boons.append(Boons.DATA[id][0])
+	if not boons.is_empty():
+		out.append("Nuevas mejoras de asalto: %s" % ", ".join(boons))
 	for id in BOSS_ATTACKS:
-		if BOSS_ATTACKS[id] == level and level > 1:
-			out.append("El comandante aprende: %s" % BOSS_NAMES.get(id, id))
+		if BOSS_ATTACKS[id] == level:
+			out.append("El comandante aprende: %s" % BOSS_NAMES[id])
+	match level:
+		2:
+			out.append("Llega el mercader. Y ojo con los cofres")
+		3:
+			out.append("Salas de desafío y pactos de ceniza")
 	return out

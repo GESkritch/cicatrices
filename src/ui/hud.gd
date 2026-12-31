@@ -10,6 +10,8 @@ const Style = preload("res://src/ui/style.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
 const Boons = preload("res://src/core/boons.gd")
 const Levels = preload("res://src/core/levels.gd")
+const Keys = preload("res://src/core/keys.gd")
+const Shop = preload("res://src/core/shop.gd")
 
 const SLOT := 54.0
 const WIDTH := 512.0  # ancho de la barra inferior
@@ -17,8 +19,11 @@ const WIDTH := 512.0  # ancho de la barra inferior
 var hp_bar
 var st_bar
 var fury_bar
+var charge_bar
 var hp_text: Label
 var weapon_name: Label
+var element_label: Label
+var move_name: Label
 var weapon_slots: Array = []
 var skill_slots: Array = []
 var flask_slot
@@ -41,6 +46,7 @@ var lines: Array = []
 var speech_t := 0.0
 var relay: Callable
 var offer_box: Control
+var offer_title: Label
 var offer_cards: Array = []
 var shown_offer: Array = []
 var hint_label: Label
@@ -53,40 +59,87 @@ var boss_bar
 var boss_lore: Label
 var banner_label: Label
 var banner_t := 0.0
+var toast_box: PanelContainer
+var toast_title: Label
+var toast_text: Label
+var toast_queue: Array = []
+var toast_busy := false
 var shown_boons := ""
 var shown_team := ""
 
 
-## Iconos de las mejoras elegidas, en fila.
+## Iconos de las mejoras elegidas, compactos y agrupando las repetidas.
 class Chips extends Control:
 	const Icons = preload("res://src/ui/icons.gd")
-	var ids: Array = []
+	const COLS := 12
+	const STEP := 24.0
+	const BOX := 21.0
+	var order: Array = []
+	var counts := {}
+
+	func set_boons(boons: Array) -> void:
+		order = []
+		counts = {}
+		for id in boons:
+			if not counts.has(id):
+				order.append(id)
+				counts[id] = 1
+			else:
+				counts[id] += 1
+		queue_redraw()
+
+	func rows() -> int:
+		return ceili(float(order.size()) / float(COLS))
 
 	func _draw() -> void:
-		for i in ids.size():
-			var box := Rect2(Vector2((i % 9) * 30, (i / 9) * 30), Vector2(26, 26))
+		var font := get_theme_default_font()
+		for i in order.size():
+			var id: String = order[i]
+			var box := Rect2(Vector2((i % COLS) * STEP, (i / COLS) * STEP), Vector2(BOX, BOX))
 			draw_rect(box, Color(0.05, 0.045, 0.05, 0.85))
 			draw_rect(box, Color(0.45, 0.85, 0.55, 0.6), false, 1.0)
-			Icons.draw(self, ids[i], box.grow(-4), Color(0.75, 1.0, 0.8))
+			Icons.draw(self, id, box.grow(-3), Color(0.75, 1.0, 0.8))
+			var count: int = counts.get(id, 1)
+			if count > 1:
+				var label := "%d" % count
+				draw_string_outline(font, Vector2(box.position.x, box.end.y - 2), label,
+					HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 1, 10, 4, Color.BLACK)
+				draw_string(font, Vector2(box.position.x, box.end.y - 2), label,
+					HORIZONTAL_ALIGNMENT_RIGHT, box.size.x - 1, 10, Color(1.0, 0.9, 0.55))
 
 
-## Tarjeta de una mejora por elegir.
+## Tarjeta de una mejora o artículo del mercader por elegir.
 class BoonCard extends Control:
 	const Icons = preload("res://src/ui/icons.gd")
 	const Style = preload("res://src/ui/style.gd")
 	var id := ""
 	var key := ""
+	var price := -1  # < 0 = mejora gratuita
+	var affordable := true
 
 	func _draw() -> void:
+		var font := get_theme_default_font()
 		var box := Rect2(Vector2.ZERO, size)
+		var accent := Style.GOLD if affordable else Color(0.46, 0.44, 0.42)
+		var icon_color := Color(1.0, 0.85, 0.5) if affordable else Color(0.48, 0.46, 0.44)
 		draw_rect(box, Color(0.045, 0.04, 0.05, 0.93))
-		draw_rect(box, Color(Style.GOLD, 0.8), false, 2.0)
-		draw_rect(box.grow(-5), Color(Style.GOLD, 0.2), false, 1.0)
-		Icons.draw(self, id, Rect2(size.x / 2 - 24, 18, 48, 48), Color(1.0, 0.85, 0.5))
-		var badge := Rect2(size.x / 2 - 15, size.y - 34, 30, 24)
-		draw_rect(badge, Color(Style.GOLD, 0.9))
-		draw_string(get_theme_default_font(), Vector2(badge.position.x, badge.position.y + 18), key,
-			HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, 17, Color(0.1, 0.06, 0.02))
+		draw_rect(box, Color(accent, 0.82 if affordable else 0.5), false, 2.0)
+		draw_rect(box.grow(-4), Color(accent, 0.2 if affordable else 0.1), false, 1.0)
+		Icons.draw(self, id, Rect2(size.x / 2.0 - 18, 10, 36, 36), icon_color)
+		if price >= 0:
+			var price_text := str(price)
+			var pw := font.get_string_size(price_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+			var total_w := pw + 18.0
+			var px := size.x / 2.0 - total_w / 2.0
+			var pcol := Color(1.0, 0.72, 0.38) if affordable else Color(0.5, 0.47, 0.45)
+			draw_string(font, Vector2(px, size.y - 33), price_text, HORIZONTAL_ALIGNMENT_LEFT, pw + 4, 14, pcol)
+			Icons.draw(self, "ceniza", Rect2(px + pw + 3, size.y - 45, 14, 14), pcol)
+		var tw := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+		var bw := maxf(28.0, tw + 14.0)
+		var badge := Rect2(size.x / 2.0 - bw / 2.0, size.y - 25, bw, 20)
+		draw_rect(badge, Color(accent, 0.92 if affordable else 0.45))
+		draw_string(font, Vector2(badge.position.x, badge.position.y + 15), key,
+			HORIZONTAL_ALIGNMENT_CENTER, badge.size.x, 14, Color(0.1, 0.06, 0.02) if affordable else Color(0.18, 0.17, 0.17))
 
 
 func _ready() -> void:
@@ -111,7 +164,7 @@ func _ready() -> void:
 	_build_center()
 
 
-## Abajo al centro: vida, resistencia, Furia y las casillas.
+## Abajo al centro: vida, resistencia, Furia, carga y las casillas.
 func _build_belt() -> void:
 	var left := -WIDTH / 2.0
 	var row := -SLOT - 14.0
@@ -126,13 +179,20 @@ func _build_belt() -> void:
 	x += 16.0
 	flask_slot = _slot(Vector2(x, row))
 	flask_slot.icon = "frasco"
-	flask_slot.key = "H"
+	flask_slot.key = Keys.label("frasco")
 	hp_bar = _bar(Control.PRESET_CENTER_BOTTOM, Rect2(left, row - 50, WIDTH, 18), Color(0.74, 0.13, 0.11))
 	st_bar = _bar(Control.PRESET_CENTER_BOTTOM, Rect2(left, row - 29, WIDTH, 7), Color(0.36, 0.7, 0.34))
 	fury_bar = _bar(Control.PRESET_CENTER_BOTTOM, Rect2(left, row - 19, WIDTH, 7), Color(0.95, 0.55, 0.1))
 	hp_text = _label(Control.PRESET_CENTER_BOTTOM, Rect2(left, row - 52, WIDTH, 20), 14, HORIZONTAL_ALIGNMENT_CENTER)
-	weapon_name = _label(Control.PRESET_CENTER_BOTTOM, Rect2(left, row - 74, 300, 20), 15)
+	weapon_name = _label(Control.PRESET_CENTER_BOTTOM, Rect2(left, row - 76, 164, 22), 15)
 	weapon_name.add_theme_color_override("font_color", Style.GOLD)
+	element_label = _label(Control.PRESET_CENTER_BOTTOM, Rect2(left + 164, row - 76, 66, 22), 13, HORIZONTAL_ALIGNMENT_RIGHT)
+	element_label.visible = false
+	move_name = _label(Control.PRESET_CENTER_BOTTOM, Rect2(left + 230, row - 76, WIDTH - 230, 22), 15, HORIZONTAL_ALIGNMENT_RIGHT)
+	move_name.add_theme_color_override("font_color", Color(1.0, 0.84, 0.42))
+	move_name.visible = false
+	charge_bar = _bar(Control.PRESET_CENTER_BOTTOM, Rect2(-120, row - 94, 240, 9), Color(0.95, 0.55, 0.15))
+	charge_bar.visible = false
 
 
 func _build_corner() -> void:
@@ -145,14 +205,14 @@ func _build_corner() -> void:
 	_place(flame, Control.PRESET_TOP_LEFT, Rect2(20, 47, 20, 22))
 	flame.draw.connect(func(): Icons.draw(flame, "ceniza", Rect2(0, 0, 20, 20), Color(1.0, 0.55, 0.18)))
 	boon_row = Chips.new()
-	_place(boon_row, Control.PRESET_TOP_LEFT, Rect2(20, 78, 280, 60))
+	_place(boon_row, Control.PRESET_TOP_LEFT, Rect2(20, 76, 290, 130))
 	team = VBoxContainer.new()
 	team.add_theme_constant_override("separation", 3)
-	_place(team, Control.PRESET_TOP_LEFT, Rect2(20, 146, 220, 200))
-	ping_label = _label(Control.PRESET_TOP_LEFT, Rect2(20, 322, 220, 20), 12)
-	place_label = _label(Control.PRESET_TOP_RIGHT, Rect2(-520, 12, 500, 44), 15, HORIZONTAL_ALIGNMENT_RIGHT)
+	_place(team, Control.PRESET_TOP_LEFT, Rect2(20, 82, 220, 200))
+	ping_label = _label(Control.PRESET_TOP_LEFT, Rect2(20, 86, 220, 20), 12)
+	place_label = _label(Control.PRESET_TOP_RIGHT, Rect2(-520, 14, 500, 26), 15, HORIZONTAL_ALIGNMENT_RIGHT)
 	minimap = Minimap.new()
-	_place(minimap, Control.PRESET_TOP_RIGHT, Rect2(-190, 60, 170, 150))
+	_place(minimap, Control.PRESET_TOP_RIGHT, Rect2(-190, 44, 170, 150))
 	minimap.clip_contents = true
 	feed = _label(Control.PRESET_BOTTOM_LEFT, Rect2(20, -190, 350, 176), 14)
 	feed.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
@@ -161,12 +221,12 @@ func _build_corner() -> void:
 
 
 func _build_center() -> void:
-	speech = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-450, -218, 900, 30), 21, HORIZONTAL_ALIGNMENT_CENTER)
+	prompt_label = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-450, -192, 900, 30), 20, HORIZONTAL_ALIGNMENT_CENTER)
+	prompt_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.55))
+	speech = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-450, -224, 900, 30), 21, HORIZONTAL_ALIGNMENT_CENTER)
 	speech.add_theme_color_override("font_color", Color(1.0, 0.88, 0.6))
 	hint_label = _label(Control.PRESET_CENTER_BOTTOM, Rect2(-450, -256, 900, 30), 19, HORIZONTAL_ALIGNMENT_CENTER)
 	hint_label.add_theme_color_override("font_color", Color(0.62, 0.88, 1.0))
-	prompt_label = _label(Control.PRESET_CENTER, Rect2(-450, 62, 900, 34), 20, HORIZONTAL_ALIGNMENT_CENTER)
-	prompt_label.add_theme_color_override("font_color", Color(1.0, 0.82, 0.55))
 
 	card = PanelContainer.new()
 	var back := StyleBoxFlat.new()
@@ -201,28 +261,64 @@ func _build_center() -> void:
 	boss_box.visible = false
 
 	offer_box = Control.new()
-	_place(offer_box, Control.PRESET_CENTER_TOP, Rect2(-378, 150, 756, 190))
-	var title := Style.label("ELIGE UNA MEJORA", 20, Style.GOLD, true)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title.position = Vector2(0, -30)
-	title.size = Vector2(756, 26)
-	offer_box.add_child(title)
+	_place(offer_box, Control.PRESET_CENTER_TOP, Rect2(-344, 38, 688, 166))
+	offer_title = Style.label("ELIGE UNA MEJORA", 18, Style.GOLD, true)
+	offer_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	offer_title.position = Vector2(0, -26)
+	offer_title.size = Vector2(688, 24)
+	offer_box.add_child(offer_title)
 	for i in 3:
 		var item := BoonCard.new()
-		item.position = Vector2(i * 258, 0)
-		item.size = Vector2(240, 186)
-		item.key = str(i + 4)
+		item.position = Vector2(i * 234, 0)
+		item.size = Vector2(220, 162)
+		item.key = Keys.label("mejora%d" % (i + 1))
 		offer_box.add_child(item)
-		var text := Style.label("", 14, Style.BONE)
+		var text := Style.label("", 13, Style.BONE)
 		text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		text.position = Vector2(12, 70)
-		text.size = Vector2(216, 76)
+		text.position = Vector2(10, 48)
+		text.size = Vector2(200, 66)
 		item.add_child(text)
 		offer_cards.append([item, text])
 	offer_box.visible = false
 
-	banner_label = _label(Control.PRESET_CENTER, Rect2(-640, -130, 1280, 110), 58, HORIZONTAL_ALIGNMENT_CENTER)
+	toast_box = PanelContainer.new()
+	toast_box.custom_minimum_size = Vector2(420, 62)
+	var t_style := StyleBoxFlat.new()
+	t_style.bg_color = Color(0.04, 0.035, 0.045, 0.94)
+	t_style.border_color = Color(Style.GOLD, 0.85)
+	t_style.set_border_width_all(1)
+	t_style.border_width_left = 4
+	t_style.set_content_margin_all(10)
+	toast_box.add_theme_stylebox_override("panel", t_style)
+	_place(toast_box, Control.PRESET_CENTER_TOP, Rect2(-210, -76, 420, 62))
+	var t_row := HBoxContainer.new()
+	t_row.add_theme_constant_override("separation", 10)
+	t_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_box.add_child(t_row)
+	var t_icon := Control.new()
+	t_icon.custom_minimum_size = Vector2(32, 32)
+	t_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_icon.draw.connect(func(): Icons.draw(t_icon, "copa", Rect2(0, 2, 32, 32), Style.GOLD))
+	t_row.add_child(t_icon)
+	var t_col := VBoxContainer.new()
+	t_col.add_theme_constant_override("separation", 2)
+	t_col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t_col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_row.add_child(t_col)
+	toast_title = Style.label("", 15, Style.GOLD, true)
+	toast_title.custom_minimum_size.x = 340
+	toast_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_col.add_child(toast_title)
+	toast_text = Style.label("", 13, Style.BONE)
+	toast_text.custom_minimum_size.x = 340
+	toast_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	toast_text.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	t_col.add_child(toast_text)
+	toast_box.modulate.a = 0.0
+	toast_box.visible = false
+
+	banner_label = _label(Control.PRESET_CENTER, Rect2(-640, -155, 1280, 100), 58, HORIZONTAL_ALIGNMENT_CENTER)
 	banner_label.add_theme_font_override("font", Style.serif())
 	banner_label.add_theme_constant_override("outline_size", 14)
 	banner_label.modulate.a = 0.0
@@ -281,15 +377,36 @@ func refresh(run, player, place: String) -> void:
 		shown_hp += "   (+%d de escudo)" % ceili(player.shield)
 	hp_text.text = shown_hp
 	weapon_name.text = player.weapon["nombre"]
+	var element: String = str(player.element)
+	element_label.text = element.to_upper()
+	element_label.visible = not element.is_empty()
+	element_label.add_theme_color_override("font_color", {
+		"fuego": Color(1.0, 0.42, 0.16),
+		"hielo": Color(0.52, 0.82, 1.0),
+		"rayo": Color(1.0, 0.88, 0.32),
+		"veneno": Color(0.52, 0.9, 0.35),
+	}.get(element, Style.GOLD))
+	var move_data = player.get("move")
+	if move_data is Dictionary and not move_data.is_empty():
+		move_name.text = str(move_data.get("nombre", ""))
+		move_name.visible = move_name.text != ""
+	else:
+		move_name.visible = false
+	var charge: float = player.charge_ratio() if player.has_method("charge_ratio") else 0.0
+	charge_bar.visible = charge > 0.0
+	if charge_bar.visible:
+		charge_bar.ratio = charge
+		charge_bar.color = Color(1.0, 0.86, 0.28) if charge >= 1.0 else Color(0.95, 0.55, 0.15)
 	for i in weapon_slots.size():
 		var s = weapon_slots[i]
 		var id: String = player.weapons[i] if i < player.weapons.size() else ""
 		s.icon = id
-		s.key = str(i + 1)
+		s.key = Keys.label("arma%d" % (i + 1))
 		s.active = id == player.weapon_id
 		s.refresh()
 	for i in skill_slots.size():
-		_skill(skill_slots[i], player, player.slots[i] if i < player.slots.size() else "", Abilities.KEYS[i])
+		_skill(skill_slots[i], player, player.slots[i] if i < player.slots.size() else "", Keys.label("hab%d" % (i + 1)))
+	flask_slot.key = Keys.label("frasco")
 	flask_slot.corner = "x%d" % a.flasks
 	flask_slot.usable = a.flasks > 0
 	flask_slot.active = a.current == "frasco"
@@ -298,14 +415,13 @@ func refresh(run, player, place: String) -> void:
 	flask_slot.refresh()
 	level_label.text = "Nivel %d · %s" % [run.level, Levels.theme(run.level)["nombre"]]
 	ash_label.text = "%d de ceniza" % player.ash
-	place_label.text = "%s\nSemilla: %s  (C copia)" % [place, run.seed_text]
+	place_label.text = place
 	var chosen := ",".join(player.boons)
 	if chosen != shown_boons:
 		shown_boons = chosen
-		boon_row.ids = player.boons.duplicate()
-		boon_row.queue_redraw()
+		boon_row.set_boons(player.boons)
 	_team(run, player)
-	_offer(player.offer)
+	_offer(run, player)
 	_vignette(player)
 
 
@@ -330,6 +446,9 @@ func _skill(s, player, id: String, key: String) -> void:
 
 
 func _team(run, player) -> void:
+	var boon_rows: int = boon_row.rows()
+	var top := 76.0 + (boon_rows * 24.0 + 6.0 if boon_rows > 0 else 0.0)
+	team.offset_top = top
 	var others: Array = run.players.filter(func(p): return p != player)
 	var names := ",".join(others.map(func(p): return p.display_name))
 	if names != shown_team:
@@ -349,6 +468,7 @@ func _team(run, player) -> void:
 		label.text = p.display_name + ("" if p.is_alive() else "  — ¡caído!")
 		label.modulate = Color.WHITE if p.is_alive() else Color(1.0, 0.45, 0.4)
 		team.get_child(i * 2 + 1).ratio = p.hp / p.max_hp
+	ping_label.offset_top = top + (others.size() * 32.0 + 4.0 if not others.is_empty() else 0.0)
 	var ping: int = run.net.ping_ms() if run.net else -1
 	ping_label.text = "Conexión: %d ms" % ping if ping >= 0 else ""
 	var dots: Array = others.map(func(p): return p.global_position)
@@ -357,25 +477,60 @@ func _team(run, player) -> void:
 		minimap.queue_redraw()
 
 
-func _offer(offer: Array) -> void:
-	if offer == shown_offer:
+func _offer(run, player) -> void:
+	var offer: Array = player.offer
+	var y_top := 112.0 if boss_box.visible or card.visible else 38.0
+	offer_box.offset_top = y_top
+	offer_box.offset_bottom = y_top + 166.0
+	var fresh := offer != shown_offer
+	if fresh:
+		shown_offer = offer.duplicate()
+		offer_box.visible = not offer.is_empty()
+	if offer.is_empty():
 		return
-	shown_offer = offer.duplicate()
-	offer_box.visible = not offer.is_empty()
+	var is_shop := false
+	for raw in offer:
+		if str(raw).begins_with(Shop.PREFIX):
+			is_shop = true
+			break
+	offer_title.text = "MERCADER · ELIGE UN ARTÍCULO" if is_shop else "ELIGE UNA MEJORA"
 	for i in offer_cards.size():
-		var item: Control = offer_cards[i][0]
+		var item: BoonCard = offer_cards[i][0]
+		var text: Label = offer_cards[i][1]
 		item.visible = i < offer.size()
 		if not item.visible:
 			continue
-		item.id = offer[i]
-		offer_cards[i][1].text = "%s\n%s" % [Boons.DATA[offer[i]][0], Boons.DATA[offer[i]][1]]
-		item.queue_redraw()
-		# Las tarjetas suben una tras otra.
-		item.modulate.a = 0.0
-		item.position.y = 26.0
-		var tween := item.create_tween().set_parallel()
-		tween.tween_property(item, "modulate:a", 1.0, 0.25).set_delay(i * 0.08)
-		tween.tween_property(item, "position:y", 0.0, 0.3).set_delay(i * 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		var raw: String = str(offer[i])
+		var key_text := Keys.label("mejora%d" % (i + 1))
+		var dirty := fresh or item.key != key_text
+		item.key = key_text
+		if raw.begins_with(Shop.PREFIX):
+			var sid := raw.substr(Shop.PREFIX.length())
+			var info: Array = Shop.DATA.get(sid, ["?", "", 0, 0, "ceniza"])
+			var price: int = run.price_of(player, sid) if run.has_method("price_of") else Shop.price(sid, run.level)
+			var can: bool = player.ash >= price
+			if dirty or item.price != price or item.affordable != can or item.id != info[4]:
+				item.id = info[4]
+				item.price = price
+				item.affordable = can
+				text.text = "%s\n%s" % [info[0], info[1]]
+				text.add_theme_color_override("font_color", Style.BONE if can else Color(0.55, 0.53, 0.5))
+				item.queue_redraw()
+		elif Boons.DATA.has(raw):
+			if dirty or item.price != -1 or not item.affordable or item.id != raw:
+				item.id = raw
+				item.price = -1
+				item.affordable = true
+				text.text = "%s\n%s" % [Boons.DATA[raw][0], Boons.DATA[raw][1]]
+				text.add_theme_color_override("font_color", Style.BONE)
+				item.queue_redraw()
+		if fresh:
+			# Las tarjetas suben una tras otra.
+			item.modulate.a = 0.0
+			item.position.y = 22.0
+			var tween := item.create_tween().set_parallel()
+			tween.tween_property(item, "modulate:a", 1.0, 0.25).set_delay(i * 0.08)
+			tween.tween_property(item, "position:y", 0.0, 0.3).set_delay(i * 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _vignette(player) -> void:
@@ -383,6 +538,50 @@ func _vignette(player) -> void:
 	var pulse := 0.75 + 0.25 * sin(Time.get_ticks_msec() * 0.006)
 	var hit := 0.55 if player.flash_t > 0.0 else 0.0
 	vignette.modulate.a = maxf(hit, low * pulse)
+
+
+## Aviso animado arriba a la entrada de un logro o premio.
+func toast(title: String, text: String) -> void:
+	toast_queue.append([title, text])
+	if not toast_busy:
+		_next_toast()
+
+
+func _next_toast() -> void:
+	if toast_queue.is_empty():
+		toast_busy = false
+		toast_box.visible = false
+		return
+	toast_busy = true
+	var next: Array = toast_queue.pop_front()
+	toast_title.text = str(next[0])
+	toast_text.text = str(next[1])
+	var h := maxf(62.0, toast_box.get_combined_minimum_size().y)
+	toast_box.size = Vector2(420.0, h)
+	var target_y := 12.0
+	if offer_box.visible:
+		target_y = offer_box.offset_bottom + 8.0
+	elif boss_box.visible or card.visible:
+		target_y = 104.0
+	toast_box.offset_left = -210.0
+	toast_box.offset_right = 210.0
+	toast_box.offset_top = -h - 14.0
+	toast_box.offset_bottom = -14.0
+	toast_box.modulate.a = 0.0
+	toast_box.visible = true
+	var tween := create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(toast_box, "modulate:a", 1.0, 0.25)
+	tween.tween_property(toast_box, "offset_top", target_y, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.tween_property(toast_box, "offset_bottom", target_y + h, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tween.set_parallel(false)
+	tween.tween_interval(3.0)
+	tween.set_parallel(true)
+	tween.tween_property(toast_box, "modulate:a", 0.0, 0.35)
+	tween.tween_property(toast_box, "offset_top", target_y - 24.0, 0.35)
+	tween.tween_property(toast_box, "offset_bottom", target_y - 24.0 + h, 0.35)
+	tween.set_parallel(false)
+	tween.tween_callback(_next_toast)
 
 
 func message(text: String) -> void:

@@ -30,6 +30,7 @@ var hero := {}
 var profile := {}
 var use_upnp := true
 var use_discovery := true
+var room_mode := "cooperativo"
 
 var upnp: UPNP
 var thread: Thread
@@ -70,6 +71,7 @@ func _connect_network_signals() -> void:
 	if _network_hooks:
 		return
 	_network_hooks = true
+	multiplayer.peer_connected.connect(_be_patient)
 	multiplayer.peer_disconnected.connect(_on_peer_left)
 	multiplayer.connected_to_server.connect(_on_connected)
 	multiplayer.connection_failed.connect(_on_connection_failed)
@@ -85,6 +87,7 @@ func host() -> bool:
 	peer.get_host().compress(ENetConnection.COMPRESS_RANGE_CODER)
 	multiplayer.multiplayer_peer = peer
 	role = "anfitrion"
+	room_mode = "cooperativo"
 	hero = Hero.clean(hero)
 	profile = Profile.clean(profile)
 	code = "%04d" % randi_range(0, 9999)
@@ -217,6 +220,7 @@ func close() -> void:
 		multiplayer.multiplayer_peer.close()
 	multiplayer.multiplayer_peer = OfflineMultiplayerPeer.new()
 	role = ""
+	room_mode = "cooperativo"
 	code = ""
 	slot = 0
 	run = null
@@ -288,6 +292,16 @@ func kick(player_slot: int) -> void:
 	if _peer_present(id):
 		_kicked.rpc_id(id, "El anfitrión te sacó de la sala.")
 	_drop_guest(id)
+
+
+func set_room_mode(value: String) -> bool:
+	if role != "anfitrion" or _in_run or value not in ["cooperativo", "pvp"]:
+		return false
+	room_mode = value
+	_broadcast_roster()
+	if _discovery:
+		_discovery_announcement()
+	return true
 
 
 func begin_run() -> Array:
@@ -410,7 +424,8 @@ func _discovery_announcement() -> void:
 	if not _discovery or role != "anfitrion":
 		return
 	_discovery.announce({"juego": "Cicatrices", "version": Updater.current(), "nombre": str(hero.get("nombre", "Viajero")),
-		"puerto": port, "codigo": code, "jugadores": roster().size(), "maximo": MAX_PLAYERS, "en_partida": _in_run})
+		"puerto": port, "codigo": code, "jugadores": roster().size(), "maximo": MAX_PLAYERS, "en_partida": _in_run,
+		"modo": room_mode})
 
 
 func _process(delta: float) -> void:
@@ -454,7 +469,7 @@ func _physics_process(delta: float) -> void:
 	elif multiplayer.multiplayer_peer.get_connection_status() == MultiplayerPeer.CONNECTION_CONNECTED:
 		var input_state = run.player.read_keyboard()
 		_input_state.rpc_id(1, input_state.get("move", Vector3.ZERO), input_state.get("sprint", false),
-			input_state.get("block", false), input_state.get("yaw", 0.0))
+			input_state.get("block", false), input_state.get("yaw", 0.0), input_state.get("hold", false))
 
 
 func _has_live_run() -> bool:
@@ -530,7 +545,15 @@ func _send_snapshot() -> void:
 			_state_repeat.erase(fighter_id)
 	if full:
 		changed = all_f.duplicate(true)
-	var packet := Codec.encode({"t": float(state["t"]), "f": changed, "j": all_j})
+	var wire_fighters := {}
+	for fighter_id in changed:
+		var fighter_state = changed[fighter_id]
+		if fighter_state is Array and fighter_state.size() == 16:
+			fighter_state = fighter_state.duplicate()
+			fighter_state.append("")
+			fighter_state.append(0)
+		wire_fighters[fighter_id] = fighter_state
+	var packet := Codec.encode({"t": float(state["t"]), "f": wire_fighters, "j": all_j})
 	if packet.is_empty():
 		return
 	for player_slot in _participants.keys():
@@ -549,7 +572,7 @@ func _hello(version, room_code, look, profile_data) -> void:
 			and look is Dictionary and profile_data is Dictionary):
 		reason = "La invitación tenía datos dañados."
 	elif version != Updater.current():
-		reason = "Tienen versiones distintas. Actualicen el juego en los dos equipos."
+		reason = "La versión del juego no coincide. Actualicen ambos equipos para poder jugar juntos."
 	elif room_code != code:
 		reason = "El código de la sala no coincide."
 	elif _id_to_slot.has(id):
@@ -573,14 +596,15 @@ func _hello(version, room_code, look, profile_data) -> void:
 	_ping_by_slot.erase(free_slot)
 	var players := roster()
 	_roster_cache = players
-	_accept_room.rpc_id(id, free_slot, players, _in_run)
+	_accept_room.rpc_id(id, free_slot, players, _in_run, room_mode)
 	_broadcast_roster()
 	status.emit("[b]%s[/b] se unió a la sala." % safe_hero.get("nombre", "Un amigo"))
 
 
 @rpc("authority", "call_remote", "reliable")
-func _accept_room(assigned_slot: int, players: Array, running: bool) -> void:
-	if role != "invitado" or assigned_slot < 1 or assigned_slot >= MAX_PLAYERS or not _valid_roster(players):
+func _accept_room(assigned_slot: int, players: Array, running: bool, mode: String) -> void:
+	if role != "invitado" or assigned_slot < 1 or assigned_slot >= MAX_PLAYERS or not _valid_roster(players) \
+			or mode not in ["cooperativo", "pvp"]:
 		_fail("El anfitrión envió datos de sala dañados.")
 		return
 	slot = assigned_slot
@@ -588,6 +612,7 @@ func _accept_room(assigned_slot: int, players: Array, running: bool) -> void:
 	_attempt_active = false
 	_roster_cache = players.duplicate(true)
 	_in_run = running
+	room_mode = mode
 	lobby_changed.emit(roster())
 	status.emit("Conectado. " + ("El anfitrión ya está en un asalto; entrarás en el siguiente." if running else "Esperando en la sala."))
 
@@ -622,14 +647,15 @@ func _broadcast_roster() -> void:
 	_roster_cache = players
 	for id in _slot_to_id.values():
 		if _peer_present(id):
-			_lobby_update.rpc_id(id, players)
+			_lobby_update.rpc_id(id, players, room_mode)
 	lobby_changed.emit(players)
 
 
 @rpc("authority", "call_remote", "reliable")
-func _lobby_update(players: Array) -> void:
-	if role == "invitado" and _valid_roster(players):
+func _lobby_update(players: Array, mode: String) -> void:
+	if role == "invitado" and _valid_roster(players) and mode in ["cooperativo", "pvp"]:
 		_roster_cache = players.duplicate(true)
+		room_mode = mode
 		lobby_changed.emit(roster())
 
 
@@ -643,6 +669,17 @@ func _loadout(look, profile_data) -> void:
 	var player_slot: int = _id_to_slot[id]
 	_guest_data[player_slot] = {"heroe": Hero.clean(look), "perfil": Profile.clean(profile_data)}
 	_broadcast_roster()
+
+
+## Montar una fortaleza grande puede dejar un PC varios segundos sin contestar; de fábrica,
+## la red lo da por caído a los 5 s y los amigos se desconectaban al empezar el asalto.
+func _be_patient(id: int) -> void:
+	var enet := multiplayer.multiplayer_peer as ENetMultiplayerPeer
+	if not enet or (role == "invitado" and id != 1):  # el invitado solo está unido al anfitrión
+		return
+	var other := enet.get_peer(id)
+	if other:
+		other.set_timeout(32, 30000, 60000)
 
 
 func _on_peer_left(id: int) -> void:
@@ -746,16 +783,17 @@ func _action(action, arg) -> void:
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered")
-func _input_state(move, sprint, block, yaw) -> void:
+func _input_state(move, sprint, block, yaw, hold) -> void:
 	if role != "anfitrion" or not _in_run or not (move is Vector3 and move.is_finite() and sprint is bool \
-			and block is bool and (yaw is int or yaw is float) and is_finite(float(yaw)) and absf(float(yaw)) < 10000.0):
+			and block is bool and (yaw is int or yaw is float) and is_finite(float(yaw)) and absf(float(yaw)) < 10000.0 \
+			and hold is bool):
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if not _id_to_slot.has(id):
 		return
 	var player_slot: int = _id_to_slot[id]
 	if _participants.has(player_slot) and _has_live_run() and run.has_method("guest_input"):
-		run.guest_input(player_slot, Vector3(move.x, 0.0, move.z).limit_length(1.0), sprint, block, float(yaw))
+		run.guest_input(player_slot, Vector3(move.x, 0.0, move.z).limit_length(1.0), sprint, block, float(yaw), hold)
 
 
 @rpc("any_peer", "call_remote", "reliable")

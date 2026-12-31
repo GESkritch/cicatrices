@@ -1,24 +1,32 @@
-## Lo que conservas entre asaltos: ceniza, mejoras de La Forja, equipo elegido y mejor nivel.
-## Va aparte de la crónica: borrar la crónica no borra lo que has desbloqueado.
+## Lo que conservas entre asaltos: ceniza, mejoras de La Forja, equipo elegido, mejor nivel,
+## maestría, logros y pactos. Va aparte de la crónica: borrar la crónica no borra lo desbloqueado.
 extends RefCounted
 
 const Weapons = preload("res://src/core/weapons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
+const Logros = preload("res://src/core/logros.gd")
+const Pacts = preload("res://src/core/pacts.gd")
 
 const PATH := "user://perfil.json"
 
 ## id: [nombre, qué hace cada rango, rangos, precio del primero, dibujo]
 const UPGRADES := {
-	"vigor": ["Vigor", "+12 de vida máxima", 5, 70, "corazon"],
-	"filo": ["Filo templado", "+6% de daño", 5, 90, "filo"],
-	"coraza": ["Coraza", "-4% de daño recibido", 5, 80, "manto"],
-	"aguante": ["Aguante", "+7% de resistencia y recuperación", 4, 60, "aliento"],
-	"furia": ["Sed de batalla", "+12% de Furia ganada", 3, 80, "ira"],
-	"frascos": ["Alforja grande", "+1 frasco de cura", 2, 220, "frasco"],
-	"alquimia": ["Alquimia", "El frasco cura un 8% más", 3, 90, "sangre"],
-	"presteza": ["Presteza", "Habilidades un 6% más rápidas", 3, 110, "memoria"],
-	"ejecutor": ["Ejecutor", "+10% al golpe final del combo", 3, 90, "remate"],
-	"codicia": ["Codicia", "+12% de ceniza", 3, 100, "ceniza"],
+	"vigor": ["Vigor", "+12 de vida máxima", 10, 70, "corazon"],
+	"filo": ["Filo templado", "+5% de daño", 8, 90, "filo"],
+	"coraza": ["Coraza", "-3% de daño recibido", 6, 80, "manto"],
+	"aguante": ["Aguante", "+7% de resistencia y recuperación", 6, 60, "aliento"],
+	"furia": ["Sed de batalla", "+10% de Furia ganada", 5, 80, "ira"],
+	"frascos": ["Alforja grande", "+1 frasco de cura", 3, 220, "frasco"],
+	"alquimia": ["Alquimia", "El frasco cura un 6% más", 5, 90, "sangre"],
+	"presteza": ["Presteza", "Habilidades un 5% más rápidas", 5, 110, "memoria"],
+	"ejecutor": ["Ejecutor", "+8% a los golpes fuertes y al final del combo", 5, 90, "remate"],
+	"codicia": ["Codicia", "+10% de ceniza", 5, 100, "ceniza"],
+	"reflejos_f": ["Reflejos", "Un poco más de margen para desviar", 4, 150, "reflejos"],
+	"ligereza": ["Ligereza", "Esquivar cuesta un 10% menos", 3, 120, "sombra_veloz"],
+	"fortuna": ["Fortuna", "+25% de ceniza en los cofres", 3, 130, "cofre"],
+	"regateo": ["Regateo", "El mercader te cobra un 10% menos", 3, 110, "bolsa"],
+	"herencia": ["Herencia", "Empiezas cada asalto eligiendo una mejora", 2, 450, "herencia"],
+	"brasa": ["Brasa guardada", "Una vez por asalto, un golpe mortal no te mata", 1, 900, "fenix"],
 }
 const DEFAULT_ABILITIES := ["onda", "remate", "embate", "saeta"]
 
@@ -28,7 +36,8 @@ var data := defaults()
 
 static func defaults() -> Dictionary:
 	return {"ceniza": 0, "total": 0, "nivel": 1, "forja": {}, "armas": Weapons.BASIC.duplicate(),
-		"habilidades": DEFAULT_ABILITIES.duplicate()}
+		"habilidades": DEFAULT_ABILITIES.duplicate(), "maestria": {}, "logros": [], "estadisticas": {},
+		"pactos": [], "trofeos": []}
 
 
 static func _int(v, top: int) -> int:
@@ -50,6 +59,24 @@ static func clean(d) -> Dictionary:
 				out["forja"][id] = rank
 	out["armas"] = _pick(d.get("armas"), Weapons.unlocked(out["nivel"]), Weapons.BASIC, 3)
 	out["habilidades"] = _pick(d.get("habilidades"), Abilities.unlocked(out["nivel"]), DEFAULT_ABILITIES, 4)
+	if d.get("maestria") is Dictionary:
+		for id in Weapons.ORDER:
+			var kills := _int(d["maestria"].get(id), 1000000)
+			if kills > 0:
+				out["maestria"][id] = kills
+	if d.get("logros") is Array:
+		for id in d["logros"]:
+			if id is String and Logros.DATA.has(id) and not id in out["logros"]:
+				out["logros"].append(id)
+	if d.get("estadisticas") is Dictionary:
+		for key in d["estadisticas"]:
+			if key is String and key.length() <= 32 and out["estadisticas"].size() < 64:
+				out["estadisticas"][key] = _int(d["estadisticas"][key], 100000000)
+	out["pactos"] = Pacts.clean(d.get("pactos"))
+	if d.get("trofeos") is Array:
+		for id in d["trofeos"]:
+			if id is String and id.length() <= 16 and out["trofeos"].size() < 32 and not id in out["trofeos"]:
+				out["trofeos"].append(id)
 	return out
 
 
@@ -111,6 +138,11 @@ func earn(amount: int) -> void:
 	data["total"] = int(data["total"]) + maxi(amount, 0)
 
 
+## Gasta ceniza del banco (el mercader del asalto).
+func spend(amount: int) -> void:
+	data["ceniza"] = maxi(ash() - maxi(amount, 0), 0)
+
+
 func rank(id: String) -> int:
 	return int(data["forja"].get(id, 0))
 
@@ -145,10 +177,46 @@ func equip(kind: String, slot: int, id: String) -> void:
 	list[slot] = id
 
 
+# --- maestría, estadísticas y logros ---
+
+func mastery(weapon_id: String) -> int:
+	return int(data["maestria"].get(weapon_id, 0))
+
+
+func mastery_rank(weapon_id: String) -> int:
+	return Weapons.mastery_rank(mastery(weapon_id))
+
+
+func stat(key: String) -> int:
+	return int(data["estadisticas"].get(key, 0))
+
+
+## Suma estadísticas (las de `high` son récords: se queda la mayor) y devuelve los logros nuevos,
+## ya pagados. Las bajas por arma ("arma_<id>") suben su maestría.
+func record(added: Dictionary, high := {}) -> Array:
+	var stats: Dictionary = data["estadisticas"]
+	for key in added:
+		if key.begins_with("arma_"):
+			var weapon: String = key.substr(5)
+			if weapon in Weapons.ORDER:
+				data["maestria"][weapon] = mastery(weapon) + maxi(int(added[key]), 0)
+		else:
+			stats[key] = stat(key) + maxi(int(added[key]), 0)
+	for key in high:
+		stats[key] = maxi(stat(key), int(high[key]))
+	var maxed: int = Weapons.ORDER.filter(func(id): return mastery_rank(id) >= Weapons.MASTERY.size()).size()
+	stats["maestrias"] = maxi(stat("maestrias"), maxed)
+	var fresh: Array = Logros.fresh(stats, data["logros"])
+	for id in fresh:
+		data["logros"].append(id)
+		earn(Logros.DATA[id][4])
+	return fresh
+
+
 ## Lo que se manda al anfitrión en una partida con un amigo.
 func summary() -> Dictionary:
 	return {"nivel": level(), "forja": data["forja"].duplicate(), "armas": data["armas"].duplicate(),
-		"habilidades": data["habilidades"].duplicate()}
+		"habilidades": data["habilidades"].duplicate(), "maestria": data["maestria"].duplicate()}
 
 
 ## Aplica La Forja y el equipo a un jugador recién creado.
@@ -160,14 +228,21 @@ static func apply(p, profile: Dictionary) -> void:
 	p.max_st += 7.0 * forge.get("aguante", 0)
 	p.st = p.max_st
 	p.st_regen *= 1.0 + 0.07 * forge.get("aguante", 0)
-	p.damage_mult += 0.06 * forge.get("filo", 0)
-	p.armor = 1.0 - 0.04 * forge.get("coraza", 0)
-	p.fury_mult *= 1.0 + 0.12 * forge.get("furia", 0)
+	p.damage_mult += 0.05 * forge.get("filo", 0)
+	p.armor = 1.0 - 0.03 * forge.get("coraza", 0)
+	p.fury_mult *= 1.0 + 0.10 * forge.get("furia", 0)
 	p.abilities.max_flasks += int(forge.get("frascos", 0))
 	p.abilities.flasks = p.abilities.max_flasks
-	p.abilities.flask_heal += 0.08 * forge.get("alquimia", 0)
-	p.abilities.cooldown_mult *= 1.0 - 0.06 * forge.get("presteza", 0)
-	p.finisher_mult += 0.1 * forge.get("ejecutor", 0)
-	p.ash_mult += 0.12 * forge.get("codicia", 0)
+	p.abilities.flask_heal += 0.06 * forge.get("alquimia", 0)
+	p.abilities.cooldown_mult *= 1.0 - 0.05 * forge.get("presteza", 0)
+	p.finisher_mult += 0.08 * forge.get("ejecutor", 0)
+	p.ash_mult += 0.10 * forge.get("codicia", 0)
+	p.parry_window += 0.015 * forge.get("reflejos_f", 0)
+	p.dodge_cost *= 1.0 - 0.1 * forge.get("ligereza", 0)
+	p.chest_mult = 1.0 + 0.25 * forge.get("fortuna", 0)
+	p.discount = 0.1 * forge.get("regateo", 0)
+	p.rebirth += int(forge.get("brasa", 0))
+	p.inheritance = int(forge.get("herencia", 0))
+	p.mastery = d["maestria"].duplicate()
 	p.weapons = d["armas"].duplicate()
 	p.slots = d["habilidades"].duplicate()

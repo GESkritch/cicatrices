@@ -37,7 +37,7 @@ class FakeRun:
 	func guest_action(player_slot: int, action: String, arg) -> void:
 		actions.append([player_slot, action, arg])
 
-	func guest_input(player_slot: int, move: Vector3, sprint: bool, block: bool, yaw: float) -> void:
+	func guest_input(player_slot: int, move: Vector3, sprint: bool, block: bool, yaw: float, _hold := false) -> void:
 		inputs.append([player_slot, move, sprint, block, yaw])
 
 

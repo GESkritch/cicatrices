@@ -1,7 +1,8 @@
-## Pantalla "Mi personaje": opciones con flechas y vista previa que se gira con el ratón.
+## Pantalla "Mi personaje": opciones por pestañas y vista previa que se gira con el ratón.
 extends Control
 
 const Hero = preload("res://src/core/hero.gd")
+const CATEGORIES := ["Cara", "Pelo", "Ropa", "Extras"]
 
 signal changed(hero: Dictionary)
 signal done
@@ -15,13 +16,18 @@ func _ready() -> void:
 	rng.randomize()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	var panel := PanelContainer.new()
+	panel.position = Vector2(28, 16)
+	panel.size = Vector2(450, 688)
+	add_child(panel)
 	var box := VBoxContainer.new()
-	box.position = Vector2(50, 18)
-	box.add_theme_constant_override("separation", 3)
-	add_child(box)
+	box.add_theme_constant_override("separation", 5)
+	panel.add_child(box)
+
 	var title := Label.new()
 	title.text = "Mi personaje"
-	title.add_theme_font_size_override("font_size", 34)
+	title.add_theme_font_size_override("font_size", 32)
 	title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45))
 	box.add_child(title)
 	var name_field := LineEdit.new()
@@ -32,20 +38,40 @@ func _ready() -> void:
 		hero["nombre"] = text
 		changed.emit(hero))
 	box.add_child(name_field)
+
+	var tabs := TabContainer.new()
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	box.add_child(tabs)
+	var pages := {}
+	for category in CATEGORIES:
+		var scroll := ScrollContainer.new()
+		scroll.name = category
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var page := VBoxContainer.new()
+		page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		page.add_theme_constant_override("separation", 5)
+		scroll.add_child(page)
+		tabs.add_child(scroll)
+		pages[category] = page
+
 	for option in Hero.OPTIONS:
 		var row := HBoxContainer.new()
 		var caption := Label.new()
 		caption.text = option[1]
-		caption.custom_minimum_size = Vector2(180, 0)
+		caption.custom_minimum_size = Vector2(160, 0)
+		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(caption)
-		row.add_child(_button("<", _step.bind(option, -1), 40))
+		row.add_child(_button("<", _step.bind(option, -1), 36))
 		var value := Label.new()
-		value.custom_minimum_size = Vector2(170, 0)
+		value.custom_minimum_size = Vector2(150, 0)
 		value.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		values[option[0]] = value
 		row.add_child(value)
-		row.add_child(_button(">", _step.bind(option, 1), 40))
-		box.add_child(row)
+		row.add_child(_button(">", _step.bind(option, 1), 36))
+		pages[_category(option[0])].add_child(row)
+
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", 10)
 	buttons.add_child(_button("Al azar", func():
@@ -53,7 +79,7 @@ func _ready() -> void:
 		hero = Hero.random(rng)
 		hero["nombre"] = name
 		_refresh(), 140))
-	buttons.add_child(_button("Guardar y volver", func(): done.emit(), 260))
+	buttons.add_child(_button("Guardar y volver", func(): done.emit(), 250))
 	box.add_child(buttons)
 	var hint := Label.new()
 	hint.text = "Arrastra con el ratón para girar tu personaje."
@@ -61,6 +87,17 @@ func _ready() -> void:
 	hint.add_theme_color_override("font_color", Color(0.6, 0.56, 0.5))
 	box.add_child(hint)
 	_refresh()
+
+
+func _category(key: String) -> String:
+	if key in ["cabeza", "marca", "ojos"]:
+		return "Cara"
+	if key in ["pelo", "color_pelo", "barba", "casco"]:
+		return "Pelo"
+	if key in ["torso", "brazos", "piernas", "hombreras", "guantes", "fajin", "emblema", "capa",
+			"color_armadura", "color_capa", "color_botas", "color_detalles", "talla", "altura", "anchura"]:
+		return "Ropa"
+	return "Extras"
 
 
 func _button(text: String, action: Callable, width: int) -> Button:

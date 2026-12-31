@@ -16,6 +16,7 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_round_trip()
 	_test_random_bytes()
+	_test_event_shapes()
 	_test_invite()
 	await _test_lobby()
 	print("codec: %d errores" % errors)
@@ -30,14 +31,14 @@ func _check(condition: bool, message: String) -> void:
 
 func _fighter(pos: Vector3, state := "libre", boss := false) -> Array:
 	var out := [pos, 1.2345, state, 0.347, "espada", 2, 424, true, 83.26, 120.0, 76.34, 0.19,
-		Vector3(0.63, 0.0, -0.46), "Hit_React", 0.283, 1.23]
+		Vector3(0.63, 0.0, -0.46), "Hit_React", 0.283, 1.23, "espada/1", 513]
 	if boss:
 		out.append("embestida")
 	return out
 
 
 func _extra() -> Array:
-	return [72.5, {"onda": 3.24, "manto": 8.5}, 2, "onda", "e17", ["filo", "corazon"], 120045, 11.75, 4.25]
+	return [72.5, {"onda": 3.24, "manto": 8.5}, 2, "onda", "e17", ["filo", "corazon", "$frasco"], 120045, 11.75, 4.25]
 
 
 func _test_round_trip() -> void:
@@ -46,6 +47,7 @@ func _test_round_trip() -> void:
 	var bytes := Codec.encode(original)
 	var decoded := Codec.decode(bytes)
 	_check(not bytes.is_empty(), "El códec rechazó una foto válida")
+	_check(bytes.slice(0, 4) == PackedByteArray([78, 52, 67, 4]), "El códec no usa la versión de formato actual")
 	_check(not decoded.is_empty(), "No se pudo decodificar una foto válida")
 	if decoded.is_empty():
 		return
@@ -55,9 +57,14 @@ func _test_round_trip() -> void:
 	_check(absf(fighter[1] - original["f"]["p0"][1]) < 0.001, "La rotación perdió demasiada precisión")
 	_check(fighter[2] == "libre" and fighter[4] == "espada" and fighter[7], "El estado del jugador cambió")
 	_check(absf(fighter[8] - 83.26) <= 0.051 and fighter[6] == 424, "La vida o el golpe cambió")
-	_check(decoded["f"]["e1"].size() == 17 and decoded["f"]["e1"][16] == "embestida", "No conservó el movimiento del jefe")
+	_check(decoded["f"]["e1"].size() == 19 and decoded["f"]["e1"][18] == "embestida", "No conservó el movimiento del jefe")
+	_check(fighter[16] == "espada/1" and fighter[17] == 513, "No conservó el movimiento ni las banderas")
 	_check(decoded["j"]["p0"][3] == "onda" and decoded["j"]["p0"][6] == 120045, "No conservó los datos extra del jugador")
 	_check(Check.fighter(fighter, false), "La foto decodificada no pasa la validación")
+	_check(Check.extra(decoded["j"]["p0"]), "La oferta del mercader no pasa la validación")
+	var invalid_move := _fighter(Vector3.ZERO)
+	invalid_move[16] = "no-es-un-movimiento"
+	_check(not Check.fighter(invalid_move, false), "Aceptó un movimiento inexistente")
 	_check(Codec.decode(bytes.slice(0, bytes.size() - 1)).is_empty(), "Aceptó una foto truncada")
 
 	var many := {"t": 8.0, "f": {}, "j": {}}
@@ -81,6 +88,21 @@ func _test_random_bytes() -> void:
 			bytes.append(rng.randi_range(0, 255))
 		_check(Codec.decode(bytes).is_empty(), "El códec aceptó bytes aleatorios")
 	_check(Codec.decode(PackedByteArray([78, 52, 67, 1, 255, 255, 255, 255, 255, 255])).is_empty(), "Aceptó una foto dañada")
+
+
+func _test_event_shapes() -> void:
+	var valid := [
+		["saeta", [Vector3.ZERO, Vector3.FORWARD, true, "flecha"]],
+		["rayo", [Vector3.ZERO, Vector3.FORWARD, Color.RED]],
+		["charco", [Vector3.ZERO, 2.0, 4.0, "veneno", 1]],
+		["rejas_reto", [Vector2i(3, 4), true]],
+		["fin", [true, "fin", {"p0": 12}, {"p0": {"bajas": 3}}]]
+	]
+	for event in valid:
+		_check(Check.event(event[0], event[1]), "Rechazó el aviso válido " + event[0])
+	_check(not Check.event("saeta", [Vector3.ZERO, Vector3.FORWARD, true, "otro"]), "Aceptó un proyectil desconocido")
+	_check(not Check.event("charco", [Vector3.ZERO, 2.0, 4.0, "veneno", 2]), "Aceptó un equipo inválido en charco")
+	_check(not Check.event("fin", [true, "fin", {}, {"p0": {"contador": INF}}]), "Aceptó estadísticas no finitas")
 
 
 func _test_invite() -> void:

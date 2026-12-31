@@ -3,11 +3,16 @@ extends "res://src/actors/fighter.gd"
 
 const Abilities = preload("res://src/actors/abilities.gd")
 const Settings = preload("res://src/core/settings.gd")
+const Keys = preload("res://src/core/keys.gd")
 const Body = preload("res://src/actors/body.gd")
+const Foes = preload("res://src/core/foes.gd")
 const SENSITIVITY := 0.003
 const BUFFER := 0.25  # una pulsación algo adelantada no se pierde
+const HOLD_TO_CHARGE := 0.3  # mantener atacar tanto empieza a cargar
 ## Color del nombre según el puesto en la sala, para distinguirse entre cuatro.
 const NAME_COLORS := [Color(0.55, 0.85, 1.0), Color(0.6, 1.0, 0.6), Color(1.0, 0.75, 0.4), Color(0.85, 0.65, 1.0)]
+const ELEMENT_COLORS := {"fuego": Color(1.0, 0.45, 0.1), "hielo": Color(0.5, 0.85, 1.0), "rayo": Color(0.95, 0.9, 0.35),
+	"veneno": Color(0.45, 0.95, 0.25)}
 
 var cam_yaw := 0.0
 var cam_pitch := -0.48
@@ -15,7 +20,7 @@ var rig: Node3D
 var camera: Camera3D
 var local := true  # tiene la cámara y el teclado de este PC
 var remote := false  # lo maneja el amigo por la red
-var remote_input := {"move": Vector3.ZERO, "sprint": false, "block": false, "yaw": 0.0}
+var remote_input := {"move": Vector3.ZERO, "sprint": false, "block": false, "yaw": 0.0, "hold": false}
 var send: Callable  # en el PC del invitado las acciones viajan al anfitrión
 var frozen := false  # hay un menú abierto en partida de dos
 var fake_input := {}  # para las pruebas automáticas
@@ -24,7 +29,7 @@ var shake := 0.0  # temblor de cámara en los golpes pesados
 var target  # enemigo fijado (o null)
 var abilities := Abilities.new()
 var boons: Array = []  # mejoras elegidas en este asalto
-var offer: Array = []  # tres mejoras esperando elección
+var offer: Array = []  # tres mejoras (o artículos "$x" del mercader) esperando elección
 var pending := 0  # ofertas en cola
 var lifesteal := 0.0
 var fury_mult := 1.0
@@ -32,11 +37,23 @@ var no_fury := false  # el golpe en curso es de una habilidad
 var brain: Callable  # para pruebas automáticas: reemplaza al teclado
 var rebirth := 0  # veces que aún puede esquivar la muerte
 var weapons: Array = Weapons.BASIC.duplicate()  # las tres de las teclas 1-3
-var slots: Array = ["onda", "remate", "embate", "saeta"]  # teclas Q E R F
+var slots: Array = ["onda", "remate", "embate", "saeta"]  # teclas de habilidades
 var ash_mult := 1.0
 var ash := 0  # ceniza ganada en este asalto
+var chest_mult := 1.0
+var discount := 0.0
+var inheritance := 0  # mejoras de partida (La Forja)
+var mastery := {}  # bajas por arma, para la maestría
+var stats := {}  # lo hecho en este asalto, para logros
+var element := ""  # "", "fuego", "hielo", "rayo" o "veneno"
+var element_t := 0.0  # segundos que quedan; negativo = hasta acabar el nivel
+var base_element := ""  # el del brasero: vuelve cuando se apaga el de una habilidad
+var element_hits := 0
 var bubble: MeshInstance3D  # el escudo, a la vista
 var fury_light: OmniLight3D
+var crows: Node3D  # la bandada, a la vista
+var element_fx: CPUParticles3D
+var element_shown := ""
 var lag := 0.1  # retardo con el anfitrión (solo invitado)
 var history: Array = []  # posiciones predichas: [segundo, posición]
 var clock := 0.0
@@ -45,6 +62,13 @@ var dodge_hit := {}
 var buffered := ""
 var buffered_dir := Vector3.ZERO
 var buffered_t := 0.0
+var hold_t := 0.0
+var contra_ready := false  # tras un desvío (mejora Contraataque)
+var sombra_t := 0.0  # tras esquivar (mejora Sombra veloz)
+var venganza_t := 0.0
+var relevo_t := 0.0
+var guard_t := 8.0  # Guardián espectral
+var roots_t := 1.0  # Raíces
 
 
 func _ready() -> void:
@@ -87,41 +111,46 @@ func _ready() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if frozen:
 		return
-	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var speed: float = SENSITIVITY * Settings.get_value("sensibilidad") / 5.0
-		cam_yaw -= event.relative.x * speed
-		cam_pitch = clamp(cam_pitch - event.relative.y * speed, -1.2, 0.3)
-	elif event is InputEventMouseButton and event.pressed:
-		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-		elif event.button_index == MOUSE_BUTTON_LEFT:
-			act("atacar")
-		elif event.button_index == MOUSE_BUTTON_MIDDLE:
-			act("fijar")
-	elif event is InputEventKey and event.pressed and not event.echo:
-		match event.physical_keycode:
-			KEY_SPACE:
-				act("esquivar", _input_dir())
-			KEY_J:
-				act("atacar")
-			KEY_TAB:
-				act("fijar")
-			KEY_Q:
-				act("habilidad", slots[0])
-			KEY_E:
-				act("habilidad", slots[1])
-			KEY_R:
-				act("habilidad", slots[2])
-			KEY_F:
-				act("habilidad", slots[3])
-			KEY_H:
-				act("habilidad", "frasco")
-			KEY_G:
-				act("usar")
-			KEY_1, KEY_2, KEY_3:
-				act("arma", event.physical_keycode - KEY_1)
-			KEY_4, KEY_5, KEY_6:
-				act("mejora", event.physical_keycode - KEY_4)
+	if event is InputEventMouseMotion:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			var speed: float = SENSITIVITY * Settings.get_value("sensibilidad") / 5.0
+			cam_yaw -= event.relative.x * speed
+			cam_pitch = clamp(cam_pitch - event.relative.y * speed, -1.2, 0.3)
+		return
+	if not (event is InputEventKey or event is InputEventMouseButton) or not event.pressed or event.is_echo():
+		return
+	if event is InputEventMouseButton and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+		return
+	_press(event)
+
+
+func _press(event: InputEvent) -> void:
+	# El botón de bloquear, en pleno ataque, da el golpe fuerte.
+	if Keys.matches(event, "fuerte") or (state == "ataque" and Keys.matches(event, "bloquear")):
+		act("fuerte")
+	elif Keys.matches(event, "atacar"):
+		act("atacar")
+	elif Keys.matches(event, "esquivar"):
+		act("esquivar", _input_dir())
+	elif Keys.matches(event, "fijar"):
+		act("fijar")
+	elif Keys.matches(event, "frasco"):
+		act("habilidad", "frasco")
+	elif Keys.matches(event, "usar"):
+		act("usar")
+	else:
+		for i in 4:
+			if Keys.matches(event, "hab%d" % (i + 1)):
+				act("habilidad", slots[i])
+				return
+		for i in 3:
+			if Keys.matches(event, "arma%d" % (i + 1)):
+				act("arma", i)
+				return
+			if Keys.matches(event, "mejora%d" % (i + 1)):
+				act("mejora", i)
+				return
 
 
 ## Una pulsación: aquí mismo, o enviada al anfitrión.
@@ -136,6 +165,9 @@ func act(action: String, arg = null) -> void:
 		"atacar":
 			if not try_attack() and state != "ataque":
 				_buffer("atacar")
+		"fuerte":
+			if not try_heavy() and state != "ataque":
+				_buffer("fuerte")
 		"esquivar":
 			if arg is Vector3 and not try_dodge(arg):
 				_buffer("esquivar", arg)
@@ -151,6 +183,14 @@ func act(action: String, arg = null) -> void:
 				equip(weapons[arg])
 
 
+func equip(id: String) -> void:
+	var changed := id != weapon_id
+	super(id)
+	element_shown = ""  # las partículas van en la mano: se rehacen
+	if changed and boons.has("relevo"):
+		relevo_t = 4.0
+
+
 func _buffer(action: String, dir := Vector3.ZERO) -> void:
 	buffered = action
 	buffered_dir = dir
@@ -161,7 +201,14 @@ func _replay_buffer(delta: float) -> void:
 	if buffered == "":
 		return
 	buffered_t -= delta
-	var done: bool = try_dodge(buffered_dir) if buffered == "esquivar" else try_attack()
+	var done := false
+	match buffered:
+		"esquivar":
+			done = try_dodge(buffered_dir)
+		"fuerte":
+			done = try_heavy()
+		_:
+			done = try_attack()
 	if done or buffered_t <= 0.0:
 		buffered = ""
 
@@ -186,19 +233,28 @@ func _survive() -> bool:
 	return true
 
 
+func _on_shield_broken() -> void:
+	if boons.has("manto_volatil") and not puppet:
+		world.burst.call_deferred(self, global_position, 4.0, 30.0 * damage_bonus(), 9.0, null)
+
+
 func read_keyboard() -> Dictionary:
 	if not fake_input.is_empty():
 		return fake_input
 	if frozen:
-		return {"move": Vector3.ZERO, "sprint": false, "block": false, "yaw": cam_yaw}
-	return {"move": _input_dir(), "sprint": Input.is_physical_key_pressed(KEY_SHIFT),
-		"block": Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT) or Input.is_physical_key_pressed(KEY_K), "yaw": cam_yaw}
+		return {"move": Vector3.ZERO, "sprint": false, "block": false, "yaw": cam_yaw, "hold": false}
+	return {"move": _input_dir(), "sprint": Keys.held("correr"), "block": Keys.held("bloquear"), "yaw": cam_yaw,
+		"hold": Keys.held("atacar")}
 
 
 func try_dodge(dir: Vector3) -> bool:
 	var ok := super(dir)
 	if ok and world:
 		world.note(self, "esquiva")
+		if boons.has("sombra_veloz"):
+			sombra_t = 2.0
+		if boons.has("rastro") and not puppet:
+			world.patch(global_position, 1.3, 3.0, 9.0 * damage_bonus(), "fuego", 0)
 	return ok
 
 
@@ -207,6 +263,13 @@ func use_ability(id: String) -> bool:
 	if why != "" and why != "ocupado":
 		world.tell(self, why)
 	return why == ""
+
+
+## Las armas toman un elemento: un rato (habilidad) o hasta acabar el nivel (brasero).
+func imbue(kind: String, time: float) -> void:
+	element = kind
+	element_t = time
+	element_hits = 0
 
 
 func _special(delta: float) -> Vector3:
@@ -225,19 +288,143 @@ func _special_animation() -> void:
 func take_hit(attacker, amount: float, opts := {}) -> String:
 	if state == "especial" and abilities.current == "remate":
 		return "esquivado"
-	return super(attacker, amount, opts)
+	if boons.has("voluntad") and hp < max_hp * 0.3:
+		amount *= 0.6
+	var result := super(attacker, amount, opts)
+	if boons.has("venganza") and result in ["golpe", "roto"]:
+		venganza_t = 4.0
+	return result
 
 
 func _unflinching(_amount: float) -> bool:
 	return state == "especial"
 
 
+## Las mejoras, la maestría y el elemento cambian lo que pega cada golpe del arma.
 func outgoing(other, amount: float) -> float:
 	if boons.has("cazador") and other.team != 0 and other.is_named():
 		amount *= 1.25
 	if boons.has("sangre_fria") and hp < max_hp * 0.5:
 		amount *= 1.3
+	if boons.has("primera") and other.hp >= other.max_hp * 0.99:
+		amount *= 1.35
+	if boons.has("verdugo") and other.hp <= other.max_hp * 0.35:
+		amount *= 1.35
+	if boons.has("matagigantes") and (world.is_champion(other) or Foes.is_beast(other.kind())):
+		amount *= 1.25
+	if venganza_t > 0.0:
+		amount *= 1.3
+	if relevo_t > 0.0:
+		amount *= 1.3
+	if sombra_t > 0.0:
+		amount *= 1.6
+		sombra_t = 0.0
+	if contra_ready:
+		amount *= 2.0
+		contra_ready = false
+	if boons.has("critico") and randf() < 0.15:
+		amount *= 2.0
+		world.float_text(other.global_position + Vector3(0, 2.8, 0), "¡Crítico!", Color(1.0, 0.85, 0.3))
+	amount *= 1.0 + 0.04 * Weapons.mastery_rank(int(mastery.get(weapon_id, 0)))
+	if element != "" and other.has_method("element_mult"):
+		amount *= other.element_mult(element)
 	return amount
+
+
+## Un golpe de arma que acierta: mejoras de golpe y el elemento de tus armas.
+func on_weapon_hit(foe, amount: float) -> void:
+	if boons.has("descanso"):
+		st = minf(max_st, st + 6.0)
+	var power := damage_bonus()
+	var level: int = world.level
+	if boons.has("brasa_filo") and foe.is_alive():
+		foe.burn((3.0 + 0.3 * level) * power, 3.0, self)
+	if boons.has("veneno") and foe.is_alive():
+		foe.poison((1.5 + 0.2 * level) * power, 5.0, self)
+	if boons.has("hielo") and foe.is_alive():
+		foe.slow_t = maxf(foe.slow_t, 1.2)
+	if boons.has("chispa"):
+		element_hits += 1
+		if element_hits % 5 == 0:
+			_chain(foe, amount * 0.5, 2)
+	if element == "":
+		return
+	world.note(self, "elemento", element)
+	var strength: float = foe.element_mult(element) if foe.has_method("element_mult") else 1.0
+	if strength <= 0.9 and foe.has_method("element_immune") and foe.element_immune(element):
+		return
+	match element:
+		"fuego":
+			foe.burn((4.0 + 0.4 * level) * power * strength, 3.0, self)
+		"veneno":
+			foe.poison((2.0 + 0.25 * level) * power * strength, 5.0, self)
+		"hielo":
+			foe.slow_t = maxf(foe.slow_t, 2.0 * strength)
+			if foe.has_method("chill") and foe.chill(strength):
+				world.float_text(foe.global_position + Vector3(0, 3.0, 0), "¡Congelado!", ELEMENT_COLORS["hielo"])
+				foe.stun(1.4)
+		"rayo":
+			element_hits += 1
+			if element_hits % 3 == 0:
+				_chain(foe, amount * 0.4 * strength, 2)
+
+
+## Una descarga que salta a otros cercanos.
+func _chain(from_foe, amount: float, jumps: int) -> void:
+	var from: Vector3 = from_foe.global_position
+	var done := [from_foe]
+	for i in jumps:
+		var best = null
+		var dist := 5.0
+		for f in world.fighters:
+			if f.team != team and f.is_alive() and not f in done and from.distance_to(f.global_position) < dist:
+				dist = from.distance_to(f.global_position)
+				best = f
+		if not best:
+			return
+		done.append(best)
+		world.beam(from + Vector3(0, 1.2, 0), best.global_position + Vector3(0, 1.2, 0), ELEMENT_COLORS["rayo"])
+		world.strike_one(self, best, amount, 1.0)
+		from = best.global_position
+
+
+func _boon_timers(delta: float) -> void:
+	sombra_t = maxf(sombra_t - delta, 0.0)
+	venganza_t = maxf(venganza_t - delta, 0.0)
+	relevo_t = maxf(relevo_t - delta, 0.0)
+	if element_t > 0.0:
+		element_t -= delta
+		if element_t <= 0.0:
+			element = base_element
+			element_t = -1.0 if base_element != "" else 0.0
+	if boons.has("raices"):
+		roots_t -= delta
+		if roots_t <= 0.0:
+			roots_t = 1.0
+			heal(1.0)
+	if boons.has("guardian"):
+		guard_t -= delta
+		if guard_t <= 0.0:
+			guard_t = 20.0
+			shield = maxf(shield, max_hp * 0.2)
+			shield_t = 20.0
+
+
+func net_flags() -> int:
+	var out := super()
+	if abilities.crows_t > 0.0:
+		out |= NetTables.FLAG_CROWS
+	if abilities.drain_t > 0.0:
+		out |= NetTables.FLAG_DRAIN
+	return out | (maxi(NetTables.ELEMENTS.find(element), 0) << NetTables.ELEMENT_SHIFT)
+
+
+func apply_flags(value: int) -> void:
+	super(value)
+	abilities.crows_t = 1.0 if value & NetTables.FLAG_CROWS else 0.0
+	abilities.drain_t = 1.0 if value & NetTables.FLAG_DRAIN else 0.0
+	var index := (value >> NetTables.ELEMENT_SHIFT) & 7
+	element = NetTables.ELEMENTS[index] if index < NetTables.ELEMENTS.size() else ""
 
 
 func _animate(delta: float) -> void:
@@ -245,7 +432,7 @@ func _animate(delta: float) -> void:
 	_show_effects()
 
 
-## El escudo y el grito se ven, también en el personaje de un amigo.
+## El escudo, el grito, los cuervos y el elemento se ven, también en el personaje de un amigo.
 func _show_effects() -> void:
 	if shield > 0.0 and not bubble:
 		var mesh := SphereMesh.new()
@@ -261,15 +448,71 @@ func _show_effects() -> void:
 		add_child(bubble)
 	if bubble:
 		bubble.visible = shield > 0.0
-	if buff_t > 0.0 and not fury_light:
+	var glowing := buff_t > 0.0 or abilities.drain_t > 0.0
+	if glowing and not fury_light:
 		fury_light = OmniLight3D.new()
-		fury_light.light_color = Color(1.0, 0.3, 0.1)
 		fury_light.light_energy = 2.5
 		fury_light.omni_range = 4.0
 		fury_light.position.y = 1.4
 		add_child(fury_light)
 	if fury_light:
-		fury_light.visible = buff_t > 0.0
+		fury_light.visible = glowing
+		fury_light.light_color = Color(0.85, 0.05, 0.2) if abilities.drain_t > 0.0 else Color(1.0, 0.3, 0.1)
+	_show_crows()
+	_show_element()
+
+
+func _show_crows() -> void:
+	var on := abilities.crows_t > 0.0
+	if on and not crows:
+		crows = Node3D.new()
+		var black := Body.material(Color(0.05, 0.04, 0.07))
+		var eye := Body.material(Color(1.0, 0.2, 0.1), 2.0)
+		for i in 4:
+			var bird := Node3D.new()
+			var angle := TAU * i / 4.0
+			bird.position = Vector3(cos(angle), 0.0, sin(angle)) * 2.2
+			bird.rotation.y = -angle
+			Body.box(bird, Vector3(0.16, 0.14, 0.34), Vector3.ZERO, black)
+			Body.box(bird, Vector3(0.62, 0.03, 0.16), Vector3(0, 0.05, 0), black)
+			Body.box(bird, Vector3(0.06, 0.05, 0.02), Vector3(0, 0.03, -0.18), eye)
+			crows.add_child(bird)
+		crows.position.y = 1.7
+		add_child(crows)
+	if crows:
+		crows.visible = on
+		if on:
+			crows.rotation.y += 0.09
+			for i in crows.get_child_count():
+				crows.get_child(i).position.y = sin(crows.rotation.y * 2.0 + i * 1.7) * 0.35
+
+
+func _show_element() -> void:
+	if element == element_shown and (element == "" or (element_fx and is_instance_valid(element_fx))):
+		return
+	element_shown = element
+	if element_fx and is_instance_valid(element_fx):
+		element_fx.queue_free()
+		element_fx = null
+	if element == "" or not model or not model.get("hand"):
+		return
+	element_fx = CPUParticles3D.new()
+	element_fx.amount = 18
+	element_fx.lifetime = 0.5
+	element_fx.local_coords = false
+	element_fx.emission_shape = CPUParticles3D.EMISSION_SHAPE_BOX
+	element_fx.emission_box_extents = Vector3(0.08, 0.6, 0.08)
+	element_fx.direction = Vector3.UP
+	element_fx.spread = 25.0
+	element_fx.gravity = Vector3(0, 1.5 if element == "fuego" else -0.6, 0)
+	element_fx.initial_velocity_min = 0.2
+	element_fx.initial_velocity_max = 0.8
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(0.07, 0.07, 0.07)
+	mesh.material = Body.material(ELEMENT_COLORS[element], 2.5)
+	element_fx.mesh = mesh
+	element_fx.position.y = 0.8
+	model.hand.add_child(element_fx)
 
 
 ## En el PC del invitado su propio personaje responde al instante y luego se corrige con lo que dice el anfitrión.
@@ -280,12 +523,12 @@ func _puppet_step(delta: float) -> void:
 		return
 	clock += delta
 	var i := read_keyboard()
-	var move: Vector3 = i["move"]
+	var move_dir: Vector3 = i["move"]
 	var speed := base_speed * float(weapon["velocidad"]) * (0.6 if slow_t > 0.0 else 1.0)
 	if i["sprint"] and st > 1.0:
-		move *= 1.45
+		move_dir *= 1.45
 	var before := global_position
-	velocity = move.limit_length(1.6) * speed * (0.45 if i["block"] else 1.0)
+	velocity = move_dir.limit_length(1.6) * speed * (0.45 if i["block"] else 1.0)
 	move_and_slide()
 	global_position.y = 0.0
 	history.append([clock, global_position])
@@ -307,7 +550,7 @@ func _puppet_step(delta: float) -> void:
 	elif i["block"]:
 		face(Vector3.FORWARD.rotated(Vector3.UP, cam_yaw), delta, 14.0)
 	else:
-		face(move, delta, 14.0)
+		face(move_dir, delta, 14.0)
 	state_t += delta
 	_animate(delta)
 
@@ -326,13 +569,14 @@ func toggle_target() -> void:
 
 
 func _input_dir() -> Vector3:
-	var x := float(Input.is_physical_key_pressed(KEY_D)) - float(Input.is_physical_key_pressed(KEY_A))
-	var z := float(Input.is_physical_key_pressed(KEY_S)) - float(Input.is_physical_key_pressed(KEY_W))
+	var x := float(Keys.held("derecha")) - float(Keys.held("izquierda"))
+	var z := float(Keys.held("atras")) - float(Keys.held("adelante"))
 	return Vector3(x, 0, z).limit_length(1.0).rotated(Vector3.UP, cam_yaw)
 
 
 func think(delta: float) -> void:
-	abilities.tick(delta)
+	abilities.tick(delta, self)
+	_boon_timers(delta)
 	_replay_buffer(delta)
 	_dodge_blade()
 	if target and (not is_instance_valid(target) or not target.is_alive() or global_position.distance_to(target.global_position) > 22.0):
@@ -348,13 +592,23 @@ func think(delta: float) -> void:
 			wish *= 1.45
 			_spend(12.0 * delta)
 		set_block(i["block"])
-	if state == "libre" or (state == "ataque" and state_t < windup_time()):
+		_hold(bool(i.get("hold", false)), bool(i["block"]), delta)
+	if state == "libre" or state == "carga" or (state == "ataque" and state_t < windup_time()):
 		if target:
 			face(target.global_position - global_position, delta, 14.0)
-		elif state == "ataque" or blocking:
+		elif state != "libre" or blocking:
 			face(Vector3.FORWARD.rotated(Vector3.UP, cam_yaw), delta, 14.0)
 		else:
 			face(wish, delta, 14.0)
+
+
+## Mantener atacar carga el golpe; soltar lo lanza.
+func _hold(on: bool, block: bool, delta: float) -> void:
+	hold_t = hold_t + delta if on else 0.0
+	if not on and state == "carga":
+		release_charge()
+	elif on and not block and hold_t > HOLD_TO_CHARGE and state == "libre":
+		start_charge()
 
 
 func _process(delta: float) -> void:

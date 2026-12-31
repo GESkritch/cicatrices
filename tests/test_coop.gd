@@ -6,6 +6,7 @@ const PORT := 24599
 var main
 var frames := 0
 var started := 0
+var armed := 0  # cuando los dos invitados ya montaron su asalto
 var errors := 0
 var foe
 var pids: Array = []
@@ -15,6 +16,7 @@ func _initialize() -> void:
 	Engine.max_fps = 60
 	for i in [1, 2]:
 		DirAccess.remove_absolute("user://prueba_coop_%d.json" % i)
+		DirAccess.remove_absolute("user://prueba_coop_listo_%d" % i)
 	main = load("res://main.tscn").instantiate()
 	main.chronicle.path = "user://prueba_coop_anfitrion.json"
 	DirAccess.remove_absolute(main.chronicle.path)
@@ -33,6 +35,7 @@ func _finish() -> void:
 	DirAccess.remove_absolute(main.chronicle.path)
 	for i in [1, 2]:
 		DirAccess.remove_absolute("user://prueba_coop_%d.json" % i)
+		DirAccess.remove_absolute("user://prueba_coop_listo_%d" % i)
 	for pid in pids:
 		if pid > 0 and OS.is_process_running(pid):
 			OS.kill(pid)
@@ -65,11 +68,10 @@ func _physics_process(_delta: float) -> bool:
 		started = frames
 	if started == 0:
 		return false
-	var t := frames - started
 	var run = main.run
 	if not run or not run.ready_done:
 		return false
-	if t == 2:
+	if not foe:
 		_check(run.players.size() == 3, "no hay tres jugadores")
 		for p in run.players:
 			p.max_hp = 100000.0
@@ -86,6 +88,12 @@ func _physics_process(_delta: float) -> bool:
 		foe.max_hp = 5000.0
 		foe.hp = 5000.0
 		run.players[0].brain = func(_p): pass
+	# Cargar el asalto les cuesta más con la máquina ocupada: se empieza a contar cuando están.
+	if armed == 0:
+		if not (FileAccess.file_exists("user://prueba_coop_listo_1") and FileAccess.file_exists("user://prueba_coop_listo_2")):
+			return false
+		armed = frames
+	var t := frames - armed
 	var friend = run._by_slot(1)
 	if t == 130:
 		foe.global_position = friend.global_position + Vector3(0, 0, -1.8)

@@ -3,6 +3,7 @@ extends SceneTree
 
 const Chronicle = preload("res://src/core/chronicle.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
+const Levels = preload("res://src/core/levels.gd")
 
 var errors := 0
 
@@ -56,7 +57,7 @@ func _init() -> void:
 	check(int(again.enemy(runner["id"])["huidas"]) == 1, "la huida no se guardó")
 	check(again.tactics(again.commander())["notas"].size() >= 2, "táctica tras cargar")
 	again.victory()
-	check(again.commander()["id"] != boss["id"] and again.living().size() == 6, "nuevo comandante tras victoria")
+	check(again.commander()["id"] != boss["id"] and again.living().size() == Levels.roster(again.level()), "nuevo comandante tras victoria")
 	# Guardados incompletos: no deben cargarse ni romper nada.
 	var broken: Dictionary = again.data.duplicate(true)
 	broken.erase("fortaleza")

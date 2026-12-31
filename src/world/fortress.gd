@@ -20,6 +20,7 @@ var effects := {}  # celda -> [fuegos y motas], igual que las luces
 var torch_color := Color(1.0, 0.6, 0.25)
 var theme := 0  # aire de la zona (cada tres niveles)
 var fountains := {}  # celda -> dónde está el pilón
+var _mat_cache := {}  # materiales KayKit ajustados (rugosidad mate y filtro anisótropo)
 
 
 static func center(cell: Vector2i) -> Vector3:
@@ -52,10 +53,15 @@ func _trim(first: int) -> void:
 		if node is GeometryInstance3D:
 			shapes.append(node)
 		for shape in shapes:
-			shape.visibility_range_end = FAR
 			var size: Vector3 = shape.get_aabb().size
+			var detail_size := size
+			if shape is MultiMeshInstance3D and shape.multimesh and shape.multimesh.mesh:
+				detail_size = shape.multimesh.mesh.get_aabb().size
 			if shape is MultiMeshInstance3D or size.y < 0.35 or size.length() < 0.8:
 				shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			# Detalles muy finos (telarañas, cadenas) desaparecen antes para evitar aliasing lejano.
+			if shape.visibility_range_end == 0.0:
+				shape.visibility_range_end = FAR if detail_size.length() >= 0.8 else 32.0
 
 
 ## Caja que bloquea el paso. Si `visible_color` tiene alfa 0, no se dibuja.
@@ -73,8 +79,45 @@ func _solid(pos: Vector3, size: Vector3, visible_color := Color(0, 0, 0, 0), yaw
 	add_child(sb)
 
 
+## Distancia del centro de la sala a la cara interior de la pared en `d`.
+func wall_face(cell: Vector2i, d: Vector2i) -> float:
+	if map.has("rooms") and map["rooms"].has(cell + d):
+		return SIZE / 2.0 - 0.35
+	return SIZE / 2.0 - 0.65
+
+
+## Ajusta los materiales importados de KayKit: filtro anisótropo y rugosidad mate en suelos/muros/telas
+## para quitar brillos blancos en las juntas y el parpadeo en ángulo rasante.
+func _polish(node: Node3D, piece_name: String) -> void:
+	var rough := 0.0
+	if piece_name.begins_with("floor_") or piece_name.begins_with("wall") or piece_name.begins_with("pillar") or piece_name == "column":
+		rough = 0.9
+	elif piece_name.begins_with("banner_"):
+		rough = 0.94
+	var meshes: Array = node.find_children("*", "MeshInstance3D", true, false)
+	if node is MeshInstance3D:
+		meshes.append(node)
+	for m in meshes:
+		var mi := m as MeshInstance3D
+		if not mi.mesh:
+			continue
+		for s in mi.mesh.get_surface_count():
+			var src := mi.get_active_material(s)
+			if not (src is BaseMaterial3D):
+				continue
+			var key := "%d_%.2f" % [src.get_rid().get_id(), rough]
+			if not _mat_cache.has(key):
+				var copy := src.duplicate() as BaseMaterial3D
+				copy.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				if rough > 0.0:
+					copy.roughness = rough
+				_mat_cache[key] = copy
+			mi.set_surface_override_material(s, _mat_cache[key])
+
+
 func _piece(name: String, pos: Vector3, yaw := 0.0, scale := Vector3.ONE) -> Node3D:
 	var n: Node3D = load(PIECES + name + ".glb").instantiate()
+	_polish(n, name)
 	n.position = pos
 	n.rotation.y = yaw
 	n.scale = scale
@@ -134,45 +177,60 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 	var type: String = room["type"]
 	var floor_piece: String = {"patio": "floor_dirt_large", "almacen": "floor_wood_large", "cuartel": "floor_wood_large",
 		"murallas": "floor_dirt_large"}.get(type, "floor_tile_large")
+	# `floor_dirt_large` sube hasta 0,109 m (las losetas y la madera acaban en 0,05 m): bajarlo evita
+	# que tape y parpadee con alfombras, charcos, grietas de lava y placas de pinchos.
+	var floor_y := -0.058 if floor_piece == "floor_dirt_large" else 0.0
+	var has_carpet: bool = type == "entrada" or type == "trono" or info_has_carpet(room)
 	_solid(c + Vector3(0, -0.5, 0), Vector3(SIZE, 1, SIZE))
 	for x in 5:
 		for z in 5:
 			var piece := floor_piece
-			if piece == "floor_tile_large" and r.randf() < 0.12 and type != "entrada":
+			var on_carpet: bool = (type == "trono" and x == 2) or (has_carpet and (x == 2 or z == 2))
+			var on_fountain: bool = type == "fuente" and x <= 1 and z <= 1
+			if piece == "floor_tile_large" and r.randf() < 0.12 and type != "entrada" and not on_carpet and not on_fountain:
 				piece = "floor_tile_large_rocks"
-			_piece(piece, c + Vector3(x * 4 - 8, 0, z * 4 - 8), r.randi_range(0, 3) * PI / 2)
+			var yaw: float = (r.randi_range(0, 1) * PI) if piece == "floor_wood_large" else (r.randi_range(0, 3) * PI / 2)
+			_piece(piece, c + Vector3(x * 4 - 8, floor_y, z * 4 - 8), yaw)
 
 	for d in MapGen.DIRS:
 		var along := Vector3(absf(d.y), 0, absf(d.x))
-		var edge := c + Vector3(d.x, 0, d.y) * (SIZE / 2 - 0.3)
+		var dir := Vector3(d.x, 0, d.y)
+		var shared: bool = map["rooms"].has(cell + d)
+		# Las paredes compartidas entre salas se construyen una sola vez, centradas en el borde (SIZE/2),
+		# por la sala que la tiene al norte o al oeste: evita paredes dobles, pilares repetidos y z-fighting.
+		var build_wall: bool = not shared or d.x < 0 or d.y < 0
+		var edge := c + dir * (SIZE / 2.0 if shared else SIZE / 2.0 - 0.3)
 		var yaw := 0.0 if d.x == 0 else PI / 2
 		var inward := atan2(float(-d.x), float(-d.y))
 		var door: bool = room["doors"].has(d)
-		for i in 5:
-			if door and i == 2:
-				continue
-			var piece := "wall"
-			var roll := r.randf()
-			if roll < 0.12:
-				piece = "wall_cracked"
-			elif roll < 0.2:
-				piece = "wall_arched"
-			# Las paredes del sur son bajas para que la cámara vea bien. Las de los costados, un pelo más
-			# altas: en las esquinas se cruzan y, a la misma altura, parpadearían.
-			var height := 0.4 if d.y == 1 else (0.85 if d.x == 0 else 0.857)
-			_piece(piece, edge + along * (i * 4 - 8), yaw, Vector3(1, height, 0.6))
-		var thick := Vector3(absf(d.x) * 0.6, 0, absf(d.y) * 0.6)
-		if door:
-			for s in [-1.0, 1.0]:
-				_solid(edge + along * s * 6.0 + Vector3(0, 1.7, 0), along * 8.0 + thick + Vector3(0, 3.4, 0))
-				_prop("pillar", edge + along * s * 2.6, 0.0, Vector3(0.75, 0.9, 0.75))
-		else:
-			_solid(edge + Vector3(0, 1.7, 0), along * SIZE + thick + Vector3(0, 3.4, 0))
+		if build_wall:
+			for i in 5:
+				if door and i == 2:
+					continue
+				var piece := "wall"
+				var roll := r.randf()
+				if roll < 0.12:
+					piece = "wall_cracked"
+				elif roll < 0.2:
+					piece = "wall_arched"
+				# Las paredes del sur exteriores son bajas para que la cámara vea bien. Las de los costados,
+				# un pelo más altas: en las esquinas se cruzan y, a la misma altura, parpadearían.
+				var height := 0.4 if (d.y == 1 and not shared) else (0.85 if d.x == 0 else 0.857)
+				_piece(piece, edge + along * (i * 4 - 8), yaw, Vector3(1, height, 0.6))
+			var thick := Vector3(absf(d.x) * 0.6, 0, absf(d.y) * 0.6)
+			if door:
+				for s in [-1.0, 1.0]:
+					_solid(edge + along * s * 6.0 + Vector3(0, 1.7, 0), along * 8.0 + thick + Vector3(0, 3.4, 0))
+					_prop("pillar", edge + along * s * 2.6, 0.0, Vector3(0.75, 0.9, 0.75))
+			else:
+				_solid(edge + Vector3(0, 1.7, 0), along * SIZE + thick + Vector3(0, 3.4, 0))
 		if d.y != 1:
-			var face := edge - Vector3(d.x, 0, d.y) * 0.35
+			var inner := wall_face(cell, d)
+			var face := c + dir * inner
 			for s in [-1.0, 1.0]:
 				if d.y == -1:
-					_piece(banner, face + along * s * 6.0 + Vector3(0, -0.2, 0), inward, Vector3(0.9, 0.9, 0.9))
+					# `banner_red` trae su tela adelantada +0,378 m en Z local: acercarla al muro evita que flote.
+					_piece(banner, c + dir * (inner + 0.24) + along * s * 6.0 + Vector3(0, -0.2, 0), inward, Vector3(0.9, 0.9, 0.9))
 				_torch(cell, face + along * s * 3.9 + Vector3(0, 1.8, 0), inward)
 
 	var quadrants := [Vector3(-5.5, 0, -5.5), Vector3(5.5, 0, -5.5), Vector3(-5.5, 0, 5.5), Vector3(5.5, 0, 5.5)]
@@ -193,34 +251,40 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 				_prop("bed_decorated", c + q * 1.15, 0.0, Vector3(0.75, 0.75, 0.75))
 			_prop("table_long_decorated_A", c + quadrants[r.randi_range(0, 3)] * 0.6, r.randf() * TAU, Vector3(0.6, 0.8, 0.6))
 		"armeria":
+			var north_face := wall_face(cell, Vector2i(0, -1))
+			for s in [-1.0, 1.0]:
+				_prop("shelf_large", c + Vector3(s * 7.8, 1.25, -north_face))
 			for q in [quadrants[0], quadrants[1]]:
-				_prop("shelf_large", c + Vector3(q.x, 1.2, -8.4))
 				_prop("barrel_large", c + q)
-			_prop("table_medium_broken", c + quadrants[2], r.randf() * TAU, Vector3(0.8, 0.8, 0.8))
-			_piece("sword_shield", c + quadrants[2] + Vector3(0, 0.9, 0), r.randf() * TAU)
+			var table_pos: Vector3 = c + quadrants[2]
+			var table_yaw := r.randf() * TAU
+			_prop("table_medium_broken", table_pos, table_yaw, Vector3(0.8, 0.8, 0.8))
+			var trophy := _piece("sword_shield", table_pos + Vector3(0, 0.83, 0), table_yaw, Vector3.ONE * 0.52)
+			trophy.rotation.x = -PI / 2
 			_prop("crates_stacked", c + quadrants[3], r.randi_range(0, 3) * PI / 2, Vector3(0.8, 0.8, 0.8))
 		"fuente":
 			# En un lado, para no cortar el paso entre puertas.
 			var spot: Vector3 = c + Vector3(-4.4, 0, -4.4)
 			fountains[cell] = spot
-			Body.box(self, Vector3(2.6, 0.35, 2.6), spot + Vector3(0, 0.17, 0), Body.material(Color(0.45, 0.45, 0.52)))
-			Body.box(self, Vector3(2.0, 0.4, 2.0), spot + Vector3(0, 0.2, 0), Body.material(Color(0.2, 0.7, 1.0), 1.4))
-			Body.box(self, Vector3(0.45, 1.5, 0.45), spot + Vector3(0, 0.75, 0), Body.material(Color(0.4, 0.4, 0.47)))
-			Body.box(self, Vector3(0.75, 0.2, 0.75), spot + Vector3(0, 1.55, 0), Body.material(Color(0.5, 0.85, 1.0), 2.0))
+			Body.box(self, Vector3(2.6, 0.34, 2.6), spot + Vector3(0, 0.22, 0), Body.material(Color(0.45, 0.45, 0.52)))
+			Body.box(self, Vector3(2.0, 0.38, 2.0), spot + Vector3(0, 0.24, 0), Body.material(Color(0.2, 0.7, 1.0), 1.4))
+			Body.box(self, Vector3(0.45, 1.5, 0.45), spot + Vector3(0, 0.79, 0), Body.material(Color(0.4, 0.4, 0.47)))
+			Body.box(self, Vector3(0.75, 0.2, 0.75), spot + Vector3(0, 1.59, 0), Body.material(Color(0.5, 0.85, 1.0), 2.0))
 			_solid(spot + Vector3(0, 0.6, 0), Vector3(2.6, 1.2, 2.6))
 			for q in quadrants.slice(1):
 				_prop("column", c + q, 0.0, Vector3(1.4, 1.5, 1.4))
 		"murallas":
 			for q in quadrants:
 				_prop("barrier", c + q, 0.0, Vector3(0.8, 0.8, 0.8))
-				_prop("rubble_large" if r.randf() < 0.5 else "rubble_half", c + q * 1.42, r.randi_range(0, 3) * PI / 2, Vector3(0.45, 0.45, 0.45))
+				_prop("rubble_large" if r.randf() < 0.5 else "rubble_half", c + q * 1.15, r.randi_range(0, 3) * PI / 2, Vector3(0.38, 0.38, 0.38))
 		"trono":
 			for x in [-6.5, 6.5]:
 				_prop("pillar_decorated", c + Vector3(x, 0, -6.5))
 				_prop("pillar_decorated", c + Vector3(x, 0, 6.5))
 			# El botín del comandante, a un lado del trono.
 			_prop("chest_gold", c + Vector3(-8.0, 0, -4.2), PI / 2, Vector3(1.4, 1.4, 1.4))
-			_piece(banner, c + Vector3(0, 0.1, -8.9), 0.0, Vector3(2.0, 1.2, 1.0))
+			var back_wall := wall_face(cell, Vector2i(0, -1))
+			_piece(banner, c + Vector3(0, -0.1, -(back_wall + 0.24)), 0.0, Vector3(1.3, 0.85, 1.0))
 		"patio", "entrada":
 			for q in quadrants:
 				if r.randf() < 0.55:
@@ -233,13 +297,17 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 	if "barricadas" in traits and type not in ["entrada", "trono"]:
 		for q in quadrants:
 			if r.randf() < 0.4:
-				_prop("barrier", c + q * 1.4, 0.0, Vector3(0.6, 0.7, 0.7))
+				_prop("barrier", c + q * 0.68, 0.0, Vector3(0.6, 0.7, 0.7))
+
+
+static func info_has_carpet(room: Dictionary) -> bool:
+	return bool(room.get("main", false))
 
 
 func _add_spikes(cell: Vector2i, offsets: Array) -> void:
 	for off in offsets:
 		var p: Vector3 = center(cell) + off * 0.7
-		Body.box(self, Vector3(2.4, 0.04, 2.4), p + Vector3(0, 0.05, 0), Body.material(Color(0.1, 0.1, 0.1)))
+		Body.box(self, Vector3(2.4, 0.036, 2.4), p + Vector3(0, 0.058, 0), Body.material(Color(0.1, 0.1, 0.1)))
 		var group := Node3D.new()
 		group.position = p
 		add_child(group)
@@ -264,7 +332,8 @@ func seal(cell: Vector2i, closed: bool) -> void:
 		return
 	for d in map["rooms"][cell]["doors"]:
 		var along := Vector3(absf(d.y), 0, absf(d.x))
-		var pos: Vector3 = center(cell) + Vector3(d.x, 0, d.y) * (SIZE / 2 - 0.3)
+		var shared: bool = map["rooms"].has(cell + d)
+		var pos: Vector3 = center(cell) + Vector3(d.x, 0, d.y) * (SIZE / 2.0 if shared else SIZE / 2.0 - 0.3)
 		var sb := StaticBody3D.new()
 		sb.position = pos + Vector3(0, 1.6, 0)
 		var shape := CollisionShape3D.new()

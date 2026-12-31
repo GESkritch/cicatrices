@@ -4,8 +4,10 @@ extends RefCounted
 const Chronicle = preload("res://src/core/chronicle.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Weapons = preload("res://src/core/weapons.gd")
+const Moves = preload("res://src/core/moves.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
 const Boons = preload("res://src/core/boons.gd")
+const Shop = preload("res://src/core/shop.gd")
 const Hero = preload("res://src/core/hero.gd")
 const Profile = preload("res://src/core/profile.gd")
 const Foes = preload("res://src/core/foes.gd")
@@ -65,14 +67,14 @@ static func entry(e) -> bool:
 static func world(w) -> Dictionary:
 	if not (w is Dictionary and w.get("semilla") is String and w["semilla"].length() <= 24):
 		return {}
-	if JSON.stringify(w).to_utf8_buffer().size() > 262144:
+	if JSON.stringify(w).to_utf8_buffer().size() > 524288:  # manadas y 4 jugadores: muchos enemigos
 		return {}
 	if not (number(w.get("nivel")) and int(w["nivel"]) >= 1 and int(w["nivel"]) <= 9999):
 		return {}
 	var enemies = w.get("enemigos")
 	var players = w.get("jugadores")
 	var opened = w.get("abiertos")
-	if not (enemies is Array and enemies.size() <= 200 and enemies.all(entry)):
+	if not (enemies is Array and enemies.size() <= 400 and enemies.all(entry)):
 		return {}
 	if not (opened is Array and opened.size() <= 200 and opened.all(func(x): return x is String and x.length() <= 64)):
 		return {}
@@ -90,6 +92,15 @@ static func world(w) -> Dictionary:
 		clean_players.append({"slot": p["slot"], "heroe": Hero.clean(p["heroe"]), "perfil": Profile.clean(p["perfil"])})
 	if not (0 in slots and w.get("yo") is int and w["yo"] in slots and w["yo"] != 0):
 		return {}
+	if w.has("pvp"):
+		if not (w["pvp"] is bool and w["pvp"] and enemies.is_empty() and opened.is_empty()):
+			return {}
+		var duel_world: Dictionary = w.duplicate(true)
+		duel_world["nivel"] = int(w["nivel"])
+		duel_world["jugadores"] = clean_players
+		duel_world["enemigos"] = []
+		duel_world["abiertos"] = []
+		return duel_world
 	var raw_chronicle = w.get("cronica")
 	if not raw_chronicle is Dictionary:
 		return {}
@@ -121,11 +132,13 @@ static func _finite_numbers(d: Dictionary) -> bool:
 static func event(name: String, a: Array) -> bool:
 	var shapes := {
 		"sonido": ["s"], "mensaje": ["s"], "habla": ["s", "s"], "texto": ["p", "s", "c"],
-		"chispas": ["p", "c", "n", "n"], "onda": ["p", "n"], "saeta": ["p", "p", "b"],
-		"altar": [], "brasa": [], "letrero": ["s", "c"], "rejas": ["cell"], "marca": ["s", "p", "n"],
+		"chispas": ["p", "c", "n", "n"], "onda": ["p", "n"], "saeta": ["p", "p", "b", "corto"],
+		"rayo": ["p", "p", "c"], "charco": ["p", "radio", "duracion", "corto", "n"],
+		"altar": [], "brasa": [], "letrero": ["s", "c"], "rejas": ["cell"], "rejas_reto": ["cell", "b"], "marca": ["s", "p", "n"],
 		"sin_marca": [], "aparece": ["entry"], "fuera": ["s"], "sabe": ["s", "s"], "cicatriz": ["s", "s"],
-		"fin": ["b", "largo", "d"], "zona": ["p", "radio", "duracion", "b"], "abrir": ["corto"], "saber": ["s", "s"]
+		"fin": ["b", "largo", "d", "stats"], "zona": ["p", "radio", "duracion", "b", "corto"], "abrir": ["corto"], "saber": ["s", "s"]
 	}
+	shapes["duelo"] = ["modo", "n", "marcador", "n", "slot", "largo"]
 	if not shapes.has(name) or a.size() != shapes[name].size():
 		return false
 	for i in a.size():
@@ -144,19 +157,42 @@ static func event(name: String, a: Array) -> bool:
 			"cell": ok = value is Vector2i
 			"entry": ok = entry(value)
 			"d": ok = value is Dictionary and _finite_numbers(value)
+			"stats":
+				ok = value is Dictionary and value.size() <= 4
+				if ok:
+					for id in value:
+						if not (id is String and id.length() <= 32 and value[id] is Dictionary \
+								and value[id].size() <= 40 and _finite_numbers(value[id])):
+							ok = false
+							break
+			"modo": ok = value is String and value in ["countdown", "playing", "round_end", "finished"]
+			"marcador":
+				ok = value is Array and value.size() == 4
+				if ok:
+					for score in value:
+						if not (score is int and score >= 0 and score <= 3):
+							ok = false
+							break
+			"slot": ok = value is int and value >= -1 and value <= 3
 		if not ok:
 			return false
+	if name == "duelo":
+		return a[1] is int and a[1] >= 1 and a[1] <= 999 and number(a[3]) and a[3] >= 0.0 \
+			and a[3] <= 120.0 and (a[4] == -1 or a[4] in [0, 1, 2, 3]) \
+			and a[5] is String and a[5].length() <= 8000
 	match name:
+		"saeta": return a[3] in ["saeta", "flecha", "brasa", "jabalina", "sol", "red", "roca"]
+		"charco": return a[3] in ["", "lento", "veneno", "fuego", "rayo"] and a[4] is int and a[4] in [0, 1]
+		"zona": return a[4] in ["", "lento", "veneno", "fuego", "rayo"]
 		"marca": return a[0] != "" and a[0] in SPECIALS
 		"sabe": return a[1] in ["sabe_debilidad", "sabe_fortaleza"]
 		"cicatriz": return a[1] in Weapons.ORDER
-		"fin": return a[2].size() <= 4
 		"saber": return a[0] in ["fortaleza", "jefe"]
 	return true
 
 
 static func fighter(a, boss: bool) -> bool:
-	if not (a is Array and a.size() == (17 if boss else 16)):
+	if not (a is Array and a.size() == (19 if boss else 18)):
 		return false
 	if not (a[5] is int and a[6] is int):
 		return false
@@ -165,7 +201,10 @@ static func fighter(a, boss: bool) -> bool:
 			return false
 	return point(a[0]) and a[2] is String and a[2] in STATES and a[4] is String and a[4] in Weapons.ORDER \
 		and a[7] is bool and point(a[12]) and a[13] is String and a[13].length() <= 48 and a[9] > 0.0 \
-		and (not boss or (a[16] is String and a[16] in SPECIALS))
+		and a[16] is String and a[16].length() <= 24 \
+		and (a[16].is_empty() or not Moves.get_move(a[16]).is_empty()) \
+		and a[17] is int and a[17] >= 0 and a[17] <= 65535 \
+		and (not boss or (a[18] is String and a[18] in SPECIALS))
 
 
 static func extra(a) -> bool:
@@ -175,6 +214,6 @@ static func extra(a) -> bool:
 			and a[6] >= 0 and number(a[7]) and number(a[8])):
 		return false
 	for id in a[5]:
-		if not Boons.DATA.has(id):
+		if not (Boons.DATA.has(id) or (id.begins_with("$") and Shop.DATA.has(id.substr(1)))):
 			return false
 	return a[1].size() <= 32 and _finite_numbers(a[1])

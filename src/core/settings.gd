@@ -3,11 +3,11 @@ extends RefCounted
 
 const PATH := "user://ajustes.cfg"
 const FPS := ["según tu pantalla", "60", "120", "sin límite"]
-const DIFFICULTY := {"fácil": [0.75, 0.65], "normal": [1.0, 1.0], "difícil": [1.25, 1.35]}  # [vida, daño enemigo]
+const DIFFICULTY := {"fácil": [0.85, 0.75], "normal": [1.1, 1.15], "difícil": [1.35, 1.5], "implacable": [1.7, 1.9]}  # [vida, daño enemigo]
 
 static var values := {
 	"musica": true, "vol_musica": 7, "vol_efectos": 8, "sensibilidad": 5,
-	"pantalla_completa": false, "temblor": true, "dificultad": "normal", "calidad": "alta", "fps": "según tu pantalla", "estilo": "sombrío", "pistas_vistas": "",
+	"pantalla_completa": false, "temblor": true, "dificultad": "normal", "calidad": "alta", "fps": "según tu pantalla", "estilo": "sombrío", "pistas_vistas": "", "controles": "",
 }
 static var loaded := false
 
