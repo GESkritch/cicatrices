@@ -1,5 +1,3 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+# Cicatrices
 
-# Juego nemesis
-
-Created in [T3 Code](https://t3.codes).
+Roguelite de acción 3D en tercera persona (Godot 4.8, GDScript).
