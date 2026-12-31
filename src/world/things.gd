@@ -50,7 +50,7 @@ func build(map: Dictionary, seed_text: String) -> void:
 
 func _register(id: String, kind: String, cell: Vector2i, pos: Vector3, yaw: float, collision: Vector3) -> Node3D:
 	var node := Node3D.new()
-	node.position = pos
+	node.position = pos + Vector3(0, 0.05, 0)
 	node.rotation.y = yaw
 	add_child(node)
 	var body := StaticBody3D.new()

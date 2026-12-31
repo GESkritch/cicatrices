@@ -16,7 +16,7 @@ var fill: MeshInstance3D
 func _ready() -> void:
 	var color := _effect_color()
 	_disc(radius, Color(color, 0.18), 0.09)
-	fill = _disc(radius, Color(color, 0.45), 0.11)
+	fill = _disc(radius, Color(color, 0.45), 0.12)
 	fill.scale = Vector3(0.05, 1.0, 0.05)
 
 

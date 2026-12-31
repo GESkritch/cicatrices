@@ -35,7 +35,7 @@ func build(map: Dictionary, seed_text: String, level: int, taken: Array) -> void
 func _add_brazier(pos: Vector3, cell: Vector2i, element: String) -> void:
 	var color: Color = COLORS[element]
 	var node := Node3D.new()
-	node.position = pos
+	node.position = pos + Vector3(0, 0.05, 0)
 	add_child(node)
 	var stone := Body.material(Color(0.24, 0.22, 0.24))
 	Body.box(node, Vector3(0.24, 0.9, 0.24), Vector3(0, 0.45, 0), stone)

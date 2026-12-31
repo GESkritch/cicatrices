@@ -29,7 +29,7 @@ func _ready() -> void:
 	var disk := MeshInstance3D.new()
 	disk.mesh = mesh
 	disk.material_override = _disk_material
-	disk.position.y = 0.06
+	disk.position.y = 0.08
 	add_child(disk)
 	_particles = CPUParticles3D.new()
 	_particles.amount = 28

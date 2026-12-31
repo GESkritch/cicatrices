@@ -25,7 +25,7 @@ func _process(delta: float) -> void:
 	var goal := minf(60.0, screen) if screen > 0.0 else 60.0
 	if Engine.max_fps > 0:
 		goal = minf(goal, Engine.max_fps)
-	_slow = _slow + delta if Engine.get_frames_per_second() < goal - 4.0 else 0.0
+	_slow = _slow + delta if Engine.get_frames_per_second() < goal - 2.0 else 0.0
 	if _slow > 2.0:
 		level += 1
 		_slow = 0.0
@@ -38,6 +38,6 @@ func _apply() -> void:
 	var view := get_viewport()
 	if level >= 1:
 		view.msaa_3d = Viewport.MSAA_DISABLED
-	view.scaling_3d_scale = 0.7 if level >= 4 else (0.85 if level >= 2 else 1.0)
-	if level >= 3 and sun:
+	view.scaling_3d_scale = 0.7 if level >= 4 else (0.85 if level >= 3 else 1.0)
+	if level >= 2 and sun:  # las sombras cuestan más que la nitidez
 		sun.shadow_enabled = false

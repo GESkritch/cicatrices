@@ -65,7 +65,7 @@ func build() -> void:
 	basin.material = dark_mat
 	var basin_mesh := MeshInstance3D.new()
 	basin_mesh.mesh = basin
-	basin_mesh.position.y = 0.47
+	basin_mesh.position.y = 0.51
 	add_child(basin_mesh)
 	var water := CylinderMesh.new()
 	water.top_radius = 1.38
@@ -74,7 +74,7 @@ func build() -> void:
 	water.material = Body.material(Color(0.17, 0.7, 0.74), 0.6)
 	fountain = MeshInstance3D.new()
 	fountain.mesh = water
-	fountain.position.y = 0.72
+	fountain.position.y = 0.70
 	add_child(fountain)
 	fountain_light = OmniLight3D.new()
 	fountain_light.light_color = Color(0.22, 0.78, 0.9)

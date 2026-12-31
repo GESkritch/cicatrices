@@ -8,6 +8,7 @@ const MapGen = preload("res://src/core/map_gen.gd")
 
 const CORNERS := [Vector3(-8.3, 0, -8.3), Vector3(8.3, 0, -8.3), Vector3(-8.3, 0, 8.3), Vector3(8.3, 0, 8.3)]
 const WALL := 9.35  # cara interior de las paredes
+const FLOOR_TOP := 0.055
 
 var f  # la fortaleza
 var theme := 0  # 0 murallas, 1 catacumbas, 2 forja, 3 pantano, 4 cumbres, 5 trono
@@ -105,7 +106,10 @@ func _many(mesh: Mesh, mat: Material, c: Vector3, r: RandomNumberGenerator, amou
 		var basis := Basis(Vector3.UP, r.randf() * TAU)
 		if flat:
 			basis = basis * Basis(Vector3.RIGHT, PI / 2)
-		multi.set_instance_transform(i, Transform3D(basis.scaled(Vector3.ONE * r.randf_range(low, high)), c + at))
+		var instance_basis := basis.scaled(Vector3.ONE * r.randf_range(low, high))
+		var bounds: AABB = Transform3D(instance_basis, Vector3.ZERO) * mesh.get_aabb()
+		at.y = maxf(at.y, FLOOR_TOP - bounds.position.y)
+		multi.set_instance_transform(i, Transform3D(instance_basis, c + at))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = multi
 	node.material_override = mat
@@ -122,7 +126,10 @@ func _many_near_wall(mesh: Mesh, mat: Material, c: Vector3, r: RandomNumberGener
 		var at := _near_wall(r)
 		at.y = height
 		var basis := Basis(Vector3.UP, r.randf() * TAU)
-		multi.set_instance_transform(i, Transform3D(basis.scaled(Vector3.ONE * r.randf_range(low, high)), c + at))
+		var instance_basis := basis.scaled(Vector3.ONE * r.randf_range(low, high))
+		var bounds: AABB = Transform3D(instance_basis, Vector3.ZERO) * mesh.get_aabb()
+		at.y = maxf(at.y, FLOOR_TOP - bounds.position.y)
+		multi.set_instance_transform(i, Transform3D(instance_basis, c + at))
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = multi
 	node.material_override = mat
@@ -304,13 +311,14 @@ func _fire_color() -> Color:
 
 func _brazier(cell: Vector2i, at: Vector3) -> void:
 	var iron := _mat(Color(0.17, 0.15, 0.15))
-	f._solid(at + Vector3(0, 0.6, 0), Vector3(0.9, 1.2, 0.9))
-	Body.box(f, Vector3(0.22, 1.0, 0.22), at + Vector3(0, 0.5, 0), iron)
-	Body.box(f, Vector3(0.7, 0.12, 0.7), at + Vector3(0, 0.08, 0), iron)
-	Body.box(f, Vector3(0.95, 0.22, 0.95), at + Vector3(0, 1.08, 0), iron)
-	Body.box(f, Vector3(0.66, 0.14, 0.66), at + Vector3(0, 1.22, 0), _mat(_fire_color(), 2.0))
-	_flames(cell, at + Vector3(0, 1.35, 0), _fire_color(), 18, 0.24, 1.3)
-	_light(cell, at + Vector3(0, 1.9, 0), _fire_color(), 1.5, 8.0)
+	var base := at + Vector3(0, 0.03, 0)
+	f._solid(base + Vector3(0, 0.6, 0), Vector3(0.9, 1.2, 0.9))
+	Body.box(f, Vector3(0.22, 1.0, 0.22), base + Vector3(0, 0.5, 0), iron)
+	Body.box(f, Vector3(0.7, 0.12, 0.7), base + Vector3(0, 0.08, 0), iron)
+	Body.box(f, Vector3(0.95, 0.22, 0.95), base + Vector3(0, 1.08, 0), iron)
+	Body.box(f, Vector3(0.66, 0.14, 0.66), base + Vector3(0, 1.22, 0), _mat(_fire_color(), 2.0))
+	_flames(cell, base + Vector3(0, 1.35, 0), _fire_color(), 18, 0.24, 1.3)
+	_light(cell, base + Vector3(0, 1.9, 0), _fire_color(), 1.5, 8.0)
 
 
 func _candles(cell: Vector2i, at: Vector3, r: RandomNumberGenerator, lit: bool) -> void:
@@ -368,9 +376,9 @@ func _bone_pile(at: Vector3, r: RandomNumberGenerator) -> void:
 func _campfire(cell: Vector2i, at: Vector3) -> void:
 	var wood := _mat(Color(0.22, 0.13, 0.07))
 	for i in 4:
-		Body.box(f, Vector3(0.18, 0.16, 1.1), at + Vector3(0, 0.12, 0), wood, Vector3(0, i * 45, 0))
+		Body.box(f, Vector3(0.18, 0.16, 1.1), at + Vector3(0, 0.13 + i * 0.085, 0), wood, Vector3(0, i * 45, 0))
 	for i in 8:
-		Body.box(f, Vector3(0.28, 0.18, 0.28), at + Vector3(cos(TAU * i / 8), 0, sin(TAU * i / 8)) * 0.75 + Vector3(0, 0.08, 0), _mat(Color(0.3, 0.28, 0.27)))
+		Body.box(f, Vector3(0.28, 0.18, 0.28), at + Vector3(cos(TAU * i / 8), 0, sin(TAU * i / 8)) * 0.75 + Vector3(0, 0.14, 0), _mat(Color(0.3, 0.28, 0.27)))
 	f._solid(at + Vector3(0, 0.25, 0), Vector3(1.4, 0.5, 1.4))
 	_flames(cell, at + Vector3(0, 0.25, 0), Color(1.0, 0.55, 0.1), 22, 0.2, 1.4)
 	_light(cell, at + Vector3(0, 1.2, 0), Color(1.0, 0.6, 0.25), 1.8, 9.0)
@@ -423,11 +431,10 @@ func _theme_touch(cell: Vector2i, type: String, c: Vector3, r: RandomNumberGener
 			var lava := _mat(Color(1.0, 0.32, 0.03), 2.0)
 			for i in 9:
 				var at := c + _near_wall(r)
-				var yaw := r.randf() * 360.0
-				for step in 3:
-					var h := 0.060 + i * 0.0012 + step * 0.0003
-					Body.box(f, Vector3(0.09, 0.016, r.randf_range(0.4, 0.85)), at + Vector3(step * 0.18, h, step * 0.25), lava,
-						Vector3(0, yaw + step * r.randf_range(-35, 35), 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				var near_z_wall := absf(at.z - c.z) > absf(at.x - c.x)
+				var yaw := (90.0 if near_z_wall else 0.0) + r.randf_range(-12.0, 12.0)
+				Body.box(f, Vector3(0.09, 0.016, r.randf_range(0.4, 0.85)),
+					at + Vector3(0, 0.07, 0), lava, Vector3(0, yaw, 0)).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			if r.randf() < 0.4 and type != "trono":
 				_anvil(c + Vector3(8.4 * (1.0 if r.randf() < 0.5 else -1.0), 0, 6.4))
 			_flames(cell, c + Vector3(0, 0.1, 0), Color(1.0, 0.45, 0.05), 18, 8.0, 1.1, 2.6)
@@ -553,8 +560,10 @@ func _patch(at: Vector3, radius: float, mat: Material, layer := 0) -> void:
 	mesh.radial_segments = 9
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = mat
-	node.position = at + Vector3(0, 0.056 + (layer % 8) * 0.002, 0)
+	var patch_material := mat.duplicate() as BaseMaterial3D
+	patch_material.render_priority = layer + 1
+	node.material_override = patch_material
+	node.position = at + Vector3(0, 0.07, 0)
 	node.scale.z = 0.7
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	f.add_child(node)
@@ -566,7 +575,7 @@ func _coffin(at: Vector3) -> void:
 	Body.box(f, Vector3(1.0, 0.6, 2.2), at + Vector3(0, 0.3, 0), stone)
 	Body.box(f, Vector3(1.14, 0.16, 2.34), at + Vector3(0, 0.68, 0), stone, Vector3(0, 0, 3))
 	Body.box(f, Vector3(0.14, 0.05, 1.3), at + Vector3(0, 0.78, 0), _mat(Color(0.35, 0.9, 0.55), 1.0))
-	Body.box(f, Vector3(0.6, 0.05, 0.14), at + Vector3(0, 0.78, -0.35), _mat(Color(0.35, 0.9, 0.55), 1.0))
+	Body.box(f, Vector3(0.6, 0.05, 0.14), at + Vector3(0, 0.8, -0.35), _mat(Color(0.35, 0.9, 0.55), 1.0))
 
 
 func _anvil(at: Vector3) -> void:

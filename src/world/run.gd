@@ -1505,10 +1505,23 @@ func remove_guest(slot: int) -> void:
 
 
 func snapshot() -> Dictionary:
-	var states := {}
+	# La foto admite 200: primero jugadores, comandante y vivos; luego los caídos cercanos.
+	var first: Array = []
+	var rest: Array = []
+	var last: Array = []
 	for f in fighters:  # los dormidos y lejanos no cambian: no hace falta mandarlos
-		if f in players or f == boss or f.state == "muerto" or f.awake or _near_players(f.global_position, 40.0):
-			states[f.net_id] = f.net_state()
+		if f in players or f == boss:
+			first.append(f)
+		elif f.state != "muerto":
+			if f.awake or _near_players(f.global_position, 40.0):
+				rest.append(f)
+		elif _near_players(f.global_position, 40.0):
+			rest.append(f)
+		else:
+			last.append(f)
+	var states := {}
+	for f in (first + rest + last).slice(0, 200):
+		states[f.net_id] = f.net_state()
 	var extra := {}
 	for p in players:
 		var a = p.abilities
