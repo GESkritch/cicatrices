@@ -38,6 +38,16 @@ const BODIES := {
 	"espectro": {"modelo": "Skeleton_Rogue.glb", "escala": 0.95},
 	"alimana": {"modelo": "Skeleton_Minion.glb", "escala": 0.7},
 	"mercader": {"modelo": "Knight.glb", "escala": 0.9},
+	"duelista": {"modelo": "Knight.glb", "escala": 0.92},
+	"zapador": {"modelo": "Skeleton_Minion.glb", "escala": 0.95},
+	"brincador": {"modelo": "Rogue.glb", "escala": 0.86},
+	"artillero": {"modelo": "Skeleton_Warrior.glb", "escala": 1.05},
+	"magnetista": {"modelo": "Mage.glb", "escala": 1.15},
+	"lanzallamas": {"modelo": "Barbarian.glb", "escala": 1.1},
+	"trampero": {"modelo": "Rogue_Hooded.glb", "escala": 0.94},
+	"vengador": {"modelo": "Barbarian.glb", "escala": 1.2},
+	"centinela": {"modelo": "Knight.glb", "escala": 1.12},
+	"eco": {"modelo": "Skeleton_Rogue.glb", "escala": 0.95},
 	"mago": {"modelo": "Mage.glb", "escala": 1.0},
 	"picaro": {"modelo": "Rogue.glb", "escala": 0.98},
 }
@@ -305,6 +315,45 @@ func _gear(body: String) -> void:
 			for side in [-1.0, 1.0]:
 				Body.box(head, Vector3(0.2, 0.32, 0.12), Vector3(side * 0.34, 0.98, -0.04), fur, Vector3(0, 0, side * -20))
 			_ball(off_hand, 0.16, Vector3(0, -0.35, -0.42), fur)
+		"duelista":
+			Body.box(head, Vector3(0.14, 0.6, 0.14), Vector3(0.3, 1.25, -0.1), Body.material(Color(0.95, 0.95, 0.9)), Vector3(0, 0, -30))
+			Body.box(off_hand, Vector3(0.6, 0.6, 0.08), Vector3(0, 0.1, 0.14), gold, Vector3(0, 0, 45))
+		"zapador":
+			Body.box(head, Vector3(0.9, 0.3, 0.9), Vector3(0, 1.0, 0), _metal(Color(0.75, 0.55, 0.1), 0.4))
+			_ball(head, 0.18, Vector3(0, 1.05, 0.5), Body.material(Color(1.0, 0.95, 0.6), 3.0))
+		"brincador":
+			var green := Body.material(Color(0.3, 0.8, 0.25))
+			for side in [-1.0, 1.0]:
+				Body.box(head, Vector3(0.14, 0.75, 0.1), Vector3(side * 0.28, 1.35, -0.1), green, Vector3(-20, 0, side * -18))
+		"artillero":
+			Body.box(spine, Vector3(0.42, 0.42, 1.2), Vector3(0.45, 0.85, -0.25), dark_iron, Vector3(-28, 0, 0))
+			Body.box(spine, Vector3(0.5, 0.5, 0.14), Vector3(0.45, 1.14, 0.3), gold, Vector3(-28, 0, 0))
+		"magnetista":
+			var pole := Body.material(Color(0.4, 0.55, 1.0), 2.5)
+			for side in [-1.0, 1.0]:
+				Body.box(head, Vector3(0.2, 0.7, 0.2), Vector3(side * 0.42, 1.35, 0), pole)
+			Body.box(head, Vector3(1.04, 0.2, 0.2), Vector3(0, 1.0, 0), pole)
+		"lanzallamas":
+			for side in [-1.0, 1.0]:
+				_ball(spine, 0.34, Vector3(side * 0.3, 0.4, -0.55), _metal(Color(0.6, 0.2, 0.08), 0.5))
+			_ball(hand, 0.18, Vector3(0, 0.9, 0), Body.material(Color(1.0, 0.45, 0.05), 3.0))
+		"trampero":
+			for i in 5:
+				Body.box(spine, Vector3(0.09, 0.3, 0.09), Vector3(-0.5 + i * 0.25, 0.0, 0.45), dark_iron, Vector3(0, 0, 45 if i % 2 else -45))
+			Body.box(head, Vector3(1.3, 0.08, 1.3), Vector3(0, 0.95, 0), leather)
+		"vengador":
+			var blood := Body.material(Color(0.75, 0.05, 0.05), 1.2)
+			for side in [-1.0, 1.0]:
+				Body.box(head, Vector3(0.18, 0.55, 0.18), Vector3(side * 0.55, 1.0, 0), blood, Vector3(0, 0, side * -48))
+				_ball(spine, 0.26, Vector3(side * 0.72, 0.65, 0), dark_iron)
+		"centinela":
+			var lamp := Body.material(Color(0.8, 0.9, 1.0), 3.5)
+			_ball(head, 0.28, Vector3(0, 1.55, 0), lamp)
+			Body.box(head, Vector3(0.1, 0.45, 0.1), Vector3(0, 1.15, 0), dark_iron)
+		"eco":
+			var ghost := Body.material(Color(0.4, 1.0, 0.95), 2.2)
+			for i in 3:
+				_ball(spine, 0.2 - i * 0.04, Vector3(0, 0.5 - i * 0.25, -0.7 - i * 0.4), ghost)
 		"mercader":
 			var pack := Body.material(Color(0.4, 0.25, 0.12))
 			Body.box(spine, Vector3(0.7, 0.82, 0.48), Vector3(0, 0.48, -0.4), pack)

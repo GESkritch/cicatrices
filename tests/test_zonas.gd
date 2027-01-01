@@ -15,7 +15,7 @@ func _initialize() -> void:
 		_check((zone["resiste"] == "") == (zone["teme"] == ""), "zona a medias: " + str(zone["nombre"]))
 		_check(zone["resiste"] == "" or zone["resiste"] != zone["teme"], "resiste y teme lo mismo: " + str(zone["nombre"]))
 	_check(names.size() == Levels.THEMES.size(), "zonas repetidas antes de dar la vuelta")
-	_check(names.size() >= 30, "faltan niveles únicos")
+	_check(names.size() >= 50, "faltan niveles únicos")
 	var looks := {}
 	for zone in Levels.THEMES:
 		looks["%s %s %s" % [zone["adorno"], zone["aire"], zone["suelo"]]] = true

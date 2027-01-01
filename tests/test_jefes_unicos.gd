@@ -15,7 +15,7 @@ func _initialize() -> void:
 	var moves := {}
 	var bodies := {}
 	var code := FileAccess.get_file_as_string("res://src/actors/boss_forms.gd")
-	_check(Forms.FORMS.size() >= 30, "faltan jefes")
+	_check(Forms.FORMS.size() >= 50, "faltan jefes")
 	for i in Forms.FORMS.size():
 		var form: Dictionary = Forms.FORMS[i]
 		_check(not names.has(form["titulo"]), "nombre repetido: " + str(form["titulo"]))

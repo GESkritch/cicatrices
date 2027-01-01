@@ -58,6 +58,8 @@ const JOBS := {
 	"custodio": preload("res://src/actors/foes/custodio.gd"), "segador": preload("res://src/actors/foes/segador.gd"),
 	"criomante": preload("res://src/actors/foes/criomante.gd"), "desangrador": preload("res://src/actors/foes/desangrador.gd"),
 	"coloso": preload("res://src/actors/foes/coloso.gd"), "espectro": preload("res://src/actors/foes/espectro.gd"),
+	"duelista": preload("res://src/actors/foes/duelista.gd"), "zapador": preload("res://src/actors/foes/zapador.gd"), "brincador": preload("res://src/actors/foes/brincador.gd"), "artillero": preload("res://src/actors/foes/artillero.gd"), "magnetista": preload("res://src/actors/foes/magnetista.gd"),
+	"lanzallamas": preload("res://src/actors/foes/lanzallamas.gd"), "trampero": preload("res://src/actors/foes/trampero.gd"), "vengador": preload("res://src/actors/foes/vengador.gd"), "centinela": preload("res://src/actors/foes/centinela.gd"), "eco": preload("res://src/actors/foes/eco.gd"),
 	"sello": preload("res://src/actors/foes/sello.gd"),
 }
 ## Dónde se colocan los guardias dentro de su sala.
@@ -65,11 +67,12 @@ const SPOTS := [Vector3(-3.0, 0, -1.5), Vector3(0, 0, -3.4), Vector3(3.0, 0, -1.
 	Vector3(0, 0, 3.6), Vector3(-4.2, 0, 1.0), Vector3(4.2, 0, 1.0)]
 ## A quién no se pide de refuerzo: bestias, los que apoyan y los muy grandes.
 const NO_BACKUP := ["portabrasas", "bruto", "caballero", "coloso", "saqueador", "carcelero", "nigromante", "chaman",
-	"abanderado", "custodio", "lobo", "oso", "rata", "jabali", "arana", "cuervo", "serpiente", "alimana"]
+	"abanderado", "custodio", "lobo", "oso", "rata", "jabali", "arana", "cuervo", "serpiente", "alimana",
+	"vengador", "centinela", "magnetista"]
 ## Los que se retan entre ellos.
 const DUELLISTS := ["soldado", "escudero", "asesino", "caballero", "lancero", "furioso", "segador"]
 ## Movimientos especiales que apuntan de lejos: no todos a la vez.
-const SHOOTING := ["disparo", "hechizo", "apunte", "telarana", "roca", "escarcha", "bomba"]
+const SHOOTING := ["disparo", "hechizo", "apunte", "telarana", "roca", "escarcha", "bomba", "salva", "ecos"]
 const ALTAR_PRICE := 25.0
 ## Por qué se pelean entre ellos: [lo que grita uno, lo que responde el otro].
 const QUARRELS := [

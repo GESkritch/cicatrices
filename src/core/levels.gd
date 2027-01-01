@@ -8,9 +8,9 @@ const Boons = preload("res://src/core/boons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 
-const FINAL := 30  # hasta aquí cada nivel trae algo nuevo; después sigue sin fin
+const FINAL := 50  # hasta aquí cada nivel trae algo nuevo; después sigue sin fin
 
-## Treinta niveles, treinta lugares distintos: color, suelo, adornos ("adorno"), lo que flota ("aire"),
+## Cincuenta niveles, cincuenta lugares distintos: color, suelo, adornos ("adorno"), lo que flota ("aire"),
 ## fauna, qué elemento aguantan y temen, reglas (aliento, paso) y peligros propios. "estilo" es el de decor.gd.
 const THEMES := [
 	{"nombre": "Las Murallas", "niebla": Color(0.10, 0.09, 0.08), "ambiente": Color(0.68, 0.58, 0.51), "antorcha": Color(1.00, 0.65, 0.30), "luna": Color(0.96, 0.82, 0.72),
@@ -133,6 +133,86 @@ const THEMES := [
 		"estilo": 5, "suelo": Color(0.22, 0.15, 0.34, 0.40), "resiste": "rayo", "teme": "veneno", "adorno": "ceniza", "aire": "ceniza",
 		"aliento": 1.0, "paso": 1.0, "peligro": "rayos", "fauna": ["caballero", "gargola", "hechicero", "segador"],
 		"aviso": "El trono castiga con rayos a quien se queda quieto."},
+	{"nombre": "El Tesoro Sepultado", "niebla": Color(0.17, 0.14, 0.05), "ambiente": Color(0.68, 0.60, 0.32), "antorcha": Color(1.00, 0.80, 0.15), "luna": Color(0.96, 0.91, 0.72),
+		"estilo": 0, "suelo": Color(0.75, 0.58, 0.12, 0.55), "resiste": "", "teme": "", "adorno": "oro", "aire": "destellos",
+		"aliento": 1.00, "paso": 1.00, "peligro": "", "fauna": ["duelista", "saqueador", "caballero", "escudero"],
+		"aviso": ""},
+	{"nombre": "La Relojería Detenida", "niebla": Color(0.17, 0.13, 0.09), "ambiente": Color(0.68, 0.57, 0.45), "antorcha": Color(1.00, 0.70, 0.40), "luna": Color(0.96, 0.88, 0.81),
+		"estilo": 2, "suelo": Color(0.42, 0.30, 0.18, 0.60), "resiste": "veneno", "teme": "rayo", "adorno": "engranajes", "aire": "polvo",
+		"aliento": 1.00, "paso": 1.00, "peligro": "", "fauna": ["duelista", "custodio", "arquero", "gargola"],
+		"aviso": ""},
+	{"nombre": "El Arrecife Hundido", "niebla": Color(0.05, 0.17, 0.16), "ambiente": Color(0.32, 0.68, 0.65), "antorcha": Color(0.15, 1.00, 0.93), "luna": Color(0.72, 0.96, 0.94),
+		"estilo": 1, "suelo": Color(0.04, 0.42, 0.40, 0.60), "resiste": "fuego", "teme": "rayo", "adorno": "coral", "aire": "burbujas",
+		"aliento": 1.00, "paso": 0.90, "peligro": "", "fauna": ["zapador", "duelista", "serpiente", "lancero", "desangrador"],
+		"aviso": "El agua te pesa en los pies."},
+	{"nombre": "Las Jaulas Colgantes", "niebla": Color(0.15, 0.14, 0.17), "ambiente": Color(0.61, 0.58, 0.68), "antorcha": Color(0.77, 0.65, 1.00), "luna": Color(0.92, 0.89, 0.96),
+		"estilo": 1, "suelo": Color(0.16, 0.15, 0.19, 0.62), "resiste": "", "teme": "", "adorno": "jaulas", "aire": "ceniza",
+		"aliento": 1.00, "paso": 1.00, "peligro": "", "fauna": ["zapador", "carcelero", "cuervo", "verdugo"],
+		"aviso": ""},
+	{"nombre": "La Capilla de las Velas", "niebla": Color(0.17, 0.09, 0.06), "ambiente": Color(0.68, 0.45, 0.35), "antorcha": Color(1.00, 0.44, 0.20), "luna": Color(0.96, 0.81, 0.74),
+		"estilo": 5, "suelo": Color(0.30, 0.08, 0.08, 0.55), "resiste": "", "teme": "", "adorno": "velas", "aire": "humo",
+		"aliento": 1.00, "paso": 1.00, "peligro": "", "fauna": ["brincador", "duelista", "nigromante", "espectro", "desangrador"],
+		"aviso": ""},
+	{"nombre": "El Nido", "niebla": Color(0.11, 0.17, 0.07), "ambiente": Color(0.50, 0.68, 0.37), "antorcha": Color(0.56, 1.00, 0.25), "luna": Color(0.84, 0.96, 0.76),
+		"estilo": 3, "suelo": Color(0.28, 0.24, 0.10, 0.60), "resiste": "veneno", "teme": "fuego", "adorno": "huevos", "aire": "polvo",
+		"aliento": 1.00, "paso": 1.00, "peligro": "veneno", "fauna": ["brincador", "duelista", "arana", "rata", "alimana", "serpiente"],
+		"aviso": "Los huevos revientan en veneno."},
+	{"nombre": "El Campo de las Espadas", "niebla": Color(0.17, 0.13, 0.12), "ambiente": Color(0.68, 0.55, 0.53), "antorcha": Color(1.00, 0.61, 0.55), "luna": Color(0.96, 0.87, 0.86),
+		"estilo": 0, "suelo": Color(0.36, 0.28, 0.24, 0.60), "resiste": "", "teme": "", "adorno": "armas", "aire": "arena",
+		"aliento": 1.00, "paso": 1.05, "peligro": "", "fauna": ["artillero", "brincador", "segador", "caballero", "furioso"],
+		"aviso": "Terreno de duelo: todos van más rápido."},
+	{"nombre": "El Salón de los Espejos", "niebla": Color(0.11, 0.15, 0.17), "ambiente": Color(0.50, 0.61, 0.68), "antorcha": Color(0.50, 0.79, 1.00), "luna": Color(0.84, 0.91, 0.96),
+		"estilo": 5, "suelo": Color(0.72, 0.78, 0.86, 0.60), "resiste": "rayo", "teme": "veneno", "adorno": "espejos", "aire": "destellos",
+		"aliento": 1.00, "paso": 1.00, "peligro": "", "fauna": ["artillero", "zapador", "hechicero", "asesino", "espectro"],
+		"aviso": ""},
+	{"nombre": "La Cantera de Obsidiana", "niebla": Color(0.14, 0.07, 0.17), "ambiente": Color(0.60, 0.37, 0.68), "antorcha": Color(0.81, 0.25, 1.00), "luna": Color(0.91, 0.76, 0.96),
+		"estilo": 2, "suelo": Color(0.08, 0.04, 0.10, 0.65), "resiste": "fuego", "teme": "hielo", "adorno": "cristales", "aire": "brasas",
+		"aliento": 1.00, "paso": 1.00, "peligro": "fuego", "fauna": ["magnetista", "coloso", "portabrasas", "bombardero"],
+		"aviso": "La piedra negra escupe fuego."},
+	{"nombre": "El Trono de las Mareas", "niebla": Color(0.05, 0.08, 0.17), "ambiente": Color(0.32, 0.41, 0.68), "antorcha": Color(0.15, 0.36, 1.00), "luna": Color(0.72, 0.78, 0.96),
+		"estilo": 1, "suelo": Color(0.06, 0.18, 0.50, 0.62), "resiste": "hielo", "teme": "rayo", "adorno": "coral", "aire": "agua",
+		"aliento": 1.00, "paso": 0.90, "peligro": "", "fauna": ["magnetista", "brincador", "escudero", "serpiente", "hechicero"],
+		"aviso": "El agua frena a todos."},
+	{"nombre": "El Desierto de Vidrio", "niebla": Color(0.13, 0.17, 0.16), "ambiente": Color(0.55, 0.68, 0.65), "antorcha": Color(0.60, 1.00, 0.90), "luna": Color(0.88, 0.96, 0.94),
+		"estilo": 0, "suelo": Color(0.62, 0.92, 0.82, 0.65), "resiste": "rayo", "teme": "veneno", "adorno": "cristales", "aire": "arena",
+		"aliento": 0.80, "paso": 1.00, "peligro": "rayos", "fauna": ["lanzallamas", "duelista", "lancero", "arquero", "gargola"],
+		"aviso": "Caen rayos y cuesta respirar."},
+	{"nombre": "El Huerto de Huesos", "niebla": Color(0.16, 0.17, 0.11), "ambiente": Color(0.64, 0.68, 0.50), "antorcha": Color(0.88, 1.00, 0.50), "luna": Color(0.93, 0.96, 0.84),
+		"estilo": 3, "suelo": Color(0.40, 0.40, 0.26, 0.55), "resiste": "veneno", "teme": "fuego", "adorno": "arboles", "aire": "huesos",
+		"aliento": 1.00, "paso": 1.00, "peligro": "", "fauna": ["lanzallamas", "artillero", "nigromante", "lobo", "segador"],
+		"aviso": ""},
+	{"nombre": "La Fundición Helada", "niebla": Color(0.08, 0.15, 0.17), "ambiente": Color(0.40, 0.61, 0.68), "antorcha": Color(0.30, 0.82, 1.00), "luna": Color(0.78, 0.91, 0.96),
+		"estilo": 4, "suelo": Color(0.58, 0.66, 0.74, 0.62), "resiste": "hielo", "teme": "fuego", "adorno": "engranajes", "aire": "hielo",
+		"aliento": 1.00, "paso": 1.05, "peligro": "escarcha", "fauna": ["trampero", "zapador", "criomante", "bruto", "custodio"],
+		"aviso": "Hielo bajo los pies."},
+	{"nombre": "Las Alcantarillas", "niebla": Color(0.07, 0.17, 0.06), "ambiente": Color(0.38, 0.68, 0.35), "antorcha": Color(0.27, 1.00, 0.20), "luna": Color(0.76, 0.96, 0.74),
+		"estilo": 1, "suelo": Color(0.14, 0.24, 0.06, 0.65), "resiste": "veneno", "teme": "hielo", "adorno": "cajas", "aire": "burbujas",
+		"aliento": 0.90, "paso": 0.95, "peligro": "veneno", "fauna": ["trampero", "magnetista", "rata", "alimana", "saqueador"],
+		"aviso": "El aire pesa y el agua envenena."},
+	{"nombre": "El Observatorio Roto", "niebla": Color(0.08, 0.07, 0.17), "ambiente": Color(0.40, 0.37, 0.68), "antorcha": Color(0.31, 0.25, 1.00), "luna": Color(0.78, 0.76, 0.96),
+		"estilo": 5, "suelo": Color(0.14, 0.12, 0.34, 0.55), "resiste": "", "teme": "", "adorno": "espejos", "aire": "luciernagas",
+		"aliento": 1.00, "paso": 1.00, "peligro": "rayos", "fauna": ["vengador", "brincador", "cuervo", "hechicero", "arquero"],
+		"aviso": "El cielo abierto descarga rayos."},
+	{"nombre": "Los Sembrados en Llamas", "niebla": Color(0.17, 0.09, 0.03), "ambiente": Color(0.68, 0.45, 0.25), "antorcha": Color(1.00, 0.47, 0.00), "luna": Color(0.96, 0.81, 0.67),
+		"estilo": 3, "suelo": Color(0.46, 0.24, 0.05, 0.60), "resiste": "fuego", "teme": "hielo", "adorno": "juncos", "aire": "humo",
+		"aliento": 0.90, "paso": 1.00, "peligro": "fuego", "fauna": ["vengador", "lanzallamas", "jabali", "furioso", "portabrasas"],
+		"aviso": "El campo arde."},
+	{"nombre": "El Glaciar de los Muertos", "niebla": Color(0.09, 0.16, 0.17), "ambiente": Color(0.45, 0.66, 0.68), "antorcha": Color(0.40, 0.95, 1.00), "luna": Color(0.81, 0.95, 0.96),
+		"estilo": 4, "suelo": Color(0.70, 0.86, 0.94, 0.72), "resiste": "hielo", "teme": "fuego", "adorno": "tumbas", "aire": "destellos",
+		"aliento": 1.00, "paso": 0.95, "peligro": "escarcha", "fauna": ["centinela", "artillero", "espectro", "criomante", "oso"],
+		"aviso": "La escarcha sube desde las tumbas."},
+	{"nombre": "La Bóveda Real", "niebla": Color(0.17, 0.09, 0.13), "ambiente": Color(0.68, 0.43, 0.55), "antorcha": Color(1.00, 0.35, 0.68), "luna": Color(0.96, 0.79, 0.88),
+		"estilo": 5, "suelo": Color(0.40, 0.12, 0.28, 0.55), "resiste": "", "teme": "", "adorno": "oro", "aire": "polvo",
+		"aliento": 1.00, "paso": 1.00, "peligro": "", "fauna": ["centinela", "trampero", "caballero", "abanderado", "coloso"],
+		"aviso": ""},
+	{"nombre": "El Umbral Vivo", "niebla": Color(0.17, 0.05, 0.06), "ambiente": Color(0.68, 0.32, 0.35), "antorcha": Color(1.00, 0.15, 0.22), "luna": Color(0.96, 0.72, 0.74),
+		"estilo": 3, "suelo": Color(0.38, 0.06, 0.10, 0.62), "resiste": "veneno", "teme": "fuego", "adorno": "huevos", "aire": "ceniza",
+		"aliento": 1.00, "paso": 1.05, "peligro": "veneno", "fauna": ["eco", "magnetista", "desangrador", "arana", "verdugo"],
+		"aviso": "La fortaleza respira: todo se mueve más rápido."},
+	{"nombre": "El Corazón de la Fortaleza", "niebla": Color(0.17, 0.07, 0.03), "ambiente": Color(0.68, 0.37, 0.27), "antorcha": Color(1.00, 0.27, 0.05), "luna": Color(0.96, 0.75, 0.69),
+		"estilo": 5, "suelo": Color(0.22, 0.06, 0.03, 0.65), "resiste": "", "teme": "", "adorno": "velas", "aire": "ceniza",
+		"aliento": 1.00, "paso": 1.00, "peligro": "fuego", "fauna": ["eco", "vengador", "caballero", "segador", "coloso", "abanderado"],
+		"aviso": "El último lugar. Todo arde."},
 ]
 
 const BossForms = preload("res://src/actors/boss_forms.gd")
@@ -144,7 +224,7 @@ const BOSS_NAMES := {"barrido": "Torbellino", "salto": "Aplastamiento", "embesti
 	"ola": "Ola de ceniza", "mazazos": "Tres mazazos", "cruz": "Cruz de fuego", "tormenta": "Tormenta de ceniza", "vortice": "Vórtice"}
 
 ## Bestias legendarias que se cazan en su guarida cada cinco niveles.
-const HUNTS := {5: "oso", 10: "jabali", 15: "arana", 20: "lobo", 25: "serpiente", 30: "cuervo"}
+const HUNTS := {5: "oso", 10: "jabali", 15: "arana", 20: "lobo", 25: "serpiente", 30: "cuervo", 35: "oso", 40: "arana", 45: "lobo", 50: "serpiente"}
 const HUNT_NAMES := {"oso": "El Viejo Oso", "jabali": "Colmillo de Hierro", "arana": "La Tejedora", "lobo": "El Alfa Gris",
 	"serpiente": "La Sierpe Ancestral", "cuervo": "El Cuervo de Ceniza"}
 

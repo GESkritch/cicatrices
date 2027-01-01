@@ -18,11 +18,16 @@ const LOOKS := {"ballestero": "ballestero", "escudero": "escudero", "asesino": "
 	"lancero": "lancero", "bombardero": "bombardero", "furioso": "furioso", "saqueador": "saqueador",
 	"abanderado": "abanderado", "gargola": "gargola", "carcelero": "carcelero", "arquero": "arquero",
 	"custodio": "custodio", "segador": "segador", "criomante": "criomante", "desangrador": "desangrador",
-	"coloso": "coloso", "espectro": "espectro", "alimana": "alimana"}
+	"coloso": "coloso", "espectro": "espectro", "alimana": "alimana",
+	"duelista": "duelista", "zapador": "zapador", "brincador": "brincador", "artillero": "artillero", "magnetista": "magnetista", "lanzallamas": "lanzallamas", "trampero": "trampero", "vengador": "vengador", "centinela": "centinela", "eco": "eco"}
 const TINTS := {"hechicero": Color(0.55, 0.6, 1.0), "chaman": Color(0.55, 0.95, 0.65), "nigromante": Color(0.6, 0.38, 0.85),
 	"caballero": Color(0.24, 0.2, 0.3), "gargola": Color(0.5, 0.52, 0.55), "espectro": Color(0.6, 0.75, 1.0),
 	"criomante": Color(0.6, 0.85, 1.0), "desangrador": Color(0.55, 0.08, 0.14), "segador": Color(0.16, 0.14, 0.18),
-	"alimana": Color(0.5, 0.42, 0.3)}
+	"alimana": Color(0.5, 0.42, 0.3),
+	"duelista": Color(0.85, 0.75, 0.5), "zapador": Color(0.6, 0.45, 0.28), "brincador": Color(0.5, 0.85, 0.35),
+	"artillero": Color(0.4, 0.45, 0.35), "magnetista": Color(0.4, 0.5, 1.0), "lanzallamas": Color(1.0, 0.45, 0.2),
+	"trampero": Color(0.45, 0.55, 0.4), "vengador": Color(0.75, 0.15, 0.15), "centinela": Color(0.85, 0.9, 1.0),
+	"eco": Color(0.55, 0.9, 0.95)}
 ## Tamaño del cuerpo que choca: [radio, alto].
 const SHAPES := {"rata": [0.25, 0.7], "lobo": [0.45, 1.2], "arana": [0.6, 1.1], "serpiente": [0.45, 1.0],
 	"oso": [0.85, 2.0], "jabali": [0.7, 1.5], "cuervo": [0.55, 1.6], "mimico": [0.65, 1.4], "coloso": [0.9, 2.8]}

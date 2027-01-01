@@ -1,4 +1,4 @@
-## Niveles de campaña: cada uno monta su fortaleza, estrena lo suyo y los oficios pelean sin errores.
+## Niveles de campaña: cada uno monta su fortaleza, estrena lo suyo (los oficios uno a uno van en test_duelos.gd).
 extends SceneTree
 
 const Run = preload("res://src/world/run.gd")
@@ -36,7 +36,6 @@ func _go() -> void:
 		await _wait(300)
 		print("nivel %d: %d salas, %d enemigos, comandante %d de vida" % [level, run.map["rooms"].size(), foes.size(), boss_hp])
 		run.free()
-	await _jobs()
 	DirAccess.remove_absolute("user://prueba_niveles.json")
 	print("niveles: %d errores" % errors)
 	quit(1 if errors else 0)

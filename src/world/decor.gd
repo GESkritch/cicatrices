@@ -739,6 +739,60 @@ func prop(at: Vector3, kind: String, r: RandomNumberGenerator, tint := Color.WHI
 			_cone(at, 0.34, 0.3, 0.9, wood)
 			_cone(at + Vector3(0, 0.62, 0), 0.35, 0.35, 0.07, _mat(Color(0.18, 0.18, 0.2)))
 			return 0.9
+		"oro":  # montones de monedas y cofres abiertos
+			var coin := _mat(Color(1.0, 0.76, 0.18), 0.45)
+			_cone(at, 0.6 * size, 0.08, 0.5 * size, coin)
+			for i in 6:
+				_cone(at + Vector3(r.randf_range(-0.8, 0.8), 0, r.randf_range(-0.8, 0.8)), 0.12, 0.12, 0.05, coin)
+		"engranajes":  # ruedas dentadas tiradas o en pie
+			var brass := _mat(Color(0.55, 0.4, 0.18), 0.15)
+			var high := 0.55 * size
+			for i in 8:
+				var a := TAU * i / 8.0
+				Body.box(f, Vector3(0.24, 0.24, 0.16), at + Vector3(cos(a) * high, high + sin(a) * high, 0), brass, Vector3(0, 0, rad_to_deg(a)))
+				Body.box(f, Vector3(high, 0.1, 0.1), at + Vector3(cos(a) * high / 2.0, high + sin(a) * high / 2.0, 0), brass, Vector3(0, 0, rad_to_deg(a)))
+			return 1.0
+		"coral":
+			var coral := _mat(Color(1.0, 0.4, 0.45) if r.randf() < 0.5 else Color(0.95, 0.65, 0.25), 0.6)
+			for i in 6:
+				var off := Vector3(r.randf_range(-0.35, 0.35), 0, r.randf_range(-0.35, 0.35))
+				_cone(at + off, 0.1, 0.05, r.randf_range(0.5, 1.5) * size, coral, Vector3(r.randf_range(-30, 30), 0, r.randf_range(-30, 30)))
+			return 1.0
+		"jaulas":  # jaulas oxidadas
+			var rust := _mat(Color(0.3, 0.2, 0.16))
+			for i in 8:
+				var a := TAU * i / 8.0
+				_cone(at + Vector3(cos(a), 0, sin(a)) * 0.45, 0.035, 0.035, 1.5 * size, rust)
+			_cone(at + Vector3(0, 1.5 * size, 0), 0.52, 0.05, 0.22, rust)
+			return 1.6
+		"velas":  # grupos de velas encendidas
+			for i in 6:
+				var off := Vector3(r.randf_range(-0.55, 0.55), 0, r.randf_range(-0.55, 0.55))
+				var high := r.randf_range(0.2, 0.75)
+				_cone(at + off, 0.07, 0.06, high, _mat(Color(0.9, 0.86, 0.72)))
+				_cone(at + off + Vector3(0, high, 0), 0.05, 0.005, 0.14, _mat(Color(1.0, 0.6, 0.15), 3.0))
+		"huevos":
+			var shell := _mat(Color(0.78, 0.86, 0.55), 0.35)
+			for i in 5:
+				var off := Vector3(r.randf_range(-0.5, 0.5), 0, r.randf_range(-0.5, 0.5))
+				var high := r.randf_range(0.3, 0.75) * size
+				_cone(at + off, high * 0.3, high * 0.42, high * 0.5, shell)
+				_cone(at + off + Vector3(0, high * 0.5, 0), high * 0.42, high * 0.08, high * 0.55, shell)
+			return 0.8
+		"armas":  # espadas clavadas
+			var blade := _mat(Color(0.62, 0.65, 0.7), 0.1)
+			for i in 3:
+				var off := Vector3(r.randf_range(-0.6, 0.6), 0, r.randf_range(-0.6, 0.6))
+				var lean := r.randf_range(-16, 16)
+				Body.box(f, Vector3(0.12, 1.0 * size, 0.04), at + off + Vector3(0, 0.45 * size, 0), blade, Vector3(0, r.randf_range(0, 180), lean))
+				Body.box(f, Vector3(0.34, 0.07, 0.08), at + off + Vector3(0, 0.98 * size, 0), _mat(Color(0.35, 0.25, 0.1)), Vector3(0, 0, lean))
+			return 1.1
+		"espejos":  # marcos con cristal
+			var frame := _mat(Color(0.6, 0.48, 0.2))
+			var turn := r.randf_range(-40, 40)
+			Body.box(f, Vector3(0.9, 1.8 * size, 0.12), at + Vector3(0, 0.9 * size, 0), frame, Vector3(0, turn, 0))
+			Body.box(f, Vector3(0.7, 1.55 * size, 0.16), at + Vector3(0, 0.9 * size, 0), _mat(Color(0.75, 0.9, 1.0), 0.7), Vector3(0, turn, 0))
+			return 1.8
 		"raices":  # raíces que salen del suelo
 			var root := _mat(Color(0.3, 0.2, 0.09))
 			for i in 7:
@@ -773,3 +827,9 @@ func air(cell: Vector2i, c: Vector3, kind: String) -> void:
 			_ambient_particles(cell, c + Vector3(0, 1.6, 0), Color(0.75, 0.68, 0.55, 0.55), 40, wide, Vector3(1, 0, 0), 90.0, 0.05, 0.25, Vector3.ZERO, 5.0, Vector3(0.05, 0.05, 0.05))
 		"huesos":
 			_ambient_particles(cell, c + Vector3(0, 1.0, 0), Color(0.4, 1.0, 0.65, 0.5), 18, wide, Vector3.UP, 60.0, 0.1, 0.3, Vector3.ZERO, 4.0, Vector3(0.12, 0.12, 0.12))
+		"burbujas":
+			_ambient_particles(cell, c + Vector3(0, 0.3, 0), Color(0.7, 0.95, 1.0, 0.6), 34, wide, Vector3.UP, 12.0, 0.4, 1.0, Vector3(0, 0.15, 0), 4.5, Vector3(0.08, 0.08, 0.08))
+		"destellos":
+			_ambient_particles(cell, c + Vector3(0, 1.8, 0), Color(1.0, 0.98, 0.85), 30, wide, Vector3.UP, 180.0, 0.02, 0.12, Vector3.ZERO, 2.5, Vector3(0.05, 0.05, 0.05))
+		"humo":
+			_ambient_particles(cell, c + Vector3(0, 0.3, 0), Color(0.3, 0.27, 0.26, 0.4), 28, wide, Vector3.UP, 20.0, 0.25, 0.6, Vector3(0.1, 0.1, 0), 5.0, Vector3(0.24, 0.24, 0.24))

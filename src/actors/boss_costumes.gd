@@ -36,6 +36,26 @@ const LOOKS := [
 	["ladron", Color(0.08, 0.07, 0.12), ["capucha:08060c", "ojos:c060ff", "humo"]],
 	["caballero", Color(0.75, 0.35, 0.20), ["estandarte:c22a08", "llamas", "penacho"]],
 	["fornido", Color(0.45, 0.40, 0.42), ["corona:ff5a18", "alas:2a1a18", "llamas", "capa:250806"]],
+	["mole", Color(1.00, 0.80, 0.30), ["corona:ffd040", "saco", "monedas"]],
+	["escudero", Color(0.80, 0.60, 0.38), ["engranajes", "sombrero:3a2810"]],
+	["mago", Color(0.35, 0.90, 0.80), ["coral", "capa:0e5a54", "cola"]],
+	["verdugo", Color(0.62, 0.58, 0.72), ["jaula", "cadenas", "antifaz"]],
+	["mago", Color(1.00, 0.55, 0.40), ["velas", "halo:ff9040", "capa:5a0c10"]],
+	["mole", Color(0.65, 0.95, 0.25), ["patas", "huevos", "antenas"]],
+	["caballero", Color(0.90, 0.60, 0.50), ["espaldar_espadas", "penacho", "hombreras"]],
+	["picaro", Color(0.85, 0.95, 1.00), ["espejo", "capucha:cfe4ff"]],
+	["mole", Color(0.45, 0.25, 0.60), ["cristales", "nucleo", "hombreras"]],
+	["caballero", Color(0.35, 0.50, 1.00), ["coral", "corona:60d8ff", "capa:10206a"]],
+	["mago", Color(0.65, 1.00, 0.88), ["frascos", "espejo", "turbante"]],
+	["enjuto", Color(0.85, 0.88, 0.60), ["sombrero:6a5a24", "craneos", "ramas"]],
+	["verdugo", Color(0.60, 0.80, 1.00), ["engranajes", "carambanos", "lampara"]],
+	["ladron", Color(0.50, 0.65, 0.28), ["corona:b8a050", "cola", "orejas"]],
+	["mago", Color(0.55, 0.48, 1.00), ["orbitas", "capucha:141040", "halo:d0c8ff"]],
+	["soldado", Color(1.00, 0.72, 0.30), ["sombrero:b89038", "llamas", "ramas"]],
+	["picaro", Color(0.85, 0.97, 1.00), ["carambanos", "alas:d8f2ff", "corona:bfefff"]],
+	["caballero", Color(0.90, 0.40, 0.70), ["corona:ff50b0", "capa:3a0830", "orbitas"]],
+	["mole", Color(0.95, 0.18, 0.22), ["nucleo", "venas", "cuernos:5a0408"]],
+	["verdugo", Color(0.55, 0.20, 0.12), ["corona:ff3000", "alas:160806", "llamas", "nucleo", "capa:100202"]],
 ]
 
 
@@ -275,6 +295,74 @@ static func _piece(model, id: String, color: Color) -> void:
 			for i in 12:
 				var a := TAU * i / 12.0
 				model._ball(spine, 0.24 + 0.08 * (i % 3), Vector3(cos(a) * 0.95, -0.75 + 0.22 * (i % 4), sin(a) * 0.75), smoke)
+		"monedas":
+			for i in 10:
+				var a := TAU * i / 10.0
+				model._ball(spine, 0.15, Vector3(cos(a) * 1.05, -0.5 + 0.3 * (i % 3), sin(a) * 0.8), gold)
+		"engranajes":
+			for side in [-1.0, 1.0]:
+				var at := Vector3(side * 0.72, 0.85 + side * 0.18, -0.5)
+				var wheel := MeshInstance3D.new()
+				var ring := TorusMesh.new()
+				ring.inner_radius = 0.26
+				ring.outer_radius = 0.46
+				wheel.mesh = ring
+				wheel.material_override = gold
+				wheel.position = at
+				wheel.rotation_degrees.x = 90.0
+				spine.add_child(wheel)
+				for i in 8:
+					var a := TAU * i / 8.0
+					_box(spine, Vector3(0.16, 0.16, 0.14), at + Vector3(cos(a), sin(a), 0) * 0.54, gold, Vector3(0, 0, rad_to_deg(a)))
+		"coral":
+			var pink := Body.material(Color(1.0, 0.45, 0.5), 0.8)
+			for side in [-1.0, 1.0]:
+				for i in 3:
+					var at := Vector3(side * (0.5 + i * 0.28), 0.8 + i * 0.12, -0.4)
+					_box(spine, Vector3(0.14, 0.75, 0.14), at, pink, Vector3(0, 0, side * (-15 - i * 18)))
+					model._ball(spine, 0.12, at + Vector3(side * (0.14 + i * 0.1), 0.42, 0), pink)
+		"jaula":
+			for i in 10:
+				var a := TAU * i / 10.0
+				_box(head, Vector3(0.08, 1.25, 0.08), Vector3(cos(a) * 0.82, 0.6, sin(a) * 0.82), iron)
+			for y in [1.22, 0.0]:
+				for i in 10:
+					var a := TAU * i / 10.0
+					_box(head, Vector3(0.54, 0.09, 0.09), Vector3(cos(a) * 0.82, y, sin(a) * 0.82), iron, Vector3(0, 90.0 - rad_to_deg(a), 0))
+		"velas":
+			for i in 7:
+				var x := -0.9 + i * 0.3
+				var y := 1.0 - absf(x) * 0.45
+				_box(spine, Vector3(0.12, 0.42, 0.12), Vector3(x, y, -0.45), bone)
+				model._ball(spine, 0.11, Vector3(x, y + 0.32, -0.45), fire)
+		"huevos":
+			for i in 6:
+				var a := TAU * i / 6.0
+				model._ball(spine, 0.28, Vector3(cos(a) * 0.5, 0.15 + sin(a) * 0.5, -0.68), Body.material(Color(0.86, 0.95, 0.6), 0.7))
+		"espaldar_espadas":
+			for i in 5:
+				var turn := -52.0 + i * 26.0
+				var at := Vector3(sin(deg_to_rad(turn)) * -1.1, 0.75 + cos(deg_to_rad(turn)) * 0.75, -0.55)
+				_box(spine, Vector3(0.14, 1.25, 0.06), at, model._metal(Color(0.8, 0.84, 0.9), 0.7), Vector3(0, 0, turn))
+				_box(spine, Vector3(0.42, 0.1, 0.1), at - Vector3(sin(deg_to_rad(turn)) * -0.62, cos(deg_to_rad(turn)) * 0.62, 0), gold, Vector3(0, 0, turn))
+		"espejo":
+			var glass: StandardMaterial3D = model._metal(Color(0.85, 0.93, 1.0), 0.95)
+			for side in [-1.0, 1.0]:
+				_box(spine, Vector3(0.55, 1.1, 0.07), Vector3(side * 1.05, 0.5, -0.15), glass, Vector3(0, side * 24, side * -8))
+				_box(spine, Vector3(0.65, 0.09, 0.11), Vector3(side * 1.05, 1.08, -0.15), gold, Vector3(0, side * 24, side * -8))
+		"orejas":
+			for side in [-1.0, 1.0]:
+				model._ball(head, 0.36, Vector3(side * 0.62, 1.06, -0.05), Body.material(Color(0.55, 0.4, 0.38)))
+				model._ball(head, 0.2, Vector3(side * 0.62, 1.06, 0.2), Body.material(Color(0.95, 0.6, 0.62)))
+		"orbitas":
+			for i in 6:
+				var a := TAU * i / 6.0
+				model._ball(spine, 0.13 + 0.05 * (i % 2), Vector3(cos(a) * 1.25, 0.75 + sin(a * 2.0) * 0.45, sin(a) * 0.9), Body.material(Color(1.0, 0.95, 0.7) if i % 2 else Color(0.5, 0.75, 1.0), 2.8))
+		"venas":
+			var vein := Body.material(Color(1.0, 0.05, 0.12), 2.4)
+			for side in [-1.0, 1.0]:
+				for i in 4:
+					_box(spine, Vector3(0.08, 0.5, 0.08), Vector3(side * (0.28 + i * 0.14), 0.55 - i * 0.24, 0.45), vein, Vector3(0, 0, side * (30 + i * 12)))
 		"llamas":
 			for i in 9:
 				var a := TAU * i / 9.0
