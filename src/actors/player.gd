@@ -1,6 +1,7 @@
 ## El jugador: teclado y ratón + cámara en tercera persona.
 extends "res://src/actors/fighter.gd"
 
+const Costumes = preload("res://src/actors/boss_costumes.gd")
 const LuxFx = preload("res://src/actors/luxfx.gd")
 const SPINS := {"torbellino": 5, "onda": 1, "juicio": 2}  # vueltas completas
 const Abilities = preload("res://src/actors/abilities.gd")
@@ -107,6 +108,7 @@ func _ready() -> void:
 	hp = max_hp
 	base_speed = 5.4
 	set_look({"cuerpo": "caballero", "color": Color(0.25, 0.55, 1.0), "heroe": hero})
+	Costumes.wear_trophies(model, worn)  # sobre el modelo definitivo
 	if not local:
 		var label := Label3D.new()
 		label.text = display_name

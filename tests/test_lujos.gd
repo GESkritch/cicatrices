@@ -16,7 +16,7 @@ func _initialize() -> void:
 	profile = Profile.new()
 	profile.path = ""
 	profile.data["ceniza"] = 100000
-	var all := Luxury.ITEMS.keys()
+	var all := Luxury.ITEMS.keys().filter(func(id): return Luxury.ITEMS[id][2] > 0)
 	for id in all:
 		_check(profile.wear(id), "no se compra " + id)
 	_check(profile.data["lujos"].size() == all.size() and profile.data["puesto"].size() == 4, "lujos mal puestos")

@@ -119,6 +119,7 @@ var kills := 0
 var ready_done := false
 var boss
 var lieutenant  # el jefe menor de este nivel, si lo hay
+var loot_luck := 1.0  # las pruebas lo suben para que siempre caiga
 var practice := false  # sala de práctica: muñecos, sin riesgo ni premios
 var sparring
 var waves  # modo Oleadas (solo en quien manda la partida)
@@ -2183,6 +2184,10 @@ func on_event(name: String, args: Array) -> void:
 					p.combo = int(args[1])
 		"orbe":
 			_drop_orb(args[0], args[1])
+		"trofeo":
+			_claim_trophy(args[0])
+		"botin":
+			_claim_loot(args[0], args[1])
 		"fase":
 			if boss:
 				boss.show_phase(int(args[0]))
@@ -2479,6 +2484,8 @@ func _on_enemy_died(foe, killer) -> void:
 			other.damage_mult *= 1.12
 			other.heal(other.max_hp * 0.1)
 			float_text(other.global_position + Vector3(0, 3.0, 0), "¡Se crece!", Color(0.8, 0.2, 0.6))
+	if not by_enemy:
+		_roll_loot(foe)
 	var reward := _ash_for(foe) * (0.5 if by_enemy else 1.0)
 	if reward > 0.0:
 		_reward(reward)
@@ -2503,6 +2510,7 @@ func _on_enemy_died(foe, killer) -> void:
 		hud.message("Cae el capitán %s. Te fortaleces (+10 de vida máxima)." % foe.display_name)
 		if foe.data.get("subjefe", false):
 			hud.message("Era un lugarteniente: eliges una mejora extra.")
+			_drop_trophy(Luxury.sub_drop(level))
 			for p in players:
 				p.pending += 1
 				_next_offer(p)
@@ -2568,11 +2576,52 @@ func _victory() -> void:
 		if not news.is_empty():
 			summary += "\n" + "\n".join(news)
 	hud.banner("COMANDANTE CAÍDO", Color(0.95, 0.76, 0.32))
+	_drop_trophy(Luxury.boss_drop(level))
 	if profile and daily == "":  # si se cierra el juego antes de la pantalla final, no se pierde nada
 		profile.reach(chronicle.level())
 		profile.save()
 	_bank()
 	_open_portal.call_deferred()
+
+
+## Los enemigos comunes sueltan cosméticos normales; capitanes y élites, épicos.
+func _roll_loot(foe) -> void:
+	if client or daily != "" or practice or horde or foe == boss or foe.data.get("invocado", false) or foe.data.get("subjefe", false):
+		return
+	var tier := ""
+	if (foe.data["capitan"] and randf() < 0.35 * loot_luck) or (foe.is_elite() and randf() < 0.18 * loot_luck):
+		tier = "e"
+	elif randf() < 0.1 * loot_luck:
+		tier = "n"
+	if tier == "":
+		return
+	relay("botin", [foe.kind(), tier])
+	_claim_loot(foe.kind(), tier)
+
+
+## Cada PC se queda con el primero de ese tipo que aún no tenga.
+func _claim_loot(kind: String, tier: String) -> void:
+	for id in Luxury.drops(kind, tier):
+		if _claim_trophy(id):
+			return
+
+
+## Cada jefe deja un cosmético a todos los del grupo (no en el reto diario).
+func _drop_trophy(id: String) -> void:
+	if client or id == "" or daily != "":
+		return
+	relay("trofeo", [id])
+	_claim_trophy(id)
+
+
+func _claim_trophy(id: String) -> bool:
+	if not profile or not profile.grant(id):
+		return false
+	var rank: Array = Luxury.RARITY[Luxury.rarity(id)]
+	hud.message_local("¡Cosmético %s: %s! Póntelo en Mi personaje." % [rank[0].to_lower(), Luxury.ITEMS[id][1]])
+	float_text_local(player.global_position + Vector3(0, 3.4, 0), "+ %s" % Luxury.ITEMS[id][1], rank[1])
+	sfx.play_local("marca")
+	return true
 
 
 ## Con el comandante caído, sus guardias se deshacen, suben las rejas y se abre la salida.
@@ -3001,6 +3050,10 @@ func _particles(at: Vector3, color: Color, amount: int, speed: float) -> void:
 
 func float_text(at: Vector3, text: String, color: Color) -> void:
 	relay("texto", [at, text, color])
+	float_text_local(at, text, color)
+
+
+func float_text_local(at: Vector3, text: String, color: Color) -> void:
 	var l := Label3D.new()
 	l.text = text
 	l.modulate = color

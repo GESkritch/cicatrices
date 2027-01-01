@@ -210,7 +210,7 @@ func wear(id: String) -> bool:
 	var slot: String = Luxury.ITEMS[id][0]
 	if not id in data["lujos"]:
 		var price: int = Luxury.ITEMS[id][2]
-		if ash() < price:
+		if price <= 0 or ash() < price:
 			return false
 		data["ceniza"] = ash() - price
 		data["lujos"].append(id)
@@ -221,6 +221,21 @@ func wear(id: String) -> bool:
 		data["puesto"][slot] = id
 	save()
 	return true
+
+
+## Añade un trofeo de jefe. Devuelve si es nuevo.
+func grant(id: String) -> bool:
+	if not Luxury.ITEMS.has(id) or Luxury.ITEMS[id][2] > 0 or id in data["lujos"]:
+		return false
+	data["lujos"].append(id)
+	save()
+	return true
+
+
+## Los comandantes que ya venciste antes de que hubiera trofeos también cuentan.
+func claim_past(campaign: int) -> void:
+	for level in range(1, mini(campaign, 51)):
+		grant(Luxury.boss_drop(level))
 
 
 ## Una bendición de cada clase como mucho, para el próximo asalto.

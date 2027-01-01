@@ -1,6 +1,8 @@
 ## Menús, pausa y paso de una pantalla a otra.
 extends Node
 
+const LuxFx = preload("res://src/actors/luxfx.gd")
+const Costumes = preload("res://src/actors/boss_costumes.gd")
 const Hitch = preload("res://src/core/hitch.gd")
 const Looks = preload("res://src/world/looks.gd")
 const Reactions = preload("res://src/core/reactions.gd")
@@ -76,6 +78,7 @@ func _ready() -> void:
 	Settings.apply_window()
 	hero = Hero.load_hero(hero_path)
 	profile.load_file()
+	profile.claim_past(chronicle.level())
 	ui = CanvasLayer.new()
 	var look := Style.theme()
 	ui.child_entered_tree.connect(func(n):
@@ -654,6 +657,8 @@ func show_creator() -> void:
 	_clear()
 	var creator = Creator.new()
 	creator.hero = hero.duplicate()
+	creator.profile = profile
+	creator.campaign = chronicle.level()
 	camera_goal = Vector3(-1.3, 1.5, 5.0)  # más cerca para ver los detalles
 	statue.rotation.y = PI
 	creator.changed.connect(func(look):
@@ -675,6 +680,12 @@ func _dress_statue() -> void:
 	statue = Model.new()
 	backdrop.add_child(statue)
 	statue.setup({"heroe": hero})
+	var worn: Dictionary = profile.data["puesto"]
+	if not worn.is_empty():
+		var lux := LuxFx.new()
+		statue.add_child(lux)
+		lux.setup(worn, 3.1)
+		Costumes.wear_trophies(statue, worn)
 	statue.equip("espada", true)
 	statue.play("Idle")
 	statue.rotation.y = turn  # después de play(), que recoloca el modelo

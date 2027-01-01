@@ -3,6 +3,7 @@
 extends RefCounted
 
 const Body = preload("res://src/actors/body.gd")
+const Luxury = preload("res://src/core/luxury.gd")
 
 ## [cuerpo, tinte, piezas]. Un traje por jefe, en el mismo orden que BossForms.FORMS.
 const LOOKS := [
@@ -57,6 +58,14 @@ const LOOKS := [
 	["mole", Color(0.95, 0.18, 0.22), ["nucleo", "venas", "cuernos:5a0408"]],
 	["verdugo", Color(0.55, 0.20, 0.12), ["corona:ff3000", "alas:160806", "llamas", "nucleo", "capa:100202"]],
 ]
+
+
+## Los trofeos de jefe que lleva puestos un jugador.
+static func wear_trophies(model, worn: Dictionary) -> void:
+	for slot in ["cabeza_t", "espalda_t", "adorno_t"]:
+		var id: String = worn.get(slot, "")
+		if Luxury.ITEMS.has(id) and Luxury.ITEMS[id].size() > 4:
+			_piece(model, Luxury.ITEMS[id][4], Luxury.ITEMS[id][3])
 
 
 static func dress(model, index: int) -> void:
@@ -354,6 +363,45 @@ static func _piece(model, id: String, color: Color) -> void:
 			for side in [-1.0, 1.0]:
 				model._ball(head, 0.36, Vector3(side * 0.62, 1.06, -0.05), Body.material(Color(0.55, 0.4, 0.38)))
 				model._ball(head, 0.2, Vector3(side * 0.62, 1.06, 0.2), Body.material(Color(0.95, 0.6, 0.62)))
+		"vincha":
+			_box(head, Vector3(1.06, 0.14, 1.06), Vector3(0, 0.9, -0.02), mat)
+			model._ball(head, 0.1, Vector3(0, 0.9, 0.55), gold)
+		"pluma":
+			_box(head, Vector3(0.07, 0.75, 0.24), Vector3(0.52, 1.18, -0.1), mat, Vector3(-28, 0, -18))
+			_box(head, Vector3(0.05, 0.9, 0.05), Vector3(0.53, 1.12, -0.07), bone, Vector3(-28, 0, -18))
+		"orejas_c":
+			for side in [-1.0, 1.0]:
+				_box(head, Vector3(0.3, 0.44, 0.16), Vector3(side * 0.44, 1.2, -0.02), mat, Vector3(0, 0, side * -20))
+				_box(head, Vector3(0.14, 0.24, 0.06), Vector3(side * 0.44, 1.18, 0.07), bone, Vector3(0, 0, side * -20))
+		"bufanda":
+			_box(spine, Vector3(0.86, 0.2, 0.82), Vector3(0, 0.62, 0), mat)
+			_box(spine, Vector3(0.22, 0.75, 0.1), Vector3(0.24, 0.2, 0.46), mat, Vector3(0, 0, 8))
+			_box(spine, Vector3(0.2, 0.9, 0.08), Vector3(-0.2, 0.15, -0.6), mat, Vector3(16, 0, -10))
+		"insignia":
+			_box(spine, Vector3(0.28, 0.34, 0.07), Vector3(0.26, 0.4, 0.5), mat)
+			model._ball(spine, 0.08, Vector3(0.26, 0.4, 0.55), gold)
+		"colmillos":
+			for side in [-1.0, 1.0]:
+				_box(head, Vector3(0.09, 0.32, 0.09), Vector3(side * 0.26, 0.08, 0.6), bone, Vector3(0, 0, side * 22))
+				model._ball(head, 0.07, Vector3(side * 0.22, -0.06, 0.6), mat)
+		"amuleto":
+			for i in 7:
+				var a := PI * i / 6.0
+				model._ball(spine, 0.05, Vector3(cos(a) * 0.34, 0.6 - sin(a) * 0.34, 0.46), gold)
+			model._ball(spine, 0.15, Vector3(0, 0.2, 0.5), Body.material(color, 2.2))
+		"cintas":
+			for side in [-1.0, 1.0]:
+				for i in 2:
+					_box(spine, Vector3(0.12, 1.1, 0.05), Vector3(side * (0.62 + i * 0.18), 0.1 - i * 0.12, -0.35), mat, Vector3(14, 0, side * (14 + i * 12)))
+		"mochila":
+			_box(spine, Vector3(0.72, 0.68, 0.4), Vector3(0, 0.22, -0.68), mat)
+			_box(spine, Vector3(0.76, 0.16, 0.44), Vector3(0, 0.6, -0.68), wood)
+			_box(spine, Vector3(0.14, 0.14, 0.06), Vector3(0, 0.46, -0.92), gold)
+		"flor":
+			for i in 5:
+				var a := TAU * i / 5.0
+				model._ball(head, 0.12, Vector3(-0.5 + cos(a) * 0.14, 1.02 + sin(a) * 0.14, 0.36), mat)
+			model._ball(head, 0.09, Vector3(-0.5, 1.02, 0.42), gold)
 		"orbitas":
 			for i in 6:
 				var a := TAU * i / 6.0

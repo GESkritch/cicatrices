@@ -311,10 +311,12 @@ func _showcase() -> void:
 		var armed: bool = id in profile.data["bendiciones"]
 		_offer(grid, id, item[3], item[0], item[1], item[2], armed or profile.ash() >= item[2], "LISTA" if armed else "", pray)
 	for slot in Luxury.SLOTS:
+		if not Luxury.ITEMS.values().any(func(item): return item[0] == slot and item[2] > 0):
+			continue
 		grid = _section(list, Luxury.SLOTS[slot])
 		for id in Luxury.ITEMS:
 			var item: Array = Luxury.ITEMS[id]
-			if item[0] != slot:
+			if item[0] != slot or item[2] <= 0:
 				continue
 			var owned: bool = id in profile.data["lujos"]
 			var on: bool = profile.data["puesto"].get(slot, "") == id

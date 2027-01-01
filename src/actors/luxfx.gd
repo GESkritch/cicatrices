@@ -56,7 +56,7 @@ func _pet(id: String, color: Color) -> void:
 	add_child(pet)
 	var glow := Body.material(color, 2.5)
 	var dark := Body.material(Color(0.05, 0.03, 0.06))
-	match id:
+	match "mascota_cuervo" if "cuervo" in id else ("mascota_calavera" if "calavera" in id else id):
 		"mascota_cuervo":
 			var black := Body.material(color)
 			Body.box(pet, Vector3(0.18, 0.16, 0.34), Vector3.ZERO, black)
@@ -78,7 +78,7 @@ func _pet(id: String, color: Color) -> void:
 				Body.box(pet, Vector3(0.08, 0.08, 0.02), Vector3(x, 0.01, -0.185), dark)
 		_:
 			var ball := SphereMesh.new()
-			ball.radius = 0.16 if id == "mascota_chispa" else 0.22
+			ball.radius = 0.16 if id in ["mascota_chispa", "mascota_luciernaga"] else 0.22
 			ball.height = ball.radius * 2.0
 			ball.material = glow
 			var core := MeshInstance3D.new()

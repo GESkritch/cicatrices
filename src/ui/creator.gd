@@ -2,12 +2,17 @@
 extends Control
 
 const Hero = preload("res://src/core/hero.gd")
-const CATEGORIES := ["Estilos", "Cara", "Pelo", "Ropa", "Extras"]
+const Luxury = preload("res://src/core/luxury.gd")
+const Levels = preload("res://src/core/levels.gd")
+const CATEGORIES := ["Estilos", "Cara", "Pelo", "Ropa", "Extras", "Trofeos"]
 
 signal changed(hero: Dictionary)
 signal done
 
 var hero: Dictionary
+var profile  # para los trofeos que ya son tuyos
+var campaign := 1
+var trophy_list: VBoxContainer
 var rng := RandomNumberGenerator.new()
 var values := {}  # clave -> Label
 
@@ -71,6 +76,10 @@ func _ready() -> void:
 		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		grid.add_child(pick)
 
+	trophy_list = VBoxContainer.new()
+	pages["Trofeos"].add_child(trophy_list)
+	_trophies()
+
 	for option in Hero.OPTIONS:
 		var row := HBoxContainer.new()
 		var caption := Label.new()
@@ -102,6 +111,48 @@ func _ready() -> void:
 	hint.add_theme_color_override("font_color", Color(0.6, 0.56, 0.5))
 	box.add_child(hint)
 	_refresh()
+
+
+## Lo que han soltado los jefes (y los lujos comprados): un toque para ponerlo o quitarlo.
+func _trophies() -> void:
+	for child in trophy_list.get_children():
+		child.queue_free()
+	if not profile:
+		return
+	var all: Array = Luxury.trophies()
+	var mine: Array = profile.data["lujos"]
+	var intro := Label.new()
+	var counts: Array = []
+	for rank in Luxury.RARITY:
+		var of_rank: Array = all.filter(func(id): return Luxury.rarity(id) == rank)
+		counts.append("%s: %d de %d" % [Luxury.RARITY[rank][0], of_rank.filter(func(id): return id in mine).size(), of_rank.size()])
+	intro.text = "%s\nNormales: los sueltan los enemigos comunes. Épicos: capitanes, élites y lugartenientes. Legendarios: comandantes.\n\nEl comandante del nivel %d suelta: %s." % [
+		"  ·  ".join(counts), campaign, Luxury.ITEMS[Luxury.boss_drop(campaign)][1]]
+	var next_sub := campaign if Levels.has_sub(campaign) else campaign + 3 - campaign % 3
+	next_sub = maxi(next_sub, 3)
+	if Luxury.sub_drop(next_sub) != "":
+		intro.text += "\nEl lugarteniente del nivel %d suelta: %s." % [next_sub, Luxury.ITEMS[Luxury.sub_drop(next_sub)][1]]
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.add_theme_font_size_override("font_size", 14)
+	trophy_list.add_child(intro)
+	for slot in Luxury.SLOTS:
+		var owned: Array = Luxury.ITEMS.keys().filter(func(id): return Luxury.ITEMS[id][0] == slot and id in mine)
+		if owned.is_empty():
+			continue
+		var head := Label.new()
+		head.text = Luxury.SLOTS[slot]
+		head.add_theme_color_override("font_color", Color(1.0, 0.82, 0.45))
+		trophy_list.add_child(head)
+		for id in owned:
+			var on: bool = profile.data["puesto"].get(slot, "") == id
+			var pick := _button(("✔ " if on else "") + Luxury.ITEMS[id][1], func():
+				profile.wear(id)
+				_trophies()
+				changed.emit(hero), 380)
+			var rank := Luxury.rarity(id)
+			if rank != "":
+				pick.add_theme_color_override("font_color", Luxury.RARITY[rank][1])
+			trophy_list.add_child(pick)
 
 
 func _category(key: String) -> String:
