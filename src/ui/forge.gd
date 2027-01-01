@@ -236,6 +236,8 @@ func _button(text: String, action: Callable) -> Button:
 func show_tab(which: String) -> void:
 	if which == "equipo":
 		which = "armas"
+	# Al elegir algo la pestaña se vuelve a pintar: que la lista no salte arriba.
+	var kept: Array = _scrolls(body).map(func(s): return s.scroll_vertical) if which == tab else []
 	tab = which
 	for id in tabs:
 		tabs[id].modulate = Color(1.0, 0.92, 0.72) if id == tab else Color(0.62, 0.59, 0.57)
@@ -255,6 +257,22 @@ func show_tab(which: String) -> void:
 			_abilities_tab()
 		"vitrina":
 			_showcase()
+	_restore_scroll(kept)
+
+
+func _scrolls(node: Node) -> Array:
+	return node.find_children("*", "ScrollContainer", true, false)
+
+
+## La lista recién hecha aún no mide nada: se recoloca cuando ya está ordenada.
+func _restore_scroll(kept: Array) -> void:
+	if kept.is_empty() or not is_inside_tree():
+		return
+	for i in 2:
+		await get_tree().process_frame
+	var now := _scrolls(body)
+	for i in mini(kept.size(), now.size()):
+		now[i].scroll_vertical = kept[i]
 
 
 func _upgrades() -> void:

@@ -308,6 +308,11 @@ func _clear() -> void:
 
 ## Panel con título, texto opcional y botones [texto, acción] o barras [texto, ajuste, mínimo].
 func _panel(title: String, text: String, buttons: Array, centered := false) -> void:
+	# La misma pantalla repintada (opciones, pactos...) conserva por dónde ibas.
+	var kept := 0
+	for old in ui.find_children("*", "ScrollContainer", true, false):
+		if old.get_meta("panel", "") == title:
+			kept = old.scroll_vertical
 	_clear()
 	var shade := ColorRect.new()
 	shade.color = Color(0, 0, 0, 0.55 if run else 0.0)
@@ -345,9 +350,12 @@ func _panel(title: String, text: String, buttons: Array, centered := false) -> v
 		var list := VBoxContainer.new()
 		list.add_theme_constant_override("separation", 5)
 		scroll.add_child(list)
+		scroll.set_meta("panel", title)
 		box.add_child(scroll)
 		for b in buttons:
 			list.add_child(_menu_button(b[0], b[1]) if b.size() == 2 else _slider(b[0], b[1], b[2]))
+		if kept > 0:
+			_scroll_back(scroll, kept)
 	else:
 		for b in buttons:
 			box.add_child(_menu_button(b[0], b[1]) if b.size() == 2 else _slider(b[0], b[1], b[2]))
@@ -438,6 +446,13 @@ func _slider(text: String, key: String, low: int) -> Control:
 		number.text = str(int(value))
 		music.refresh())
 	return row
+
+
+func _scroll_back(scroll: ScrollContainer, to: int) -> void:
+	for i in 2:
+		await get_tree().process_frame
+	if is_instance_valid(scroll):
+		scroll.scroll_vertical = to
 
 
 func _menu_button(text: String, action: Callable) -> Button:
