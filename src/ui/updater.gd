@@ -33,8 +33,16 @@ func _ready() -> void:
 		FileAccess.open(exe + ".arrancado", FileAccess.WRITE)
 	if can_replace:
 		# Si estamos aquí, la versión nueva arrancó bien: ya sobra la anterior.
-		DirAccess.remove_absolute(exe + ".anterior")
+		clean_old()
 	check()
+
+
+## La versión anterior puede seguir cerrándose y Windows no deja borrar un .exe abierto:
+## se reintenta cada segundo hasta que se deje.
+func clean_old(tries := 60) -> void:
+	var old := exe + ".anterior"
+	if FileAccess.file_exists(old) and DirAccess.remove_absolute(old) != OK and tries > 0:
+		get_tree().create_timer(1.0).timeout.connect(clean_old.bind(tries - 1))
 
 
 static func current() -> String:
