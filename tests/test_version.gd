@@ -27,6 +27,7 @@ func _initialize() -> void:
 		errors += 1
 		print("FALLO: respuesta vacía")
 	u.free()
+	errors += _patching()
 	# Un .exe nuevo que no arranca: se recupera el anterior.
 	var folder := OS.get_user_data_dir().path_join("prueba_actualizar")
 	DirAccess.make_dir_recursive_absolute(folder.path_join(".actualizacion"))
@@ -50,3 +51,52 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(folder)
 	print("versiones: %d errores" % errors)
 	quit(1 if errors else 0)
+
+
+## Con el .exe viejo y solo los trozos que cambiaron sale el nuevo, byte por byte.
+func _patching() -> int:
+	var folder := OS.get_user_data_dir().path_join("prueba_parche")
+	DirAccess.make_dir_recursive_absolute(folder)
+	var noise := RandomNumberGenerator.new()
+	noise.seed = 7
+	var blocks: Array = []
+	for i in 12:
+		var bytes := PackedByteArray()
+		for n in 100000:
+			bytes.append(noise.randi() % 256)
+		blocks.append(bytes)
+	var old_path := folder.path_join("viejo")
+	var new_path := folder.path_join("nuevo")
+	var old := _write(old_path, [blocks[0], blocks[1], blocks[2], blocks[3], blocks[4], blocks[5]])
+	var target := folder.path_join("meta")
+	var fresh := _write(target, [blocks[0], blocks[6], blocks[2], blocks[3], blocks[4], blocks[5], blocks[7], blocks[1]])
+	var ranges: Array = Updater.missing(old_path, old, fresh)
+	var whole := FileAccess.get_file_as_bytes(target)
+	var got: Array = ranges.map(func(r): return whole.slice(r[0], r[0] + r[1]))
+	var bytes_asked := 0
+	for r in ranges:
+		bytes_asked += r[1]
+	var ok: bool = Updater.build(old_path, old, fresh, ranges, got, new_path) and FileAccess.get_sha256(new_path) == fresh["sha256"]
+	var text := JSON.stringify(fresh).to_utf8_buffer()
+	ok = ok and bytes_asked == 200000 and not Updater.read_manifest(text).is_empty() and Updater.read_manifest("[1]".to_utf8_buffer()).is_empty()
+	for f in ["viejo", "nuevo", "meta"]:
+		DirAccess.remove_absolute(folder.path_join(f))
+	DirAccess.remove_absolute(folder)
+	if not ok:
+		print("FALLO: el parche no reconstruye la versión nueva (pidió %d)" % bytes_asked)
+	return 0 if ok else 1
+
+
+func _write(path: String, blocks: Array) -> Dictionary:
+	var parts: Array = []
+	var at := 0
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	for b in blocks:
+		file.store_buffer(b)
+		var hash := HashingContext.new()
+		hash.start(HashingContext.HASH_SHA256)
+		hash.update(b)
+		parts.append([hash.finish().hex_encode(), at, b.size()])
+		at += b.size()
+	file.close()
+	return JSON.parse_string(JSON.stringify({"size": at, "sha256": FileAccess.get_sha256(path), "parts": parts}))
