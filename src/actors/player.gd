@@ -1,8 +1,10 @@
 ## El jugador: teclado y ratón + cámara en tercera persona.
 extends "res://src/actors/fighter.gd"
 
+const SPINS := {"torbellino": 5, "onda": 1, "juicio": 2}  # vueltas completas
 const Abilities = preload("res://src/actors/abilities.gd")
 const Settings = preload("res://src/core/settings.gd")
+const Fx = preload("res://src/world/fx.gd")
 const Keys = preload("res://src/core/keys.gd")
 const Body = preload("res://src/actors/body.gd")
 const Foes = preload("res://src/core/foes.gd")
@@ -35,6 +37,13 @@ var offer: Array = []  # tres mejoras (o artículos "$x" del mercader) esperando
 var pending := 0  # ofertas en cola
 var lifesteal := 0.0
 var fury_mult := 1.0
+var combo := 0  # golpes seguidos sin que te den
+var combo_t := 0.0
+var best_combo := 0
+var perfect := 0  # esquivas en el último instante
+var perfect_at := 0
+var shown_cast := ""
+var ghost_t := 0.0
 var no_fury := false  # el golpe en curso es de una habilidad
 var brain: Callable  # para pruebas automáticas: reemplaza al teclado
 var rebirth := 0  # veces que aún puede esquivar la muerte
@@ -284,6 +293,9 @@ func _special_animation() -> void:
 	var info: Dictionary = abilities.DATA[abilities.current]
 	var name: String = info["anim"]
 	model.play(name, model.anim.get_animation(name).length / float(info["dura"]))
+	var turns: int = SPINS.get(abilities.current, 0)
+	if turns > 0:
+		model.rotation.y += TAU * turns * clampf(state_t / float(info["dura"]), 0.0, 1.0)
 
 
 ## Durante el remate no te pueden tocar; el resto de habilidades no se interrumpen.
@@ -434,6 +446,16 @@ func apply_flags(value: int) -> void:
 func _animate(delta: float) -> void:
 	super(delta)
 	_show_effects()
+	var cast: String = abilities.current if state == "especial" else ""
+	if cast != shown_cast:
+		shown_cast = cast
+		if cast != "":
+			Fx.cast(self, cast)
+	Fx.whirl(self, cast == "torbellino", delta)
+	ghost_t -= delta
+	if state == "esquiva" and ghost_t <= 0.0:
+		ghost_t = 0.06
+		Fx.afterimage(self)
 
 
 ## El escudo, el grito, los cuervos y el elemento se ven, también en el personaje de un amigo.
@@ -567,12 +589,18 @@ func toggle_target() -> void:
 	if target:
 		target = null
 		return
-	var best := 18.0
+	# Se fija el que tienes más centrado en la mirada, no el más cercano.
+	var look := Vector3.FORWARD.rotated(Vector3.UP, cam_yaw)
+	var best := 0.9
 	for f in world.fighters:
-		if f != self and f.is_alive():
-			var d := global_position.distance_to(f.global_position)
-			if d < best:
-				best = d
+		if f != self and f.team != team and f.is_alive():
+			var to: Vector3 = f.global_position - global_position
+			to.y = 0
+			if to.length() > 18.0:
+				continue
+			var angle := look.angle_to(to.normalized())
+			if angle < best:
+				best = angle
 				target = f
 
 

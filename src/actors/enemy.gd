@@ -6,6 +6,7 @@ const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
 const Foes = preload("res://src/core/foes.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
+const HealthBar = preload("res://src/actors/health_bar.gd")
 const Levels = preload("res://src/core/levels.gd")
 const Body = preload("res://src/actors/body.gd")
 const BeastModel = preload("res://src/actors/beast_model.gd")
@@ -53,6 +54,7 @@ var grudge_t := 0.0
 var sight := 11.0
 var cooldown := 1.0
 var seen_cast := ""
+var health: Node3D
 var seen_swing := -1
 var block_hold := 0.0
 var strafe := 1.0
@@ -233,6 +235,10 @@ func dress() -> void:
 	var height: float = LABEL_HEIGHT.get(job, 2.7)
 	label.position.y = 3.2 if data.get("es_comandante", false) else (height + (0.4 if affix("gigante") else 0.0))
 	add_child(label)
+	if not data.get("es_comandante", false) and kind() != "sello":
+		health = HealthBar.new()
+		health.position.y = label.position.y - 0.32
+		add_child(health)
 
 
 ## Lo que saben de tu forma de pelear.
@@ -614,6 +620,17 @@ func _animate(delta: float) -> void:
 			chill_count = 0
 	super(delta)
 	_show_effects()
+	_show_health()
+
+
+## La vida sobre cada enemigo cercano (el comandante ya tiene su barra grande).
+func _show_health() -> void:
+	if not health or not world or not world.player:
+		return
+	var near: float = global_position.distance_to(world.player.global_position)
+	health.visible = state != "muerto" and not ghost and near < 22.0 and (hp < max_hp or awake or near < 10.0)
+	if health.visible:
+		health.set_health(hp / max_hp, data["capitan"] or is_elite())
 
 
 ## Escudo, herida abierta, aspecto etéreo, y se esconde lo que está muy lejos (rinde más).

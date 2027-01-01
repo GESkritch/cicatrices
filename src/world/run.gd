@@ -6,6 +6,7 @@ const Enemy = preload("res://src/actors/enemy.gd")
 const Boss = preload("res://src/actors/boss.gd")
 const Fortress = preload("res://src/world/fortress.gd")
 const Portal = preload("res://src/world/portal.gd")
+const Orb = preload("res://src/world/orb.gd")
 const Things = preload("res://src/world/things.gd")
 const Zone = preload("res://src/world/zone.gd")
 const Hud = preload("res://src/ui/hud.gd")
@@ -104,6 +105,7 @@ var kills := 0
 var ready_done := false
 var boss
 var fortress
+var secret_hits := 0
 var things
 var hud
 var sfx
@@ -1044,7 +1046,9 @@ func use(p) -> void:
 	relay("abrir", [id])
 	if kind == "cofre":
 		stat(p, "cofres")
-		if not events.chest(p, id):
+		if id == "cofre_secreto":
+			_secret_reward(id)
+		elif not events.chest(p, id):
 			_chest_reward(p, id)
 	else:
 		_read_note(p)
@@ -1068,8 +1072,39 @@ func _spring_trap(id: String, r: RandomNumberGenerator, only = null) -> void:
 				relay("aparece", [_entry(foe)])
 
 
+## Tres golpes a la pared agrietada la derriban.
+func _hit_secret(f) -> void:
+	if fortress.plug == null:
+		return
+	var to: Vector3 = fortress.plug.position - f.global_position
+	to.y = 0
+	if to.length() > maxf(float(f.weapon["alcance"]), 2.4) + 0.6 or f.forward().angle_to(to.normalized()) > 1.1:
+		return
+	secret_hits += 1
+	var at: Vector3 = fortress.plug.position + Vector3(0, 1.4, 0)
+	sparks(at, Color(0.75, 0.68, 0.58), 16, 4.0)
+	sound("golpazo")
+	if secret_hits < 3:
+		return
+	sparks(at, Color(0.75, 0.68, 0.58), 60, 8.0)
+	_mark_open("secreto")
+	relay("abrir", ["secreto"])
+	hud.message("¡La pared cede! Había una sala oculta.")
+	store()
+
+
+func _open_secret() -> void:
+	if not fortress.open_secret():
+		return
+	things.add_secret(map)
+	fortress.light_around(room)
+	hud.minimap.secret = map["secret"]["cell"]
+
+
 func _mark_open(id: String, animate := true) -> void:
-	if id.begins_with("columna_"):
+	if id == "secreto":
+		_open_secret()
+	elif id.begins_with("columna_"):
 		arena.break_pillar(id.get_slice("_", 1).to_int())
 	elif id == "altar":
 		used[altar_cell] = true
@@ -1081,9 +1116,27 @@ func _mark_open(id: String, animate := true) -> void:
 
 func _opened() -> Array:
 	var out: Array = things.opened()
+	if map.has("secret") and fortress.plug == null:
+		out.push_front("secreto")  # primero: las cosas de dentro existen al abrirlo
 	if used.has(altar_cell):
 		out.append("altar")
 	return out
+
+
+## El cofre de la sala oculta: reliquia para todos, frascos llenos y bastante ceniza.
+func _secret_reward(id: String) -> void:
+	var at: Vector3 = things.list[id]["pos"]
+	sparks(at + Vector3(0, 1.1, 0), Color(0.8, 0.55, 1.0), 60, 7.0)
+	sfx.play("desvio")
+	for each in players:
+		each.pending += 1
+		_next_offer(each)
+		each.heal(each.max_hp * 0.25)
+		each.abilities.flasks = each.abilities.max_flasks
+	var amount := 30 + 8 * level
+	_reward(amount, true)
+	float_text(at + Vector3(0, 1.8, 0), "+%d ceniza" % amount, Color(0.85, 0.65, 1.0))
+	hud.message("¡Tesoro oculto! Reliquia, frascos llenos y ceniza.")
 
 
 func _chest_reward(p, id: String) -> void:
@@ -1672,6 +1725,12 @@ func on_event(name: String, args: Array) -> void:
 		"cicatriz":
 			if by_id.has(args[0]) and not by_id[args[0]] in players:
 				by_id[args[0]].model._scars([args[1]])
+		"combo":
+			for p in players:
+				if p.net_id == args[0]:
+					p.combo = int(args[1])
+		"orbe":
+			_drop_orb(args[0], args[1])
 		"fase":
 			if boss:
 				boss.show_phase(int(args[0]))
@@ -1799,6 +1858,7 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 	_gain_fury(attacker, victim, result)
 	if result == "nada":
 		return
+	_style(attacker, victim, result)
 	var weapon_hit: bool = attacker in players and not attacker.no_fury and result in ["golpe", "roto"]
 	if attacker in players and not attacker.no_fury and result != "esquivado":
 		note(attacker, "arma", attacker.weapon_id)
@@ -1847,7 +1907,13 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 		"golpe", "roto":
 			sfx.play("golpe")
 			sparks(at, Color(1.0, 0.25, 0.15))
-			float_text(at + Vector3(0, 0.7, 0), str(roundi(amount)), Color(1, 0.4, 0.3) if victim in players else Color.WHITE)
+			var tint := Color(1, 0.4, 0.3) if victim in players else Color.WHITE
+			var number := str(roundi(amount))
+			if attacker in players:  # el color del elemento y, si fue un golpe fuerte, más grande
+				tint = SwingFx.ELEMENT.get(str(attacker.element), Color.WHITE)
+				if not attacker.move.is_empty() or attacker.state == "especial":
+					number += "!"
+			float_text(at + Vector3(0, 0.7, 0), number, tint)
 		"bloqueado":
 			sfx.play("bloqueo")
 			sparks(at, Color(0.8, 0.85, 1.0))
@@ -1869,6 +1935,50 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 			chronicle.save()
 
 
+## La racha de golpes y la esquiva en el último instante.
+func _style(attacker, victim, result: String) -> void:
+	if attacker in players and not victim in players and result in ["golpe", "roto"]:
+		attacker.combo += 1
+		attacker.combo_t = 3.5
+		attacker.best_combo = maxi(attacker.best_combo, attacker.combo)
+		if attacker.combo % 10 == 0:  # cada diez seguidos, un empujón de Furia y algo de vida
+			attacker.abilities.gain(15.0)
+			attacker.heal(attacker.max_hp * 0.04)
+			float_text(attacker.global_position + Vector3(0, 2.6, 0), "¡Racha %d!" % attacker.combo, Color(1.0, 0.8, 0.25))
+		relay("combo", [attacker.net_id, mini(attacker.combo, 500)])
+	elif victim in players and result in ["golpe", "roto"]:
+		if victim.combo > 0:
+			victim.combo = 0
+			relay("combo", [victim.net_id, 0])
+	elif victim in players and result == "esquivado" and victim.state == "esquiva" and victim.state_t < 0.18 \
+			and Time.get_ticks_msec() - victim.perfect_at > 900:
+		victim.perfect_at = Time.get_ticks_msec()
+		victim.perfect += 1
+		victim.abilities.gain(22.0)
+		float_text(victim.global_position + Vector3(0, 2.4, 0), "¡Esquiva perfecta!", Color(0.35, 0.95, 1.0))
+		sparks(victim.global_position + Vector3(0, 1.0, 0), Color(0.35, 0.9, 1.0), 26, 6.0)
+		if not net and DisplayServer.get_name() != "headless":  # el mundo se frena un instante
+			freeze_until = maxi(freeze_until, Time.get_ticks_msec() + 320)
+			Engine.time_scale = 0.4
+
+
+func _tick_combos(delta: float) -> void:
+	for p in players:
+		if p.combo > 0:
+			p.combo_t -= delta
+			if p.combo_t <= 0.0:
+				p.combo = 0
+				relay("combo", [p.net_id, 0])
+
+
+func _drop_orb(at: Vector3, fury: bool) -> void:
+	var orb := Orb.new()
+	orb.run = self
+	orb.fury = fury
+	orb.position = at + Vector3(0, 0.9, 0)
+	add_child(orb)
+
+
 func _on_enemy_died(foe, killer) -> void:
 	sfx.play("muerte")
 	dead[foe.data["id"]] = true
@@ -1877,6 +1987,10 @@ func _on_enemy_died(foe, killer) -> void:
 	if not by_enemy and foe.kind() != "sello":
 		kills += 1
 		_count_kill(foe, killer)
+		if randf() < 0.22:
+			var fury := randf() < 0.5
+			_drop_orb(foe.global_position, fury)
+			relay("orbe", [foe.global_position, fury])
 	# Los sanguinarios se crecen cuando caen los suyos.
 	for other in fighters:
 		if other != foe and not other in players and other.is_alive() and other.affix("sanguinario") and other.rage < 3 \
@@ -2094,6 +2208,7 @@ func _physics_process(delta: float) -> void:
 		return
 	events.tick(delta)
 	arena.tick(delta)
+	_tick_combos(delta)
 	_revive(delta)
 	_seal_boss_room()
 	for p in players:
@@ -2146,6 +2261,9 @@ func _finish(show := true) -> void:
 		if not p.boons.is_empty():
 			var owner_name: String = "Tus mejoras" if players.size() == 1 else "Mejoras de " + p.display_name
 			summary += "\n%s: %s" % [owner_name, ", ".join(p.boons.map(func(id): return Boons.DATA[id][0]))]
+	for p in players:
+		if p.best_combo >= 5 or p.perfect > 0:
+			summary += "\n%sMejor racha: %d · Esquivas perfectas: %d" % ["" if players.size() == 1 else p.display_name + " · ", p.best_combo, p.perfect]
 	var earned := {}
 	var done := {}
 	for p in players:
@@ -2259,6 +2377,7 @@ func swing_fx(f) -> void:
 	else:
 		sfx.play_local("tajo")
 	if not client and f in players:
+		_hit_secret(f)
 		for id in things.jars_near(f.global_position, f.forward(), float(f.weapon["alcance"]), float(f.weapon["arco"])):
 			_break_jar(id)
 
@@ -2303,7 +2422,7 @@ func float_text(at: Vector3, text: String, color: Color) -> void:
 	l.modulate = color
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.no_depth_test = true
-	l.font_size = 60
+	l.font_size = 88 if text.ends_with("!") and text.trim_suffix("!").is_valid_int() else 60
 	l.outline_size = 14
 	l.pixel_size = 0.007
 	l.position = at
@@ -2314,18 +2433,9 @@ func float_text(at: Vector3, text: String, color: Color) -> void:
 
 
 func _focus():
+	# La ficha solo sale para el que fijas tú; la vida de los demás va sobre sus cabezas.
 	var t = player.target
-	if t and is_instance_valid(t):
-		return t
-	var best = null
-	var dist := 9.0
-	for f in fighters:
-		if f.team != 0 and f.is_alive() and (f.awake or client):
-			var d: float = player.global_position.distance_to(f.global_position)
-			if d < dist:
-				dist = d
-				best = f
-	return best
+	return t if t and is_instance_valid(t) else null
 
 
 ## La ficha del enemigo que miras.
@@ -2406,6 +2516,8 @@ func _hints() -> void:
 		_hint("herida", f.wound_open, "¡Herida abierta! Un golpe fuerte sobre ella es un golpe certero.")
 	_hint("fuerte", time > 45.0, "%s o mantén el clic: golpes fuertes y cargados. Tras varios golpes, rematan el combo." % Keys.label("fuerte"))
 	_hint("frasco", p.hp < p.max_hp * 0.4 and p.abilities.flasks > 0, "Poca vida: pulsa %s para beber un frasco." % Keys.label("frasco"))
+	_hint("secreto", fortress.plug != null and p.global_position.distance_to(fortress.plug.position) < 4.0,
+		"Esa pared suena hueca. Golpéala.")
 	_hint("cofre", things.nearest(p.global_position) != "", "Los cofres y pergaminos esconden ceniza, reliquias y secretos (a veces, trampas).")
 
 

@@ -7,6 +7,7 @@ const Levels = preload("res://src/core/levels.gd")
 
 const DIRS := [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 const MIDDLE := ["patio", "columnas", "cuartel", "almacen", "armeria", "fuente", "pinchos", "capilla", "murallas"]
+const SECRET_CHANCE := 0.4
 const NAMES := {
 	"entrada": "Portón de entrada", "trono": "Sala del comandante", "patio": "Patio de armas",
 	"columnas": "Galería de columnas", "cuartel": "Cuartel", "almacen": "Almacén", "armeria": "Armería",
@@ -65,7 +66,32 @@ static func generate(seed_text: String, level := 1) -> Dictionary:
 		rooms[cell]["type"] = type
 		rooms[cell]["index"] = index
 		index += 1
-	return {"rooms": rooms, "start": path[0], "boss": path[-1], "path": path}
+	var map := {"rooms": rooms, "start": path[0], "boss": path[-1], "path": path}
+	_add_secret(map, SeedUtil.rng(seed_text, "secreto"))
+	return map
+
+
+## A veces, una sala oculta tras una pared agrietada. No es una pieza más del mapa: va aparte, en
+## `map["secret"]`, para que ni los enemigos ni el reparto normal de cosas la usen.
+static func _add_secret(map: Dictionary, r: RandomNumberGenerator) -> void:
+	if r.randf() >= SECRET_CHANCE:
+		return
+	var rooms: Dictionary = map["rooms"]
+	var options: Array = []
+	for from in rooms:
+		if from == map["start"] or from == map["boss"]:
+			continue
+		for d in [Vector2i(0, -1), Vector2i(1, 0), Vector2i(-1, 0)]:  # al sur la pared es baja
+			var cell: Vector2i = from + d
+			if not rooms.has(cell) and DIRS.all(func(n): return cell + n == from or not rooms.has(cell + n)):
+				options.append({"from": from, "dir": d, "cell": cell})
+	if not options.is_empty():
+		map["secret"] = SeedUtil.pick(r, options)
+
+
+static func secret_wall(map: Dictionary, cell: Vector2i, d: Vector2i) -> bool:
+	var secret: Dictionary = map.get("secret", {})
+	return not secret.is_empty() and secret["from"] == cell and secret["dir"] == d
 
 
 static func _connect(rooms: Dictionary, a: Vector2i, b: Vector2i) -> void:

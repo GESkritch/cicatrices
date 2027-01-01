@@ -19,7 +19,7 @@ func build(map: Dictionary, seed_text: String) -> void:
 			continue
 		var r := SeedUtil.rng(seed_text, "cosas %d" % info["index"])
 		var center := Vector3(cell.x * SIZE, 0, cell.y * SIZE)
-		var free: Array = MapGen.DIRS.filter(func(d): return not info["doors"].has(d))
+		var free: Array = MapGen.DIRS.filter(func(d): return not info["doors"].has(d) and not MapGen.secret_wall(map, cell, d))
 		var dead_end: bool = info["doors"].size() == 1 and not info["main"]
 		# Los callejones sin salida siempre premian con un cofre.
 		if not free.is_empty() and (dead_end or r.randf() < 0.15):
@@ -39,13 +39,26 @@ func build(map: Dictionary, seed_text: String) -> void:
 	var notes := 0
 	while notes < 2 and not rooms.is_empty():
 		var cell: Vector2i = rooms.pop_at(rr.randi_range(0, rooms.size() - 1))
-		var free: Array = MapGen.DIRS.filter(func(d): return not map["rooms"][cell]["doors"].has(d))
+		var free: Array = MapGen.DIRS.filter(func(d): return not map["rooms"][cell]["doors"].has(d) and not MapGen.secret_wall(map, cell, d))
 		if free.is_empty():
 			continue
 		var d: Vector2i = free[rr.randi_range(0, free.size() - 1)]
 		var pos := Vector3(cell.x * SIZE, 0, cell.y * SIZE) + Vector3(d.x, 0, d.y) * 8.3 + Vector3(absf(d.y), 0, absf(d.x)) * 1.6
 		_note("nota_%d" % notes, cell, pos, atan2(float(-d.x), float(-d.y)))
 		notes += 1
+
+
+## Lo que hay en la sala oculta: un cofre y varios jarrones. Se coloca al derribar la pared.
+func add_secret(map: Dictionary) -> void:
+	var cell: Vector2i = map["secret"]["cell"]
+	var away: Vector2i = map["secret"]["dir"]
+	var center := Vector3(cell.x * SIZE, 0, cell.y * SIZE)
+	var back := Vector3(away.x, 0, away.y)
+	var side := Vector3(absf(away.y), 0, absf(away.x))
+	_chest("cofre_secreto", cell, center + back * 3.0, atan2(float(-away.x), float(-away.y)))
+	var spots := [side * 3.0 + back * 3.0, side * -3.0 + back * 3.0, side * 5.0, side * -5.0, back * 6.5]
+	for i in spots.size():
+		_jar("jarro_secreto_%d" % i, cell, center + spots[i])
 
 
 func _register(id: String, kind: String, cell: Vector2i, pos: Vector3, yaw: float, collision: Vector3) -> Node3D:

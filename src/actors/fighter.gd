@@ -812,6 +812,9 @@ func _animate(delta: float) -> void:
 				model.attack_pose(weapon_id, combo_step, state_t, windup_time(), active_time(), recover_time())
 			else:
 				model.attack_pose_move(move, state_t, windup_time(), active_time(), recover_time())
+				if "Spin" in str(move.get("anim", "")):  # la animación casi no rota: se gira de verdad
+					var whole := clampf((state_t - windup_time() * 0.6) / maxf(active_time() + windup_time() * 0.4, 0.05), 0.0, 1.0)
+					model.rotation.y += TAU * clampi(int(move.get("golpes", 1)), 1, 5) * smoothstep(0.0, 1.0, whole)
 		"carga":
 			model.charge_pose(Moves.charged(weapon_id), charge_ratio())
 		"esquiva":

@@ -47,6 +47,8 @@ var speech_t := 0.0
 var relay: Callable
 var offer_box: Control
 var offer_title: Label
+var combo_label: Label
+var combo_shown := 0
 var offer_mini: Label  # en plena pelea: una sola línea, sin tapar la vista
 var _calm_at := 0
 var offer_cards: Array = []
@@ -216,6 +218,7 @@ func _build_corner() -> void:
 	minimap = Minimap.new()
 	_place(minimap, Control.PRESET_TOP_RIGHT, Rect2(-190, 44, 170, 150))
 	minimap.clip_contents = true
+	combo_label = _label(Control.PRESET_TOP_RIGHT, Rect2(-260, 204, 240, 44), 28, HORIZONTAL_ALIGNMENT_RIGHT)
 	feed = _label(Control.PRESET_BOTTOM_LEFT, Rect2(20, -190, 350, 176), 14)
 	feed.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	feed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -374,7 +377,28 @@ func _slot(at: Vector2) -> Control:
 
 
 ## Pone al día las barras, las casillas, los compañeros y lo elegido.
+## La racha, cada vez más grande y de otro color.
+func _show_combo(count: int) -> void:
+	if count == combo_shown:
+		return
+	var grew := count > combo_shown
+	combo_shown = count
+	combo_label.visible = count >= 3
+	var rank: Array = ["", Color.WHITE]
+	for step in [[5, "BIEN", Color(0.5, 0.95, 1.0)], [10, "BRUTAL", Color(0.45, 1.0, 0.45)], [20, "FEROZ", Color(1.0, 0.85, 0.25)],
+			[35, "IMPARABLE", Color(1.0, 0.5, 0.15)], [50, "LEYENDA", Color(1.0, 0.35, 0.85)]]:
+		if count >= step[0]:
+			rank = [step[1], step[2]]
+	combo_label.text = "x%d %s" % [count, rank[0]]
+	combo_label.add_theme_color_override("font_color", rank[1])
+	if grew and combo_label.visible:
+		combo_label.pivot_offset = Vector2(combo_label.size.x, combo_label.size.y / 2.0)
+		combo_label.scale = Vector2.ONE * 1.35
+		combo_label.create_tween().tween_property(combo_label, "scale", Vector2.ONE, 0.18)
+
+
 func refresh(run, player, place: String) -> void:
+	_show_combo(player.combo if "combo" in player else 0)
 	hp_bar.ratio = player.hp / player.max_hp
 	st_bar.ratio = player.st / player.max_st
 	var a = player.abilities

@@ -177,7 +177,7 @@ func _walls(cell: Vector2i, info: Dictionary, c: Vector3, r: RandomNumberGenerat
 				# Separado del estandarte (en +/-6,0..6,2) para que no se atraviesen.
 				f._piece("sword_shield", face + along * s * 8.0 + Vector3(0, 1.35, 0) - dir * 0.08, inward, Vector3(0.55, 0.55, 0.55))
 		# Saeteras con luz fría de fuera.
-		if d.y == -1 and not info["doors"].has(d):
+		if d.y == -1 and not info["doors"].has(d) and not MapGen.secret_wall(f.map, cell, d):
 			var glow := _mat([
 				Color(0.5, 0.62, 0.95), Color(0.35, 0.9, 0.6), Color(1.0, 0.45, 0.12),
 				Color(0.35, 0.72, 0.35), Color(0.35, 0.72, 1.0), Color(0.7, 0.55, 1.0)
@@ -608,7 +608,7 @@ func outside(map: Dictionary) -> void:
 	][theme])
 	for cell in map["rooms"]:
 		for d in MapGen.DIRS:
-			if map["rooms"].has(cell + d):
+			if map["rooms"].has(cell + d) or MapGen.secret_wall(map, cell, d):
 				continue
 			var c: Vector3 = f.center(cell) + Vector3(d.x, 0, d.y) * r.randf_range(13.0, 17.0) + Vector3(absf(d.y), 0, absf(d.x)) * r.randf_range(-8.0, 8.0)
 			var height := r.randf_range(2.0, 7.0) * (0.35 if d.y == 1 else 1.0)

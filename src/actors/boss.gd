@@ -657,6 +657,12 @@ func _animate(delta: float) -> void:
 func _special_animation() -> void:
 	if special == "" or not ATTACKS.has(special):
 		return
+	_animate_attack()
+	if special in ["barrido", "vortice", "ola"]:
+		model.rotation.y += TAU * 2.0 * clampf((state_t - warning_time(special)) / float(ATTACKS[special]["dura"]), 0.0, 1.0)
+
+
+func _animate_attack() -> void:
 	var warn := warning_time(special)
 	var t := state_t - warn
 	if state_t < warn * 0.8:

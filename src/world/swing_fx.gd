@@ -1,12 +1,22 @@
 ## Estela visible de cada golpe, distinta por arma. Solo decora; no decide daño.
 extends RefCounted
 
+## El color propio de cada arma; con un elemento encima, manda el del elemento.
+const WEAPON := {"espada": Color(0.35, 0.75, 1.0), "martillo": Color(1.0, 0.7, 0.2), "lanza": Color(0.4, 1.0, 0.8),
+	"dagas": Color(0.75, 0.45, 1.0), "mandoble": Color(1.0, 0.45, 0.35), "hacha": Color(1.0, 0.55, 0.15),
+	"guadana": Color(0.85, 0.2, 0.55), "mayal": Color(0.95, 0.85, 0.3), "estoque": Color(0.7, 0.95, 1.0),
+	"guanteletes": Color(1.0, 0.35, 0.2), "alabarda": Color(0.45, 0.9, 0.45), "sable": Color(1.0, 0.5, 0.75),
+	"ballesta": Color(0.6, 0.8, 1.0), "baculo": Color(1.0, 0.4, 0.9)}
+const ELEMENT := {"fuego": Color(1.0, 0.4, 0.08), "hielo": Color(0.55, 0.85, 1.0), "rayo": Color(1.0, 0.92, 0.35), "veneno": Color(0.45, 0.95, 0.25)}
+
 
 static func spawn(parent: Node, fighter, finisher: bool) -> void:
 	var reach: float = fighter.weapon["alcance"]
 	var arc := deg_to_rad(float(fighter.weapon["arco"]) + (40.0 if finisher else 0.0))
 	var mine: bool = fighter.team == 0
-	var color := Color(0.35, 0.75, 1.0) if mine else Color(1.0, 0.3, 0.15)
+	var color: Color = WEAPON.get(fighter.weapon_id, Color(0.35, 0.75, 1.0)) if mine else Color(1.0, 0.3, 0.15)
+	if mine and ELEMENT.has(str(fighter.element)):
+		color = ELEMENT[str(fighter.element)]
 	var height := 1.2
 	var mesh: ArrayMesh
 	var side := 1.0 if fighter.combo_step % 2 == 0 else -1.0
@@ -15,7 +25,7 @@ static func spawn(parent: Node, fighter, finisher: bool) -> void:
 			mesh = _thrust(reach)
 		"martillo":  # arco ancho pegado al suelo
 			mesh = _arc(reach * 0.35, reach, arc, side)
-			color = color.lerp(Color(1.0, 0.7, 0.2), 0.65)
+			color = color.lerp(Color(1.0, 0.7, 0.2), 0.3)
 			height = 0.25
 		_:
 			mesh = _arc(reach * 0.55, reach, arc, side)

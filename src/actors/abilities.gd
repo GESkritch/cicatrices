@@ -117,18 +117,30 @@ static func can_finish(foe) -> bool:
 
 
 ## Elige objetivo: el fijado si sirve; si no, el más cercano que sirva.
+## Sin apuntado automático: solo vale el fijado a mano o aquel hacia el que miras.
+## (Los jugadores automáticos de las pruebas, con `brain`, eligen el más cercano.)
 func pick(user, id: String):
 	var reach := 3.8 if id == "remate" else 12.0
+	var automatic: bool = user.brain.is_valid()
+	var look := Vector3.FORWARD.rotated(Vector3.UP, user.cam_yaw)
+	var cone := 0.8 if id == "remate" else 0.35
 	var best = null
-	var dist := reach
+	var score := reach if automatic else cone
 	for f in user.world.fighters:
 		if f.team == user.team or not f.is_alive() or (id == "remate" and not can_finish(f)):
 			continue
-		var d: float = user.global_position.distance_to(f.global_position)
-		if f == user.target and d <= reach:
+		var to: Vector3 = f.global_position - user.global_position
+		to.y = 0
+		var d := to.length()
+		if d > reach:
+			continue
+		if f == user.target:
 			return f
-		if d < dist:
-			dist = d
+		var rank: float = d if automatic else look.angle_to(to.normalized())
+		if not automatic and d < 1.5:
+			rank *= 0.5  # encima de ti, el ángulo apenas significa nada
+		if rank < score:
+			score = rank
 			best = f
 	return best
 
@@ -152,7 +164,7 @@ func try_use(user, id: String) -> String:
 	if id in NEEDS_FOE:
 		victim = pick(user, id)
 		if not victim:
-			return "No hay a quién rematar: hiérelo más o desvía su golpe." if id == "remate" else "No hay enemigos a tu alcance."
+			return "Apunta a un enemigo herido o aturdido para rematarlo." if id == "remate" else "Apunta a un enemigo (o fíjalo) para usarla."
 		user.face(victim.global_position - user.global_position)
 		if id == "remate":
 			if victim.has_method("interrupt"):
@@ -160,12 +172,12 @@ func try_use(user, id: String) -> String:
 			victim.stun(1.2)
 	else:
 		var seeks := id in ["meteoro", "salto"]
-		var foe = user.target if user.target else (pick(user, id) if seeks else null)
+		var foe = user.target if user.target else (pick(user, id) if seeks and user.brain.is_valid() else null)
 		if foe:
 			user.face(foe.global_position - user.global_position)
 		elif not user.brain.is_valid():
 			user.face(Vector3.FORWARD.rotated(Vector3.UP, user.cam_yaw))
-		aim = foe.global_position if foe else user.global_position + user.forward() * 6.0
+		aim = foe.global_position if foe else user.global_position + user.forward() * 7.0
 		if id == "salto":
 			var to: Vector3 = aim - user.global_position
 			to.y = 0

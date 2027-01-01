@@ -134,7 +134,7 @@ static func event(name: String, a: Array) -> bool:
 		"sonido": ["s"], "mensaje": ["s"], "habla": ["s", "s"], "texto": ["p", "s", "c"],
 		"chispas": ["p", "c", "n", "n"], "onda": ["p", "n"], "saeta": ["p", "p", "b", "corto"],
 		"rayo": ["p", "p", "c"], "charco": ["p", "radio", "duracion", "corto", "n"],
-		"altar": [], "brasa": [], "portal": ["p"], "salida": [], "fase": ["n"], "letrero": ["s", "c"], "rejas": ["cell"], "rejas_reto": ["cell", "b"], "marca": ["s", "p", "n"],
+		"altar": [], "brasa": [], "portal": ["p"], "salida": [], "fase": ["n"], "combo": ["s", "n"], "orbe": ["p", "b"], "letrero": ["s", "c"], "rejas": ["cell"], "rejas_reto": ["cell", "b"], "marca": ["s", "p", "n"],
 		"sin_marca": [], "aparece": ["entry"], "fuera": ["s"], "sabe": ["s", "s"], "cicatriz": ["s", "s"],
 		"fin": ["b", "largo", "d", "stats"], "zona": ["p", "radio", "duracion", "b", "corto"], "abrir": ["corto"], "saber": ["s", "s"]
 	}

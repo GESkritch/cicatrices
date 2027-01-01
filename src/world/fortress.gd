@@ -11,6 +11,7 @@ const FAR := 46.0  # más lejos que esto, el contenido de las salas no se dibuja
 const PIECES := "res://assets/kaykit/piezas/"
 
 var map: Dictionary
+var plug: Node3D  # la pared que tapa la sala oculta, mientras siga en pie
 var banner_color := Color(0.6, 0.1, 0.1)
 var spikes := {}  # celda -> [posiciones]
 var spike_nodes: Array = []
@@ -69,6 +70,59 @@ func _trim(first: int) -> void:
 				shape.visibility_range_end = FAR if detail_size.length() >= 0.8 else 32.0
 
 
+## La pared agrietada que tapa la sala oculta, con unos cascotes al pie como pista.
+func _plug(edge: Vector3, along: Vector3, inward: Vector3, yaw: float) -> void:
+	plug = Node3D.new()
+	plug.position = edge
+	add_child(plug)
+	var wall := _piece("wall_cracked", Vector3.ZERO, yaw, Vector3(1, 0.857, 0.6))
+	wall.reparent(plug, false)
+	var body := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = along * 4.0 + Vector3(absf(inward.x), 0, absf(inward.z)) * 0.6 + Vector3(0, 3.4, 0)
+	shape.shape = box
+	shape.position.y = 1.7
+	body.add_child(shape)
+	plug.add_child(body)
+	var stone := Body.material(Color(0.4, 0.37, 0.34))
+	for i in 5:
+		var size := 0.14 + 0.05 * (i % 3)
+		Body.box(plug, Vector3.ONE * size, inward * (0.55 + 0.18 * (i % 2)) + along * (i - 2) * 0.5 + Vector3(0, size / 2.0, 0),
+			stone, Vector3(0, i * 37, 0))
+
+
+## Derriba la pared y levanta la sala oculta. Antes no existe, así no se adivina desde arriba.
+func open_secret() -> bool:
+	if plug == null:
+		return false
+	plug.queue_free()
+	plug = null
+	var cell: Vector2i = map["secret"]["cell"]
+	var toward: Vector2i = -map["secret"]["dir"]
+	var c := center(cell)
+	_solid(c + Vector3(0, -0.5, 0), Vector3(SIZE, 1, SIZE))
+	for x in 5:
+		for z in 5:
+			_tile("floor_wood_large", c + Vector3(x * 4 - 8, 0, z * 4 - 8), (x + z) % 2 * PI)
+	for d in MapGen.DIRS:
+		if d == toward:
+			continue
+		var along := Vector3(absf(d.y), 0, absf(d.x))
+		var dir := Vector3(d.x, 0, d.y)
+		var edge := c + dir * (SIZE / 2.0 - 0.3)
+		for i in 5:
+			_tile("wall", edge + along * (i * 4 - 8), 0.0 if d.x == 0 else PI / 2, Vector3(1, 0.4 if d.y == 1 else 0.857, 0.6))
+		_solid(edge + Vector3(0, 1.7, 0), along * SIZE + Vector3(absf(d.x) * 0.6, 3.4, absf(d.y) * 0.6))
+		if d.y != 1:
+			for s in [-1.0, 1.0]:
+				_torch(cell, c + dir * (SIZE / 2.0 - 0.65) + along * s * 3.9 + Vector3(0, 1.8, 0), atan2(float(-d.x), float(-d.y)))
+	_batch_tiles(cell)
+	for corner in [Vector3(-7.5, 0, -7.5), Vector3(7.5, 0, -7.5), Vector3(-7.5, 0, 7.5), Vector3(7.5, 0, 7.5)]:
+		_prop("crates_stacked" if corner.x < 0.0 else "barrel_large", c + corner)
+	return true
+
+
 ## Caja que bloquea el paso. Si `visible_color` tiene alfa 0, no se dibuja.
 func _solid(pos: Vector3, size: Vector3, visible_color := Color(0, 0, 0, 0), yaw := 0.0) -> void:
 	var sb := StaticBody3D.new()
@@ -86,7 +140,7 @@ func _solid(pos: Vector3, size: Vector3, visible_color := Color(0, 0, 0, 0), yaw
 
 ## Distancia del centro de la sala a la cara interior de la pared en `d`.
 func wall_face(cell: Vector2i, d: Vector2i) -> float:
-	if map.has("rooms") and map["rooms"].has(cell + d):
+	if map.has("rooms") and (map["rooms"].has(cell + d) or MapGen.secret_wall(map, cell, d)):
 		return SIZE / 2.0 - 0.35
 	return SIZE / 2.0 - 0.65
 
@@ -273,14 +327,15 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 	for d in MapGen.DIRS:
 		var along := Vector3(absf(d.y), 0, absf(d.x))
 		var dir := Vector3(d.x, 0, d.y)
-		var shared: bool = map["rooms"].has(cell + d)
+		var hidden := MapGen.secret_wall(map, cell, d)
+		var shared: bool = map["rooms"].has(cell + d) or hidden
 		# Las paredes compartidas entre salas se construyen una sola vez, centradas en el borde (SIZE/2),
 		# por la sala que la tiene al norte o al oeste: evita paredes dobles, pilares repetidos y z-fighting.
-		var build_wall: bool = not shared or d.x < 0 or d.y < 0
+		var build_wall: bool = not shared or d.x < 0 or d.y < 0 or hidden
 		var edge := c + dir * (SIZE / 2.0 if shared else SIZE / 2.0 - 0.3)
 		var yaw := 0.0 if d.x == 0 else PI / 2
 		var inward := atan2(float(-d.x), float(-d.y))
-		var door: bool = room["doors"].has(d)
+		var door: bool = room["doors"].has(d) or hidden
 		if build_wall:
 			for i in 5:
 				if door and i == 2:
@@ -299,7 +354,10 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 			if door:
 				for s in [-1.0, 1.0]:
 					_solid(edge + along * s * 6.0 + Vector3(0, 1.7, 0), along * 8.0 + thick + Vector3(0, 3.4, 0))
-					_prop("pillar", edge + along * s * 2.6, 0.0, Vector3(0.75, 0.9, 0.75))
+					if not hidden:
+						_prop("pillar", edge + along * s * 2.6, 0.0, Vector3(0.75, 0.9, 0.75))
+				if hidden:
+					_plug(edge, along, -dir, yaw)
 			else:
 				_solid(edge + Vector3(0, 1.7, 0), along * SIZE + thick + Vector3(0, 3.4, 0))
 		if d.y != 1:

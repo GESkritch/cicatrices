@@ -91,7 +91,7 @@ func _pick_room(use: String, taken: Array, clear: bool):
 ## Una pared sin puerta y sin nada que usar al lado (Vector2i.ZERO si no hay).
 func _free_wall(cell: Vector2i) -> Vector2i:
 	for d in MapGen.DIRS:
-		if run.map["rooms"][cell]["doors"].has(d):
+		if run.map["rooms"][cell]["doors"].has(d) or MapGen.secret_wall(run.map, cell, d):
 			continue
 		var at := Fortress.center(cell) + Vector3(d.x, 0, d.y) * 6.6
 		if run.things.list.values().all(func(t): return t["tipo"] == "jarron" or t["pos"].distance_to(at) > 4.0):
