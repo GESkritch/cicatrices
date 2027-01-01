@@ -40,6 +40,7 @@ Todos necesitan la misma versión.
 - Si desde otra casa no conecta, el router no dejó abrir el paso: instalen todos
   [Tailscale](https://tailscale.com) o [Radmin VPN](https://www.radmin-vpn.com) y vuelvan a crear la sala.
 - Si Windows pregunta por el cortafuegos, pulsa **Permitir** (UDP 24565 y 24566).
+- Quien va por detrás del anfitrión pelea, en esa partida, con las mejoras de combate del anfitrión; y cada victoria le sube como mucho un nivel.
 - Se juega con la crónica del anfitrión. Si uno cae, otro lo levanta quedándose a su lado.
 
 ## Controles

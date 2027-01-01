@@ -176,9 +176,17 @@ func _ready() -> void:
 	damage_factor = factors[1] * Levels.crowd_damage(team, level) * (1.25 if "furia" in pacts else 1.0)
 	_build()
 	player = _add_player(hero, 0, true, _my_profile())
-	for guest in guests:
-		var friend = _add_player(guest["hero"], guest["slot"], false, guest["perfil"])
+	var lifted: Array = []  # invitados que pelean con el refuerzo de sala
+	for i in guests.size():
+		var guest: Dictionary = guests[i].duplicate()
+		var boosted := Profile.lift(guest["perfil"], _my_profile())
+		var helped: bool = boosted["forja"] != Profile.clean(guest["perfil"])["forja"]
+		guest["perfil"] = boosted
+		guests[i] = guest  # así viaja ya reforzado en el mundo que reciben
+		var friend = _add_player(guest["hero"], guest["slot"], false, boosted)
 		friend.remote = true
+		if helped:
+			lifted.append(friend)
 	if saved:
 		_restore(saved)
 	_spawn_enemies()
@@ -201,6 +209,8 @@ func _ready() -> void:
 			p.pending += p.inheritance
 			_next_offer(p)
 	_welcome()
+	for friend in lifted:
+		tell(friend, "Refuerzo de sala: en este asalto tus mejoras igualan las del anfitrión.")
 
 
 func _chosen_pacts() -> Array:
@@ -2602,7 +2612,7 @@ func _record(done: Dictionary) -> String:
 	var added := done.duplicate()
 	var high := {}
 	if added.has("nivel"):
-		high["nivel"] = int(added["nivel"])
+		high["nivel"] = mini(int(added["nivel"]), profile.level() + 1) if client else int(added["nivel"])
 		added.erase("nivel")
 	var before := {}
 	for id in Weapons.ORDER:

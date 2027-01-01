@@ -383,6 +383,7 @@ Ahí eliges qué armas y habilidades llevas; al subir de nivel se abren más.
 [b]Con amigos (hasta 4)[/b]
 Uno crea la sala y copia la invitación; en la misma wifi la sala aparece sola.
 La fortaleza se pone más dura cuantos más compañeros se unan.
+Si vas por detrás del anfitrión, en su partida tus mejoras de combate igualan las suyas, y cada victoria te sube como mucho un nivel.
 Si un compañero cae, levántalo quedándote a su lado.""" % [
 		Keys.label("adelante"), Keys.label("atras"), Keys.label("izquierda"), Keys.label("derecha"),
 		Keys.label("correr"), Keys.label("fijar"), Keys.label("fijar"), Keys.label("atacar"),
@@ -956,7 +957,7 @@ func _on_run_ended(won: bool, summary: String) -> void:
 	if guest:
 		# El invitado no tiene la crónica: apunta aquí lo que ganó y hasta dónde llegó.
 		if won:
-			profile.reach(level + 1)
+			profile.reach(profile.guest_reach(level))
 		profile.save()
 	elif together:
 		net.end_run()

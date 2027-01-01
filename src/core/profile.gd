@@ -239,6 +239,27 @@ func summary() -> Dictionary:
 		"habilidades": data["habilidades"].duplicate(), "maestria": data["maestria"].duplicate()}
 
 
+## Mejoras de La Forja que cuentan al pelear (no las de ceniza ni las de compras).
+const COMBAT := ["vigor", "aguante", "filo", "coraza", "furia", "frascos", "alquimia", "presteza", "ejecutor",
+	"reflejos_f", "ligereza", "brasa", "herencia"]
+
+
+## Refuerzo de sala: para ese asalto, el invitado pelea como mínimo con las mejoras de combate
+## del anfitrión. No se guarda en su perfil.
+static func lift(guest: Dictionary, host: Dictionary) -> Dictionary:
+	var out := clean(guest)
+	var theirs: Dictionary = clean(host)["forja"]
+	for id in COMBAT:
+		if int(theirs.get(id, 0)) > int(out["forja"].get(id, 0)):
+			out["forja"][id] = theirs[id]
+	return out
+
+
+## Con amigos se avanza como mucho un nivel por victoria, aunque el anfitrión vaya muy por delante.
+func guest_reach(won_level: int) -> int:
+	return mini(won_level, level()) + 1
+
+
 ## Aplica La Forja y el equipo a un jugador recién creado.
 static func apply(p, profile: Dictionary) -> void:
 	var d := clean(profile)
