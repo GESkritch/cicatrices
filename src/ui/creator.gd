@@ -2,7 +2,7 @@
 extends Control
 
 const Hero = preload("res://src/core/hero.gd")
-const CATEGORIES := ["Cara", "Pelo", "Ropa", "Extras"]
+const CATEGORIES := ["Estilos", "Cara", "Pelo", "Ropa", "Extras"]
 
 signal changed(hero: Dictionary)
 signal done
@@ -55,6 +55,21 @@ func _ready() -> void:
 		scroll.add_child(page)
 		tabs.add_child(scroll)
 		pages[category] = page
+
+	var intro := Label.new()
+	intro.text = "Elige uno y cámbiale lo que quieras en las otras pestañas."
+	intro.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	intro.add_theme_font_size_override("font_size", 14)
+	pages["Estilos"].add_child(intro)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	pages["Estilos"].add_child(grid)
+	for id in Hero.PRESETS:
+		var pick := _button(id, func():
+			hero = Hero.preset(id, hero["nombre"])
+			_refresh(), 190)
+		pick.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(pick)
 
 	for option in Hero.OPTIONS:
 		var row := HBoxContainer.new()
@@ -116,6 +131,11 @@ func _step(option: Array, direction: int) -> void:
 	covered = covered or (option[0] in ["pelo", "color_pelo"] and hero["casco"] == "yelmo")
 	if covered:
 		hero["casco"] = "ninguno"
+	# Elegir el color de algo que no llevas lo pone, para que se vea.
+	if option[0] == "color_capa" and hero["capa"] == "ninguna":
+		hero["capa"] = "caballero"
+	if option[0] == "color_escudo" and hero["escudo"] == "ninguno":
+		hero["escudo"] = "redondo"
 	_refresh()
 
 

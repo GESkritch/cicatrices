@@ -4,6 +4,7 @@ extends RefCounted
 const Body = preload("res://src/actors/body.gd")
 const Hero = preload("res://src/core/hero.gd")
 const DIR := "res://assets/kaykit/personajes/"
+const DYE := preload("res://src/actors/dye.gdshader")
 
 const FILES := {"caballero": "Knight", "barbaro": "Barbarian", "picaro": "Rogue", "mago": "Mage", "encapuchado": "Rogue_Hooded"}
 const PREFIX := {"caballero": "Knight", "barbaro": "Barbarian", "picaro": "Rogue", "mago": "Mage", "encapuchado": "Rogue"}
@@ -43,7 +44,7 @@ static func dress(model, inner: Node3D, skeleton: Skeleton3D, hero: Dictionary) 
 	if HATS.has(look["casco"]):
 		_tint(model, _graft(skeleton, HATS[look["casco"]][0], HATS[look["casco"]][1]), details)
 	elif look["tocado"] == "capucha":
-		_hood(model, skeleton, Hero.COLORS[look["color_capa"]])
+		_hood(model, skeleton, _cloth_color(look))
 	if look["capa"] != "ninguna":
 		var cape_source: String = look["capa"]
 		_tint(model, _graft(skeleton, cape_source, "%s_Cape" % PREFIX[cape_source]), Hero.COLORS[look["color_capa"]])
@@ -74,11 +75,68 @@ static func shield(look: Dictionary) -> Node3D:
 
 static func _tint_tree(node: Node, color: Color) -> void:
 	for mesh in node.find_children("*", "MeshInstance3D", true, false):
-		var mat = mesh.get_active_material(0)
-		if mat is BaseMaterial3D:
-			var tinted: BaseMaterial3D = mat.duplicate()
-			tinted.albedo_color = color.lerp(Color.WHITE, 0.15)
-			mesh.material_override = tinted
+		_dye(mesh, color)
+	if node is MeshInstance3D:
+		_dye(node, color)
+
+
+static var _tones := {}  # malla -> color medio que trae de fábrica
+
+
+## El color medio de una pieza (sin contar la piel), mirando su textura.
+static func _tone(mesh: MeshInstance3D) -> Color:
+	var material := mesh.get_active_material(0) as BaseMaterial3D
+	if not material or not material.albedo_texture:
+		return Color(0.5, 0.5, 0.5)
+	var key := "%s %s" % [mesh.mesh.resource_path, mesh.name]
+	if _tones.has(key):
+		return _tones[key]
+	var image: Image = material.albedo_texture.get_image()
+	if image.is_compressed():
+		image.decompress()
+	var sum := Vector3.ZERO
+	var count := 0
+	for uv in mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_TEX_UV]:
+		var c := image.get_pixel(int(uv.x * image.get_width()) % image.get_width(), int(uv.y * image.get_height()) % image.get_height())
+		if c.r > 0.93 and c.g > 0.6 and c.g < 0.83 and c.b > 0.45 and c.b < 0.7:
+			continue
+		sum += Vector3(c.r, c.g, c.b)
+		count += 1
+	var out := Color(0.5, 0.5, 0.5)
+	if count > 0:
+		out = Color(sum.x / count, sum.y / count, sum.z / count)
+	_tones[key] = out
+	return out
+
+
+## Pinta una pieza del color elegido ("original" es blanco y la deja como viene).
+static func _dye(mesh: MeshInstance3D, color: Color) -> void:
+	if color == Color.WHITE:
+		return
+	var material := mesh.get_active_material(0) as BaseMaterial3D
+	if not material or not material.albedo_texture:
+		return
+	var tone := _tone(mesh)
+	var dyed := ShaderMaterial.new()
+	dyed.shader = DYE
+	dyed.set_shader_parameter("albedo_tex", material.albedo_texture)
+	dyed.set_shader_parameter("tint", Vector3(color.r, color.g, color.b))
+	dyed.set_shader_parameter("reference", maxf(tone.r * 0.299 + tone.g * 0.587 + tone.b * 0.114, 0.08))
+	dyed.set_shader_parameter("roughness", material.roughness)
+	dyed.set_shader_parameter("metallic", material.metallic)
+	mesh.material_override = dyed
+
+
+## El color de la tela: el elegido o, si es "original", el que trae la capa puesta.
+static func _cloth_color(look: Dictionary) -> Color:
+	var chosen: Color = Hero.COLORS[look["color_capa"]]
+	if chosen != Color.WHITE:
+		return chosen
+	var source: String = look["capa"] if look["capa"] != "ninguna" else "caballero"
+	var scene: Node = load(DIR + FILES[source] + ".glb").instantiate()
+	var tone := _tone(scene.find_child("%s_Cape" % PREFIX[source], true, false))
+	scene.free()
+	return tone
 
 
 static func _graft(skeleton: Skeleton3D, source: String, mesh_name: String) -> MeshInstance3D:
@@ -104,13 +162,7 @@ static func _tint(model, mesh: MeshInstance3D, color: Color) -> void:
 	if not mesh:
 		return
 	model.meshes.append(mesh)
-	if color == Color.WHITE:
-		return
-	var mat = mesh.get_active_material(0)
-	if mat is BaseMaterial3D:
-		var tinted: BaseMaterial3D = mat.duplicate()
-		tinted.albedo_color = color.lerp(Color.WHITE, 0.15)
-		mesh.material_override = tinted
+	_dye(mesh, color)
 
 
 ## Cabeza del personaje, con su propio pelo teñido o quitado según el peinado.
@@ -344,7 +396,7 @@ static func _hood(model, skeleton: Skeleton3D, color: Color) -> void:
 	arrays[Mesh.ARRAY_VERTEX] = grown
 	var hood := ArrayMesh.new()
 	hood.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var dyed := Body.material(color.darkened(0.45))
+	var dyed := Body.material(color.darkened(0.15))
 	dyed.cull_mode = BaseMaterial3D.CULL_DISABLED
 	hood.surface_set_material(0, dyed)
 	mesh.mesh = hood
@@ -410,10 +462,10 @@ static func _gear(skeleton: Skeleton3D, look: Dictionary, details: Color) -> voi
 	if look["fajin"] != "ninguno":
 		var belt_color: Color = Color(0.34, 0.19, 0.1)
 		if look["fajin"] in ["rojo", "azul", "oro", "morado"]:
-			belt_color = Hero.COLORS[look["fajin"]].darkened(0.2)
+			belt_color = Hero.COLORS[look["fajin"]]
 		var hips := _attachment(skeleton, "hips")
-		var belt := _ring(hips, 0.36, 0.48, Vector3(0, 0.13, 0), Body.material(belt_color))
-		belt.scale = Vector3(0.94, 1.1, 0.84)
+		var belt := _ring(hips, 0.36, 0.48, Vector3(0, 0.13, 0.035), Body.material(belt_color))
+		belt.scale = Vector3(0.94, 1.1, 0.75)  # sin asomar por la capa
 		Body.box(hips, Vector3(0.18, 0.17, 0.06), Vector3(0, 0.13, 0.41), metal)
 	if look["emblema"] != "ninguno":
 		var emblem := Body.material(gold if plain else details, 0.25)
@@ -495,7 +547,7 @@ static func _gear(skeleton: Skeleton3D, look: Dictionary, details: Color) -> voi
 		"estandarte":
 			var banner := _attachment(skeleton, "spine")
 			Body.box(banner, Vector3(0.06, 1.9, 0.06), Vector3(0.44, 0.65, -0.56), metal)
-			var cloth := Body.material(Hero.COLORS[look["color_capa"]].darkened(0.2))
+			var cloth := Body.material(_cloth_color(look))
 			Body.box(banner, Vector3(0.46, 0.66, 0.04), Vector3(0.7, 1.22, -0.56), cloth)
 			var mark := Body.material(gold if plain else details)
 			for face in [-1.0, 1.0]:
@@ -550,7 +602,7 @@ static func _hair(model, look: Dictionary) -> void:
 			for i in 4:
 				_ball(head, Vector3(0, -0.13 - i * 0.11, 0.43), Vector3(0.18, 0.17, 0.16), mat)
 		"perilla":
-			_ball(head, Vector3(0, 0.03, 0.43), Vector3(0.28, 0.26, 0.18), mat)
+			_ball(head, Vector3(0, -0.01, 0.43), Vector3(0.22, 0.17, 0.11), mat)
 
 
 static func _face(model, look: Dictionary) -> void:

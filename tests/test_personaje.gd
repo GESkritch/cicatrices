@@ -15,6 +15,13 @@ func _process(_delta: float) -> bool:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var looks: Array = [Hero.defaults()]
+	for id in Hero.PRESETS:
+		var ready: Dictionary = Hero.preset(id, "Prueba")
+		for key in Hero.PRESETS[id]:  # un valor mal escrito volvería al de fábrica sin avisar
+			if ready[key] != Hero.PRESETS[id][key]:
+				push_error("Aspecto %s: %s no admite %s" % [id, key, Hero.PRESETS[id][key]])
+				quit(1)
+		looks.append(ready)
 	# Cada opción de cada apartado aparece al menos una vez.
 	for o in Hero.OPTIONS:
 		for value in o[2]:

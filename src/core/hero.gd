@@ -37,8 +37,8 @@ const OPTIONS := [
 	["emblema", "Emblema del pecho", ["ninguno", "sol", "runa", "cráneo", "estrella"]],
 	["capa", "Capa", ["caballero", "barbaro", "picaro", "mago", "ninguna"]],
 	["color_armadura", "Color de armadura", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
-	["color_capa", "Color de capa", ["azul", "original", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
-	["color_botas", "Color de botas", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
+	["color_capa", "Color de capa", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
+	["color_botas", "Color de piernas y botas", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata", "marfil", "granate", "cian"]],
 	["color_detalles", "Color de detalles", ["original", "oro", "plata", "rojo", "azul", "verde", "negro", "cian", "granate", "marfil"]],
 	["escudo", "Escudo", ["redondo", "insignia", "rectangular", "de pinchos", "ninguno"]],
 	["color_escudo", "Color del escudo", ["original", "azul", "rojo", "verde", "oro", "morado", "negro", "rosa", "turquesa", "pardo", "plata"]],
@@ -47,6 +47,53 @@ const OPTIONS := [
 	["altura", "Altura", ["original", "baja", "alta", "muy alta"]],
 	["anchura", "Anchura", ["original", "delgada", "ancha", "musculosa"]],
 ]
+
+
+## Aspectos ya armados: se eligen de un toque y después se cambia lo que se quiera.
+## Solo se apunta lo que difiere del aspecto de fábrica.
+const PRESETS := {
+	"Caballero": {},
+	"Asesino": {"cabeza": "encapuchado", "casco": "ninguno", "torso": "encapuchado", "brazos": "picaro", "piernas": "picaro",
+		"capa": "picaro", "color_capa": "negro", "color_armadura": "negro", "color_botas": "negro", "ojos": "rojo brillante",
+		"tocado": "capucha", "guantes": "cuero", "fajin": "rojo", "escudo": "ninguno", "anchura": "delgada"},
+	"Brujo": {"cabeza": "mago", "casco": "sombrero de mago", "color_detalles": "negro", "torso": "mago", "brazos": "mago",
+		"piernas": "mago", "capa": "mago", "color_capa": "morado", "color_armadura": "morado", "color_botas": "negro",
+		"barba": "larga", "color_pelo": "plateado", "ojos": "violeta brillante", "emblema": "runa", "escudo": "ninguno"},
+	"Bárbaro": {"cabeza": "barbaro", "casco": "gorro de piel", "torso": "barbaro", "brazos": "barbaro", "piernas": "barbaro",
+		"capa": "ninguna", "barba": "trenzada", "color_pelo": "pelirrojo", "marca": "pintura de guerra", "hombreras": "de piel",
+		"escudo": "redondo", "talla": "robusta", "anchura": "musculosa"},
+	"Paladín": {"casco": "yelmo", "color_detalles": "oro", "color_armadura": "marfil", "color_botas": "oro",
+		"color_capa": "azul", "color_escudo": "oro", "escudo": "insignia", "emblema": "sol", "hombreras": "redondas",
+		"fajin": "oro", "guantes": "metal"},
+	"Cazador": {"cabeza": "picaro", "casco": "ninguno", "torso": "picaro", "brazos": "picaro", "piernas": "picaro",
+		"capa": "picaro", "color_capa": "verde", "color_armadura": "pardo", "color_botas": "pardo", "pelo": "coleta",
+		"color_pelo": "castaño", "tocado": "capucha", "espalda": "carcaj", "guantes": "cuero", "fajin": "cuero",
+		"escudo": "ninguno"},
+	"Caballero negro": {"casco": "yelmo", "color_detalles": "negro", "color_armadura": "negro", "color_botas": "negro",
+		"color_capa": "granate", "color_escudo": "negro", "escudo": "de pinchos", "hombreras": "de púas",
+		"ojos": "rojo brillante", "emblema": "cráneo", "talla": "robusta"},
+	"Rey": {"casco": "ninguno", "tocado": "corona", "color_detalles": "oro", "barba": "larga", "color_pelo": "blanco",
+		"color_armadura": "granate", "color_capa": "rojo", "color_botas": "oro", "color_escudo": "oro", "escudo": "insignia",
+		"emblema": "estrella", "fajin": "oro", "hombreras": "de piel", "anchura": "ancha"},
+	"Pirata": {"cabeza": "picaro", "casco": "ninguno", "pelo": "melena", "color_pelo": "negro", "marca": "parche",
+		"barba": "bigote", "torso": "picaro", "brazos": "barbaro", "piernas": "mago", "capa": "ninguna",
+		"color_armadura": "granate", "color_botas": "negro", "fajin": "rojo", "escudo": "ninguno", "guantes": "cuero"},
+	"Nigromante": {"cabeza": "mago", "casco": "ninguno", "pelo": "calvo", "tocado": "capucha", "torso": "mago",
+		"brazos": "mago", "piernas": "mago", "capa": "mago", "color_capa": "negro", "color_armadura": "negro",
+		"color_botas": "negro", "ojos": "verde brillante", "emblema": "cráneo", "escudo": "ninguno", "anchura": "delgada",
+		"altura": "alta"},
+	"Guerrera": {"cabeza": "picaro", "casco": "ninguno", "pelo": "trenza", "color_pelo": "rubio", "marca": "pintura de guerra",
+		"torso": "caballero", "brazos": "barbaro", "piernas": "caballero", "color_armadura": "turquesa",
+		"color_capa": "turquesa", "color_escudo": "turquesa", "escudo": "rectangular", "hombreras": "redondas"},
+}
+
+
+## El aspecto predeterminado completo, conservando el nombre.
+static func preset(id: String, current_name := "Viajero") -> Dictionary:
+	var out := defaults()
+	out.merge(PRESETS.get(id, {}), true)
+	out["nombre"] = current_name
+	return clean(out)
 
 
 static func defaults() -> Dictionary:
