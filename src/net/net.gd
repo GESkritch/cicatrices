@@ -927,7 +927,8 @@ func _input_state(move, sprint, block, yaw, hold) -> void:
 
 @rpc("any_peer", "call_remote", "reliable")
 func _ping_request(stamp) -> void:
-	if role != "anfitrion" or not (stamp is int and absf(float(Time.get_ticks_msec() - stamp)) < 10000.0):
+	# La marca es del reloj del invitado: aquí solo se devuelve, no se compara con el nuestro.
+	if role != "anfitrion" or not (stamp is int and stamp >= 0):
 		return
 	var id := multiplayer.get_remote_sender_id()
 	if _id_to_slot.has(id):
