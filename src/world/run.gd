@@ -2299,6 +2299,9 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 		if attacker == boss:
 			arena.parried(victim)
 	if victim == boss:
+		# Herirlo desde la puerta también empieza el combate: no se le puede ir gastando desde fuera.
+		if not sealed and attacker in players and result in ["golpe", "roto", "bloqueado"] and boss.is_alive():
+			_close_boss_gates(attacker.global_position)
 		arena.boss_hit(attacker, result, amount)
 	if weapon_hit:
 		var heavy: bool = not attacker.move.is_empty() or attacker.combo_step >= int(attacker.weapon["combo"]) - 1
@@ -2700,6 +2703,7 @@ func _physics_process(delta: float) -> void:
 		waves.tick(delta)
 	Reactions.tick(self, delta)
 	_revive(delta)
+	_leash_boss()
 	_seal_boss_room()
 	for p in players:
 		if p.is_alive():
@@ -2822,21 +2826,40 @@ func _seal_boss_room() -> void:
 	for p in players:
 		var local: Vector3 = p.global_position - center
 		if p.is_alive() and absf(local.x) < 8.0 and absf(local.z) < 8.0:
-			sealed = true
-			# Los compañeros entran también: nadie se queda fuera.
-			for other in players:
-				var away: Vector3 = other.global_position - center
-				if absf(away.x) >= 8.0 or absf(away.z) >= 8.0:
-					other.global_position = p.global_position
-			fortress.seal(map["boss"], true)
-			arena.start()
-			relay("rejas", [map["boss"]])
-			for each in players:
-				each.abilities.flasks = each.abilities.max_flasks
-			hud.message("Las rejas caen. Aprietas los dientes: tus frascos vuelven a estar llenos.")
-			sfx.play("golpazo")
-			boss_fight.emit()
+			_close_boss_gates(p.global_position)
 			return
+
+
+## Caen las rejas con todos dentro. `at` es donde está quien provocó el combate.
+func _close_boss_gates(at: Vector3) -> void:
+	sealed = true
+	var center := Fortress.center(map["boss"])
+	var inside := _within(at, center, 7.5)
+	for other in players:  # los compañeros entran también: nadie se queda fuera
+		var away: Vector3 = other.global_position - center
+		if absf(away.x) >= 8.0 or absf(away.z) >= 8.0:
+			other.global_position = inside
+			other.reset_physics_interpolation()
+	fortress.seal(map["boss"], true)
+	arena.start()
+	relay("rejas", [map["boss"]])
+	for each in players:
+		each.abilities.flasks = each.abilities.max_flasks
+	hud.message("Las rejas caen. Aprietas los dientes: tus frascos vuelven a estar llenos.")
+	sfx.play("golpazo")
+	boss_fight.emit()
+
+
+static func _within(at: Vector3, center: Vector3, half: float) -> Vector3:
+	return Vector3(clampf(at.x, center.x - half, center.x + half), at.y, clampf(at.z, center.z - half, center.z + half))
+
+
+## El comandante no sale de su sala: si te siguiera fuera, las rejas lo dejarían al otro lado.
+func _leash_boss() -> void:
+	if boss and is_instance_valid(boss) and boss.is_alive():
+		var kept := _within(boss.global_position, Fortress.center(map["boss"]), 8.5)
+		if not kept.is_equal_approx(boss.global_position):
+			boss.global_position = kept
 
 
 func _use_room(p) -> void:
