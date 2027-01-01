@@ -21,7 +21,7 @@ func _ready() -> void:
 	steps = [
 		["Moverte", "Camina con %s %s %s %s y mira con el ratón." % [Keys.label("adelante"), Keys.label("izquierda"),
 			Keys.label("atras"), Keys.label("derecha")], func(): return player.global_position.distance_to(from) > 4.0],
-		["Atacar", "Pega con %s. Con %s das un golpe fuerte." % [Keys.label("atacar"), Keys.label("fuerte")],
+		["Atacar", "Pega con %s; con %s das un golpe fuerte." % [Keys.label("atacar"), Keys.label("fuerte")],
 			func(): return player.state == "ataque"],
 		["Esquivar", "Pulsa %s para rodar fuera de un golpe. Gasta resistencia (la barra verde)." % Keys.label("esquivar"),
 			func(): return player.state == "esquiva"],

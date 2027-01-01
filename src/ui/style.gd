@@ -21,6 +21,7 @@ static func _box(bg: Color, edge: Color, left: int, margin := 14) -> StyleBoxFla
 	box.content_margin_right = margin
 	box.content_margin_top = 4
 	box.content_margin_bottom = 4
+	box.set_corner_radius_all(6)
 	return box
 
 

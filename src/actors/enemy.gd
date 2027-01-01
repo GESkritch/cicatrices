@@ -644,6 +644,8 @@ func _animate(delta: float) -> void:
 
 
 func _show_tags(alive: bool) -> void:
+	if rank() == "comandante" and world and world.sealed:
+		alive = false  # ya sale su nombre en la barra de arriba
 	for tag in tags:
 		if is_instance_valid(tag):  # el sello quita su nombre
 			tag.visible = alive

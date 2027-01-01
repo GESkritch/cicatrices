@@ -27,7 +27,12 @@ func refresh() -> void:
 
 func _draw() -> void:
 	var box := Rect2(Vector2.ZERO, size)
-	draw_rect(box, Color(0.05, 0.045, 0.05, 0.86))
+	var back := StyleBoxFlat.new()
+	back.bg_color = Color(0.19, 0.13, 0.08, 0.93) if active else Color(0.05, 0.045, 0.06, 0.86)
+	back.set_corner_radius_all(8)
+	back.shadow_color = Color(0, 0, 0, 0.5)
+	back.shadow_size = 5
+	draw_style_box(back, box)
 	if active:
 		draw_rect(box.grow(-2), Color(Style.GOLD, 0.2))
 	var color := tint if usable else Color(0.42, 0.4, 0.4)
@@ -47,7 +52,12 @@ func _draw() -> void:
 		if charge > 0.02:
 			draw_colored_polygon(points, Color(0, 0, 0, 0.66))
 	var edge := Style.GOLD if active or urgent else Color(Style.GOLD, 0.34)
-	draw_rect(box, edge, false, 2.5 if active or urgent else 1.0)
+	var frame := StyleBoxFlat.new()
+	frame.draw_center = false
+	frame.border_color = edge
+	frame.set_border_width_all(2 if active or urgent else 1)
+	frame.set_corner_radius_all(8)
+	draw_style_box(frame, box)
 	var font := get_theme_default_font()
 	if wait > 0.0:
 		draw_string_outline(font, Vector2(0, size.y / 2 + 7), str(ceili(wait)), HORIZONTAL_ALIGNMENT_CENTER, size.x, 20, 6, Color.BLACK)

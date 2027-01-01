@@ -2,6 +2,7 @@
 ## tu nivel y compañeros arriba a la izquierda, mapa a la derecha y el enemigo al centro.
 extends CanvasLayer
 
+const Looks = preload("res://src/world/looks.gd")
 const Bar = preload("res://src/ui/bar.gd")
 const Minimap = preload("res://src/ui/minimap.gd")
 const Slot = preload("res://src/ui/slot.gd")
@@ -161,6 +162,9 @@ func _ready() -> void:
 	vignette.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	vignette.modulate.a = 0.0
 	vignette.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var edge := Looks.frame()
+	add_child(edge)
+	edge.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	add_child(vignette)
 	vignette.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_build_belt()
@@ -288,8 +292,7 @@ func _build_center() -> void:
 	offer_box.visible = false
 
 	offer_mini = Style.label("", 14, Style.GOLD, true)
-	_place(offer_mini, Control.PRESET_CENTER_TOP, Rect2(-344, 14, 688, 22))
-	offer_mini.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_place(offer_mini, Control.PRESET_CENTER_LEFT, Rect2(20, -40, 300, 90))
 	offer_mini.visible = false
 
 	toast_box = PanelContainer.new()
@@ -328,7 +331,7 @@ func _build_center() -> void:
 	toast_box.modulate.a = 0.0
 	toast_box.visible = false
 
-	banner_label = _label(Control.PRESET_CENTER, Rect2(-640, -155, 1280, 100), 58, HORIZONTAL_ALIGNMENT_CENTER)
+	banner_label = _label(Control.PRESET_CENTER, Rect2(-640, -215, 1280, 100), 46, HORIZONTAL_ALIGNMENT_CENTER)
 	banner_label.add_theme_font_override("font", Style.serif())
 	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # los consejos largos, en dos líneas
 	banner_label.add_theme_constant_override("outline_size", 14)
@@ -531,15 +534,16 @@ func _offer(run, player) -> void:
 		_calm_at = Time.get_ticks_msec() + 1500
 	var compact := not is_shop and Time.get_ticks_msec() < _calm_at
 	offer_box.visible = not compact
+	# Con un comandante delante, las cartas bajan para no tapar sus barras.
+	offer_box.offset_top = 150.0 if boss_box.visible else 38.0
+	offer_box.offset_bottom = offer_box.offset_top + 166.0
 	offer_mini.visible = compact
 	if compact:
 		var parts: Array = []
 		for i in offer.size():
 			var id := str(offer[i])
 			parts.append("[%s] %s" % [Keys.label("mejora%d" % (i + 1)), Boons.title(id) if Boons.valid(id) else id])
-		offer_mini.text = "Mejora lista:  " + "   ".join(parts)
-		offer_mini.offset_top = 132.0 if boss_box.visible or card.visible else 14.0
-		offer_mini.offset_bottom = offer_mini.offset_top + 22.0
+		offer_mini.text = "Mejora lista\n" + "\n".join(parts)
 	offer_title.text = "MERCADER · ELIGE UN ARTÍCULO" if is_shop else "ELIGE UNA MEJORA"
 	for i in offer_cards.size():
 		var item: BoonCard = offer_cards[i][0]
@@ -702,7 +706,7 @@ func banner(text: String, color: Color) -> void:
 
 func banner_local(text: String, color: Color) -> void:
 	banner_label.text = text
-	banner_label.add_theme_font_size_override("font_size", 58 if text.length() < 34 else 32)
+	banner_label.add_theme_font_size_override("font_size", 46 if text.length() < 34 else 28)
 	banner_label.add_theme_color_override("font_color", color)
 	banner_t = 3.4
 	create_tween().tween_property(banner_label, "modulate:a", 1.0, 0.6)

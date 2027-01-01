@@ -1,6 +1,7 @@
 ## Construye en 3D el mapa generado. Los obstáculos nunca tapan la cruz entre puertas.
 extends Node3D
 
+const Looks = preload("res://src/world/looks.gd")
 const MapGen = preload("res://src/core/map_gen.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
 const Body = preload("res://src/actors/body.gd")
@@ -237,10 +238,18 @@ func _batch_tiles(cell: Vector2i) -> void:
 			multi.transform_format = MultiMesh.TRANSFORM_3D
 			multi.mesh = part[0]
 			multi.instance_count = groups[key].size()
+			var floored := name.begins_with("floor_")
+			if floored:
+				multi.instance_count = 0
+				multi.use_colors = true
+				multi.instance_count = groups[key].size()
 			for i in multi.instance_count:
 				var place: Transform3D = groups[key][i] * (part[1] as Transform3D)
 				place.origin -= mid
 				multi.set_instance_transform(i, place)
+				if floored:  # cada loseta un poco distinta, para que el suelo no sea una mancha plana
+					var tone := 0.84 + 0.16 * fposmod(sin((place.origin.x + mid.x) * 12.9 + (place.origin.z + mid.z) * 78.2) * 43758.5, 1.0)
+					multi.set_instance_color(i, Color(tone * 0.95, tone * 0.96, tone))
 			var node := MultiMeshInstance3D.new()
 			node.multimesh = multi
 			node.position = mid
@@ -270,7 +279,11 @@ func _tile_parts(name: String) -> Array:
 				step = step.get_parent()
 			var mesh := mi.mesh.duplicate() as Mesh
 			for surface in mesh.get_surface_count():
-				mesh.surface_set_material(surface, mi.get_active_material(surface))
+				var mat := mi.get_active_material(surface)
+				if name.begins_with("floor_") and mat is BaseMaterial3D:
+					mat = mat.duplicate()
+					mat.vertex_color_use_as_albedo = true
+				mesh.surface_set_material(surface, mat)
 			parts.append([mesh, place])
 		model.free()
 		_tile_cache[name] = parts
@@ -313,13 +326,14 @@ func _torch(cell: Vector2i, pos: Vector3, yaw: float) -> void:
 	var light := OmniLight3D.new()
 	light.position = pos + Vector3(0, 0.8, 0) + Vector3(0, 0, 0.7).rotated(Vector3.UP, yaw)
 	light.light_color = torch_color
-	light.light_energy = 1.3
+	light.light_energy = 1.7
 	light.omni_range = 9.0
 	light.visible = false
 	add_child(light)
 	if not lights.has(cell):
 		lights[cell] = []
 	lights[cell].append(light)
+	Looks.flame(self, pos + Vector3(0, 0.62, 0) + Vector3(0, 0, 0.42).rotated(Vector3.UP, yaw), torch_color, FAR)
 
 
 ## El suelo de la zona: arena, agua, nieve... una capa fina sobre las losas.
@@ -375,6 +389,7 @@ func light_around(cell: Vector2i) -> void:
 func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: Array) -> void:
 	var c := center(cell)
 	var type: String = room["type"]
+	Looks.edges(self, c, SIZE).visibility_range_end = FAR + SIZE * 0.35
 	var floor_piece: String = {"patio": "floor_dirt_large", "almacen": "floor_wood_large", "cuartel": "floor_wood_large",
 		"murallas": "floor_dirt_large"}.get(type, "floor_tile_large")
 	# `floor_dirt_large` sube hasta 0,109 m (las losetas y la madera acaban en 0,05 m): bajarlo evita

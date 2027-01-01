@@ -26,6 +26,7 @@ const WOUND_LESSONS := {
 const NO_CAPTAIN := ["portabrasas", "alimana", "mimico"]
 const PLACES := ["Umbral Pálido", "Torre de la Vigilia", "Bastión Hundido", "Alcázar de Sal", "La Campana Rota", "Fuerte Insomne"]
 
+static var _writing := -1  # tarea que está escribiendo en disco
 var path := PATH
 var data: Dictionary = {}
 
@@ -48,10 +49,12 @@ func level() -> int:
 
 
 func exists() -> bool:
+	flush()
 	return FileAccess.file_exists(path)
 
 
 func load_file() -> bool:
+	flush()
 	if not exists():
 		return false
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -163,16 +166,33 @@ func _valid(d) -> bool:
 
 
 ## Escribe primero en un temporal para no perder la partida si se cierra a medias.
-func save() -> void:
+## Con `later` la escritura va aparte: en Windows puede tardar y congelaba la partida del anfitrión.
+func save(later := false) -> void:
 	if path == "":
 		return
-	var file := FileAccess.open(path + ".tmp", FileAccess.WRITE)
+	flush()  # nunca dos escrituras a la vez
+	var text := JSON.stringify(data, "\t")
+	if later:
+		_writing = WorkerThreadPool.add_task(_write.bind(path, text))
+	else:
+		_write(path, text)
+
+
+## Espera a que termine la escritura pendiente.
+static func flush() -> void:
+	if _writing >= 0:
+		WorkerThreadPool.wait_for_task_completion(_writing)
+		_writing = -1
+
+
+static func _write(to: String, text: String) -> void:
+	var file := FileAccess.open(to + ".tmp", FileAccess.WRITE)
 	if not file:
 		push_error("No se pudo guardar la crónica")
 		return
-	file.store_string(JSON.stringify(data, "\t"))
+	file.store_string(text)
 	file.close()
-	DirAccess.rename_absolute(path + ".tmp", path)
+	DirAccess.rename_absolute(to + ".tmp", to)
 
 
 func log_event(text: String) -> void:

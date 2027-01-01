@@ -1,6 +1,7 @@
 ## Menús, pausa y paso de una pantalla a otra.
 extends Node
 
+const Looks = preload("res://src/world/looks.gd")
 const Reactions = preload("res://src/core/reactions.gd")
 const Run = preload("res://src/world/run.gd")
 const Portal = preload("res://src/world/portal.gd")
@@ -168,6 +169,7 @@ func _decorate() -> void:
 		fire.position = Vector3(side, 1.5, -0.4)
 		backdrop.add_child(fire)
 		braziers.append(fire)
+		Looks.flame(backdrop, Vector3(side, 1.2, -0.6), Color(1.0, 0.55, 0.15), 100.0)
 	backdrop.add_child(_sparks(Vector3(0, 0.0, 0), 4.0, 40, 0.5))
 
 

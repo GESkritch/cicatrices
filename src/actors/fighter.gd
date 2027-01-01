@@ -2,6 +2,7 @@
 ## El jugador y los enemigos solo deciden "qué quiero hacer" en think().
 extends CharacterBody3D
 
+const Looks = preload("res://src/world/looks.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 const Moves = preload("res://src/core/moves.gd")
 const NetTables = preload("res://src/core/net_tables.gd")
@@ -117,6 +118,7 @@ func set_look(look: Dictionary) -> void:
 	model = _make_model(look)
 	add_child(model)
 	model.setup(look)
+	Looks.shadow(self)
 	equip(weapon_id)
 
 

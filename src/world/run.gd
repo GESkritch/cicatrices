@@ -446,7 +446,7 @@ func store() -> void:
 		"sala": var_to_str(room if map["rooms"].has(room) else map["start"]),
 		"vivos": _alive_state(), "pactos": pacts.duplicate(), "eventos": events.state(),
 		"estadisticas": player.stats.duplicate(), "elemento": player.base_element}
-	chronicle.save()
+	chronicle.save(true)
 	if profile:
 		profile.save()
 
@@ -498,6 +498,11 @@ func _environment() -> void:
 	e.ambient_light_color = theme["ambiente"] if grim else Color(0.48, 0.52, 0.72)
 	e.ambient_light_energy = 0.32 if grim else 0.55
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	if not grim:  # un punto más de contraste y color; el fondo toma el tono de la zona
+		e.background_color = (theme["niebla"] * 0.22).lerp(Color(0.04, 0.04, 0.1), 0.5)
+		e.adjustment_enabled = true
+		e.adjustment_saturation = 1.1
+		e.adjustment_contrast = 1.07
 	if grim:  # apagado y contrastado; los avisos rojos siguen destacando
 		e.tonemap_exposure = 0.68
 		e.adjustment_enabled = true
@@ -1671,7 +1676,6 @@ func _take_ember(p) -> void:
 	hud.message("%s recupera la brasa perdida: elige una mejora." % p.display_name)
 	sfx.play("desvio")
 	store()
-	chronicle.save()
 
 
 func _drop_ember() -> void:
@@ -2166,6 +2170,7 @@ func hitstop(msec: int) -> void:
 
 func _exit_tree() -> void:
 	Engine.time_scale = 1.0
+	Chronicle.flush()
 
 
 ## La Furia sube al golpear, al aguantar y sobre todo al desviar.
@@ -2262,7 +2267,7 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 			victim.model._scars([attacker.weapon_id])
 			relay("cicatriz", [victim.net_id, attacker.weapon_id])
 			hud.message("%s queda marcado: lo recordará." % victim.display_name)
-			chronicle.save()
+			chronicle.save(true)
 
 
 ## La racha de golpes y la esquiva en el último instante.

@@ -90,6 +90,7 @@ var roots_t := 1.0  # Raíces
 
 func _ready() -> void:
 	super()
+	Looks.ring(self)
 	team = 0
 	display_name = str(hero.get("nombre", "Tú"))
 	max_hp = 120.0

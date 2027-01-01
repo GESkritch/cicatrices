@@ -2,6 +2,7 @@
 ## Solo dibuja; no decide nada del combate.
 extends Node3D
 
+const Looks = preload("res://src/world/looks.gd")
 const Body = preload("res://src/actors/body.gd")
 const HeroModel = preload("res://src/actors/hero_model.gd")
 const DIR := "res://assets/kaykit/personajes/"
@@ -221,6 +222,7 @@ func setup(look: Dictionary) -> void:
 	if look.get("comandante", false) and not look.get("sin_corona", false):
 		_crown()
 	_scars(look.get("cicatrices", []))
+	Looks.outline(self)
 	_gear(look.get("cuerpo", ""))
 	play("Idle")
 
@@ -522,6 +524,9 @@ func equip(id: String, player_shield: bool) -> void:
 				shield = load(DIR + "shield_round.gltf").instantiate() if hero.is_empty() else HeroModel.shield(hero)
 				if shield:
 					off_hand.add_child(shield)
+	Looks.outline(weapon_node)
+	if shield:
+		Looks.outline(shield)
 
 
 func _fist(parent: Node3D, metal: Material) -> void:
