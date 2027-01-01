@@ -257,8 +257,13 @@ func _roll(salt: float) -> float:
 ## Si saben que esquivas o desvías antes de tiempo, a veces aguantan el golpe.
 func feint() -> float:
 	var known := lore()
-	if not (known.get("esquivador", false) or known.get("desviador", false)):
+	var early: bool = known.get("debil_rodando", false)
+	if target_fighter():
+		early = early or bool(_style_of(target_fighter()).get("debil_rodando", false))
+	if not (early or known.get("esquivador", false) or known.get("desviador", false)):
 		return 0.0
+	if early:
+		return maxf(_roll(0.618) - 0.35, 0.0) * 0.6
 	return maxf(_roll(0.618) - 0.5, 0.0) * 0.6 * float(known["k"])
 
 
@@ -377,7 +382,7 @@ func element_mult(element: String) -> float:
 	if element_immune(element):
 		out = 0.85
 	elif WEAK_TO.get(kind(), "") == element or (affix("acorazado") and element == "rayo"):
-		out = 1.35
+		out = 1.25
 	return out
 
 
@@ -398,7 +403,7 @@ func incoming_mult(attacker, used: String) -> float:
 			or (weak == "teme_espada" and used == "espada") or (weak == "espalda" and behind) \
 			or (weak == "teme_hacha" and used == "hacha") or (weak == "teme_dagas" and used == "dagas") \
 			or (weak == "teme_habilidad" and used == "habilidad") or (weak == "teme_disparo" and used in ["ballesta", "baculo"]):
-		mult *= 1.8 if weak == "espalda" else 1.5
+		mult *= 1.55 if weak == "espalda" else 1.35
 		world.discover(self, "sabe_debilidad", "¡Punto débil!")
 	return mult
 
@@ -773,12 +778,26 @@ func _react(t, dist: float) -> void:
 			dodge += float(lesson[1]) * float(known["k"])
 	if known.get("elemento", "") != "" and known.get("elemento", "") == str(t.get("base_element")):
 		dodge += 0.2 * float(known["k"])  # no quieren que tu elemento los toque
+	var style := _style_of(t)
+	if style["combo"] == "entero" and t.combo_step >= 1:
+		dodge += 0.35 * float(style["k"])  # esperan a que cierres el combo y se apartan
+	if style["rango"] == "cerca":
+		block += 0.2 * float(style["k"])
 	if roll < dodge:
+		if style["combo"] == "entero":
+			cooldown = minf(cooldown, 0.35)  # y devuelven el golpe
 		if try_dodge(global_transform.basis.x * (1.0 if rng.randf() < 0.5 else -1.0) - forward()) and studied:
 			cooldown = minf(cooldown, 0.35)  # conocen tu arma: esquivan y devuelven
 	elif roll < dodge + block and state == "libre":
 		block_hold = 0.7
 		set_block(true)
+
+
+## Lo que saben de la manera de pelear de quien tienen delante.
+func _style_of(t) -> Dictionary:
+	if t and t.team == 0 and world and world.has_method("style_of"):
+		return world.style_of(t)
+	return {"lado": "", "combo": "", "rango": "", "debil_rodando": false, "debil_cansado": false, "debil_espalda": false, "k": 0.0}
 
 
 ## La forma de pelear contra tu arma de siempre: [qué cambian, cuánto], o vacío.
@@ -811,6 +830,27 @@ func _decide(to: Vector3, dist: float, delta: float) -> void:
 		var lesson := _counter(prey)
 		if not lesson.is_empty() and lesson[0] == "distancia":
 			ideal *= 1.0 + float(lesson[1]) * float(lore()["k"])  # se acercan o se alejan según tu arma
+	var habit := _style_of(prey)
+	if habit["rango"] == "lejos":
+		ideal *= 1.0 - 0.3 * float(habit["k"])  # no te dejan respirar
+	elif habit["rango"] == "cerca":
+		ideal *= 1.0 + 0.35 * float(habit["k"])  # te esperan a un paso más
+	if habit["combo"] == "corto":
+		aggression *= 1.0 + 0.3 * float(habit["k"])  # si picas y sales, te persiguen
+	var winded := false
+	var flank := Vector3.ZERO
+	if prey and prey.team == 0:
+		var known_you := _style_of(prey)
+		winded = known_you.get("debil_cansado", false) and prey.st < prey.max_st * 0.35
+		if winded:
+			aggression *= 1.6
+			cooldown = minf(cooldown, 0.5)
+		if known_you.get("debil_espalda", false):
+			var behind: Vector3 = -prey.forward()
+			flank = (prey.global_position + behind * reach * 0.7 - global_position)
+			flank.y = 0
+			# solo si todavía te tienen de frente
+			flank = flank.normalized() if prey.forward().dot(-to.normalized()) > 0.2 and to.length() < 7.0 else Vector3.ZERO
 	var dir := to.normalized()
 	var side := dir.cross(Vector3.UP) * strafe
 	if strafe_t <= 0.0:
@@ -820,7 +860,13 @@ func _decide(to: Vector3, dist: float, delta: float) -> void:
 		if dist <= reach * 0.95 and forward().dot(dir) > 0.85:
 			block_hold = 0.0
 			blocking = false
+			var style := _style_of(prey)
+			if style["lado"] in ["izq", "der"]:  # apuntan hacia donde sueles rodar
+				var left := Vector3.UP.cross(-dir)
+				face(dir + left * (1.0 if style["lado"] == "izq" else -1.0) * 0.4 * float(style["k"]))
 			try_attack()
+			if style["lado"] == "atras":
+				knock += dir * 4.0 * float(style["k"])  # dan un paso más para alcanzarte
 			queued = int(weapon["combo"]) > 1 and rng.randf() < 0.3 * aggression
 			cooldown = rng.randf_range(1.0, 2.3) / aggression
 		else:
@@ -831,6 +877,8 @@ func _decide(to: Vector3, dist: float, delta: float) -> void:
 		wish = -dir * 0.6 + side * 0.4
 	else:
 		wish = side * 0.45
+	if flank != Vector3.ZERO and cooldown > 0.25:
+		wish = flank * 0.9  # mientras recuperan, buscan tu espalda
 	# Si choca con un obstáculo, rodea por un lado.
 	if wish.length() > 0.3 and global_position.distance_to(last_pos) < 0.012:
 		stuck_t += delta

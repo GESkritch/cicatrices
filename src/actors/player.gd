@@ -16,6 +16,10 @@ const NAME_COLORS := [Color(0.55, 0.85, 1.0), Color(0.6, 1.0, 0.6), Color(1.0, 0
 const ELEMENT_COLORS := {"fuego": Color(1.0, 0.45, 0.1), "hielo": Color(0.5, 0.85, 1.0), "rayo": Color(0.95, 0.9, 0.35),
 	"veneno": Color(0.45, 0.95, 0.25)}
 
+var riposte_t := 0.0  # acabas de parar un golpe
+var step_t := 0.0  # acabas de esquivar
+var frenzy := 0
+var frenzy_t := 0.0
 var cam_yaw := 0.0
 var cam_pitch := -0.48
 var rig: Node3D
@@ -33,6 +37,7 @@ var shake := 0.0  # temblor de cámara en los golpes pesados
 var target  # enemigo fijado (o null)
 var abilities := Abilities.new()
 var boons: Array = []  # mejoras elegidas en este asalto
+const WEAPON_SCALE := 0.9  # balance: las armas pegaban de más
 var premium := 0  # elecciones en espera que vienen con rareza asegurada
 var offer: Array = []  # tres mejoras (o artículos "$x" del mercader) esperando elección
 var pending := 0  # ofertas en cola
@@ -306,6 +311,10 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 	if boons.has("voluntad") and hp < max_hp * 0.3:
 		amount *= 0.6
 	var result := super(attacker, amount, opts)
+	if result in ["golpe", "roto"]:
+		frenzy = 0
+	elif result in ["bloqueado", "desvio"]:
+		riposte_t = 3.0
 	if result == "golpe" and state == "aturdido":
 		poise_t = POISE  # tras un golpe, un momento sin volver a aturdirte: da para escapar
 	if boons.has("venganza") and result in ["golpe", "roto"]:
@@ -319,6 +328,7 @@ func _unflinching(_amount: float) -> bool:
 
 ## Las mejoras, la maestría y el elemento cambian lo que pega cada golpe del arma.
 func outgoing(other, amount: float) -> float:
+	amount *= WEAPON_SCALE * _gift_power(other)
 	if boons.has("cazador") and other.team != 0 and other.is_named():
 		amount *= 1.25
 	if boons.has("sangre_fria") and hp < max_hp * 0.5:
@@ -342,14 +352,89 @@ func outgoing(other, amount: float) -> float:
 	if boons.has("critico") and randf() < 0.15:
 		amount *= 2.0
 		world.float_text(other.global_position + Vector3(0, 2.8, 0), "¡Crítico!", Color(1.0, 0.85, 0.3))
-	amount *= 1.0 + 0.04 * Weapons.mastery_rank(int(mastery.get(weapon_id, 0)))
+	amount *= 1.0 + 0.025 * Weapons.mastery_rank(int(mastery.get(weapon_id, 0)))
 	if element != "" and other.has_method("element_mult"):
 		amount *= other.element_mult(element)
 	return amount
 
 
+## Lo que cada arma tiene de suyo, al calcular el daño.
+func _gift_power(other) -> float:
+	var away: float = global_position.distance_to(other.global_position)
+	match weapon_id:
+		"espada":
+			if riposte_t > 0.0:
+				return 1.7
+		"lanza":
+			if away >= float(weapon["alcance"]) * 0.65:
+				return 1.35
+		"dagas":
+			return 1.0 + 0.04 * frenzy
+		"mandoble":
+			if not move.is_empty() or combo_step >= int(weapon["combo"]) - 1:
+				return 1.2
+		"hacha":
+			return 1.0 + 0.5 * (1.0 - clampf(other.hp / other.max_hp, 0.0, 1.0))
+		"ballesta":
+			return 1.0 + 0.5 * clampf((away - 3.0) / 9.0, 0.0, 1.0)
+		"estoque":
+			if riposte_t > 0.0:
+				return 2.5
+		"sable":
+			if step_t > 0.0:
+				return 1.7
+	return 1.0
+
+
+## Lo que cada arma provoca al acertar.
+func _gift_hit(foe, amount: float) -> void:
+	var big: bool = not move.is_empty() or combo_step >= int(weapon["combo"]) - 1
+	var champion: bool = world.is_champion(foe)
+	match weapon_id:
+		"espada":
+			if riposte_t > 0.0:
+				riposte_t = 0.0
+				foe.stun(1.0)
+				world.float_text(foe.global_position + Vector3(0, 2.8, 0), "¡Escudazo!", Color(0.85, 0.9, 1.0))
+		"estoque":
+			riposte_t = 0.0
+		"sable":
+			step_t = 0.0
+		"martillo":
+			var daze: int = int(foe.get_meta("mareo", 0)) + (2 if not move.is_empty() else 1)
+			if daze >= (6 if champion else 3):
+				daze = 0
+				foe.stun(2.0)
+				world.float_text(foe.global_position + Vector3(0, 2.8, 0), "¡Aturdido!", Color(1.0, 0.85, 0.3))
+			foe.set_meta("mareo", daze)
+		"dagas":
+			frenzy = mini(frenzy + 1, 10)
+			frenzy_t = 3.0
+		"mandoble":
+			if big and not champion:
+				foe.stun(0.9)
+		"guadana":
+			if not foe.is_alive():
+				heal(10.0)
+		"mayal":
+			for f in world.fighters:
+				if f != foe and f.team != team and f.is_alive() and f.global_position.distance_to(foe.global_position) < 3.0:
+					world.beam(foe.global_position + Vector3(0, 1.0, 0), f.global_position + Vector3(0, 1.0, 0), Color(0.75, 0.75, 0.8))
+					world.strike_one(self, f, amount * 0.35, 2.0)
+					break
+		"guanteletes":
+			st = minf(max_st, st + 3.0)
+			if big and not champion:
+				foe.stun(0.7)
+		"alabarda":
+			foe.slow_t = maxf(foe.slow_t, 1.5)
+		"baculo":
+			foe.burn((5.0 + 0.4 * world.level) * damage_bonus(), 3.0, self)
+
+
 ## Un golpe de arma que acierta: mejoras de golpe y el elemento de tus armas.
 func on_weapon_hit(foe, amount: float) -> void:
+	_gift_hit(foe, amount)
 	if boons.has("descanso"):
 		st = minf(max_st, st + 6.0)
 	var power := damage_bonus()
@@ -407,6 +492,11 @@ func _chain(from_foe, amount: float, jumps: int) -> void:
 
 func _boon_timers(delta: float) -> void:
 	sombra_t = maxf(sombra_t - delta, 0.0)
+	riposte_t = maxf(riposte_t - delta, 0.0)
+	step_t = 1.2 if state == "esquiva" else maxf(step_t - delta, 0.0)
+	frenzy_t = maxf(frenzy_t - delta, 0.0)
+	if frenzy_t <= 0.0:
+		frenzy = 0
 	venganza_t = maxf(venganza_t - delta, 0.0)
 	relevo_t = maxf(relevo_t - delta, 0.0)
 	if element_t > 0.0:

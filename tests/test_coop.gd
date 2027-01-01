@@ -3,6 +3,7 @@ extends SceneTree
 
 const PORT := 24599
 
+var set_up := false
 var main
 var frames := 0
 var started := 0
@@ -71,7 +72,8 @@ func _physics_process(_delta: float) -> bool:
 	var run = main.run
 	if not run or not run.ready_done:
 		return false
-	if not foe:
+	if not set_up:
+		set_up = true
 		_check(run.players.size() == 3, "no hay tres jugadores")
 		for p in run.players:
 			p.max_hp = 100000.0

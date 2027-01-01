@@ -12,7 +12,7 @@ const PATH := "user://perfil.json"
 ## id: [nombre, qué hace cada rango, rangos, precio del primero, dibujo]
 const UPGRADES := {
 	"vigor": ["Vigor", "+12 de vida máxima", 10, 70, "corazon"],
-	"filo": ["Filo templado", "+5% de daño", 8, 90, "filo"],
+	"filo": ["Filo templado", "+3% de daño", 8, 90, "filo"],
 	"coraza": ["Coraza", "-3% de daño recibido", 6, 80, "manto"],
 	"aguante": ["Aguante", "+7% de resistencia y recuperación", 6, 60, "aliento"],
 	"furia": ["Sed de batalla", "+10% de Furia ganada", 5, 80, "ira"],
@@ -248,7 +248,7 @@ static func apply(p, profile: Dictionary) -> void:
 	p.max_st += 7.0 * forge.get("aguante", 0)
 	p.st = p.max_st
 	p.st_regen *= 1.0 + 0.07 * forge.get("aguante", 0)
-	p.damage_mult += 0.05 * forge.get("filo", 0)
+	p.damage_mult += 0.03 * forge.get("filo", 0)
 	p.armor = 1.0 - 0.03 * forge.get("coraza", 0)
 	p.fury_mult *= 1.0 + 0.10 * forge.get("furia", 0)
 	p.abilities.max_flasks += int(forge.get("frascos", 0))

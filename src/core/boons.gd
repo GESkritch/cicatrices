@@ -67,7 +67,64 @@ const DATA := {
 	"suerte": ["Buena estrella", "Los cofres y jarrones dan el doble de ceniza", 4],
 	"relevo": ["Maestro de armas", "Cambiar de arma da +30% de daño durante 4 s", 4],
 	"ceniza_viva": ["Ceniza viva", "Quien muere a tus manos estalla", 6],
+	# una por habilidad equipada; nivel 0 para que no salgan en los avisos de novedades
+	"hab_onda_poder": ["Rompefilas potenciado", "Pega un 30% más", 0],
+	"hab_onda_prisa": ["Rompefilas ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_remate_poder": ["Remate potenciado", "El remate te cura mucho más", 0],
+	"hab_remate_prisa": ["Remate ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_embate_poder": ["Carga del cuervo potenciado", "Pega un 30% más", 0],
+	"hab_embate_prisa": ["Carga del cuervo ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_saeta_poder": ["Saeta espectral potenciado", "Pega un 30% más", 0],
+	"hab_saeta_prisa": ["Saeta espectral ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_manto_poder": ["Manto de ceniza potenciado", "El escudo aguanta mucho más", 0],
+	"hab_manto_prisa": ["Manto de ceniza ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_gancho_poder": ["Gancho de hierro potenciado", "Pega un 30% más", 0],
+	"hab_gancho_prisa": ["Gancho de hierro ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_filo_fuego_poder": ["Filo ígneo potenciado", "El filo dura 7 segundos más", 0],
+	"hab_filo_fuego_prisa": ["Filo ígneo ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_filo_hielo_poder": ["Filo de escarcha potenciado", "El filo dura 7 segundos más", 0],
+	"hab_filo_hielo_prisa": ["Filo de escarcha ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_filo_rayo_poder": ["Filo de tormenta potenciado", "El filo dura 7 segundos más", 0],
+	"hab_filo_rayo_prisa": ["Filo de tormenta ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_filo_veneno_poder": ["Filo venenoso potenciado", "El filo dura 7 segundos más", 0],
+	"hab_filo_veneno_prisa": ["Filo venenoso ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_torbellino_poder": ["Torbellino potenciado", "Pega un 30% más", 0],
+	"hab_torbellino_prisa": ["Torbellino ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_grito_poder": ["Grito de guerra potenciado", "El grito dura 4 segundos más", 0],
+	"hab_grito_prisa": ["Grito de guerra ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_llamarada_poder": ["Llamarada potenciado", "Pega un 30% más", 0],
+	"hab_llamarada_prisa": ["Llamarada ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_sombra_poder": ["Paso sombrío potenciado", "Pega un 30% más", 0],
+	"hab_sombra_prisa": ["Paso sombrío ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_escarcha_poder": ["Nova de escarcha potenciado", "Congela bastante más tiempo", 0],
+	"hab_escarcha_prisa": ["Nova de escarcha ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_meteoro_poder": ["Meteoro potenciado", "Pega un 30% más", 0],
+	"hab_meteoro_prisa": ["Meteoro ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_cuervos_poder": ["Bandada de cuervos potenciado", "Los cuervos se quedan 4 segundos más", 0],
+	"hab_cuervos_prisa": ["Bandada de cuervos ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_salto_poder": ["Salto del verdugo potenciado", "Pega un 30% más", 0],
+	"hab_salto_prisa": ["Salto del verdugo ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_rayo_poder": ["Cadena de rayos potenciado", "Pega un 30% más", 0],
+	"hab_rayo_prisa": ["Cadena de rayos ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_sed_poder": ["Sed voraz potenciado", "Dura 4 segundos más", 0],
+	"hab_sed_prisa": ["Sed voraz ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	"hab_juicio_poder": ["Juicio de ceniza potenciado", "Pega un 30% más", 0],
+	"hab_juicio_prisa": ["Juicio de ceniza ágil", "Se recarga un 30% antes y cuesta un 20% menos", 0],
+	# generales
+	"armadura_viva": ["Armadura viva", "+15 de vida máxima y recibes un 6% menos", 1],
+	"frenesi": ["Frenesí", "Atacas un 8% más rápido y te mueves un 5% más", 1],
+	"sanguijuela": ["Sanguijuela", "Recuperas 2 de vida al acertar y +10 de vida máxima", 1],
+	"fondo": ["Buen fondo", "+25 de resistencia y vuelve un 15% antes", 1],
+	"cazatesoros": ["Cazatesoros", "+15% de ceniza y +8% de daño", 1],
+	"mole": ["Mole", "+10% de alcance y +8% de daño", 2],
+	"verdugo_paciente": ["Mano pesada", "Golpes fuertes +20% y la Furia se llena un 20% antes", 2],
+	"estratega": ["Estratega", "Las habilidades se recargan un 15% antes y cuestan un 8% menos", 2],
+	"boticario": ["Boticario", "Un frasco más y curan un 10% más", 2],
+	"berserker": ["Sangre hirviente", "+25% de daño, pero 15 de vida máxima menos", 3],
 }
+## Estas solo tienen sentido con su habilidad puesta.
+const NEEDS := {"replica": "onda", "saetas": "saeta", "remate_fuego": "remate", "carga_doble": "embate", "grito_vital": "grito",
+	"manto_volatil": "manto", "lluvia": "meteoro"}
 const REPEATABLE := ["filo", "corazon", "sangre", "piel", "furor", "remachador"]
 
 
@@ -101,11 +158,23 @@ static func text(raw: String) -> String:
 	return out if rank(raw) == 0 else "%s. %s" % [out, RARITY[rank(raw)][1]]
 
 
+## ¿Sirve de algo con lo que lleva puesto? Sin habilidades indicadas, todo vale.
+static func fits(id: String, slots: Array, owned := []) -> bool:
+	if slots.is_empty():
+		return true
+	var needed: String = NEEDS.get(id, "")
+	if id.begins_with("hab_"):
+		needed = id.trim_prefix("hab_").trim_suffix("_poder").trim_suffix("_prisa")
+	if id == "manto_volatil" and "guardian" in owned:
+		return true
+	return needed == "" or needed in slots
+
+
 ## Tres opciones distintas; la misma semilla y momento dan las mismas.
 ## `best`: rareza mínima (los premios difíciles la traen asegurada).
-static func offer(seed_text: String, number: int, player_id: String, owned: Array, level := 1, best := 0) -> Array:
+static func offer(seed_text: String, number: int, player_id: String, owned: Array, level := 1, best := 0, slots := []) -> Array:
 	var rng := SeedUtil.rng(seed_text, "mejora %d %s" % [number, player_id])
-	var pool: Array = DATA.keys().filter(func(id): return DATA[id][2] <= level and (id in REPEATABLE or not id in owned))
+	var pool: Array = DATA.keys().filter(func(id): return DATA[id][2] <= level and (id in REPEATABLE or not id in owned) and fits(id, slots, owned))
 	var out: Array = []
 	while out.size() < 3 and not pool.is_empty():
 		out.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
@@ -127,7 +196,44 @@ static func apply(p, raw: String) -> void:
 		p.max_hp += extra[4]
 		p.heal(extra[4])
 	p.boons.append(id)
+	if id.begins_with("hab_") and id.ends_with("_prisa"):
+		p.abilities.quick[id.trim_prefix("hab_").trim_suffix("_prisa")] = true
 	match id:
+		"armadura_viva":
+			p.max_hp += 15.0
+			p.heal(15.0)
+			p.armor *= 0.94
+		"frenesi":
+			p.attack_speed = minf(p.attack_speed * 1.08, 1.6)
+			p.base_speed *= 1.05
+		"sanguijuela":
+			p.lifesteal += 2.0
+			p.max_hp += 10.0
+			p.heal(10.0)
+		"fondo":
+			p.max_st += 25.0
+			p.st += 25.0
+			p.st_regen *= 1.15
+		"cazatesoros":
+			p.ash_mult += 0.15
+			p.damage_mult += 0.08
+		"mole":
+			p.reach_mult *= 1.1
+			p.damage_mult += 0.08
+		"verdugo_paciente":
+			p.finisher_mult += 0.2
+			p.fury_mult *= 1.2
+		"estratega":
+			p.abilities.cooldown_mult *= 0.85
+			p.abilities.cost_mult *= 0.92
+		"boticario":
+			p.abilities.max_flasks += 1
+			p.abilities.flasks += 1
+			p.abilities.flask_heal += 0.1
+		"berserker":
+			p.damage_mult += 0.25
+			p.max_hp = maxf(p.max_hp - 15.0, 40.0)
+			p.hp = minf(p.hp, p.max_hp)
 		"filo":
 			p.damage_mult += 0.15
 		"corazon":

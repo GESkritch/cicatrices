@@ -563,8 +563,12 @@ func _offer(run, player) -> void:
 				text.add_theme_color_override("font_color", Style.BONE if can else Color(0.55, 0.53, 0.5))
 				item.queue_redraw()
 		elif Boons.valid(raw):
-			if dirty or item.price != -1 or not item.affordable or item.id != Boons.base(raw):
+			var shown_id: String = text.get_meta("raw", "")
+			text.set_meta("raw", raw)
+			if dirty or item.price != -1 or not item.affordable or shown_id != raw:
 				item.id = Boons.base(raw)
+				if item.id.begins_with("hab_"):  # el dibujo de su habilidad
+					item.id = item.id.trim_prefix("hab_").trim_suffix("_poder").trim_suffix("_prisa")
 				item.price = -1
 				item.affordable = true
 				text.text = "%s\n%s" % [Boons.title(raw), Boons.text(raw)]

@@ -1,21 +1,33 @@
 ## Las seis formas de un comandante. Cada nivel trae la siguiente: a media vida se transforma
-## y añade un ataque propio; desde el nivel 7 alterna además con el de otra forma.
+## y usa más seguido su ataque propio. Desde el nivel 7 vuelven las mismas seis, más fuertes.
 extends RefCounted
 
+## Cada comandante es distinto: sus propios ataques (ninguno se repite), su arma, su vida, su daño,
+## su velocidad, cuánto avisa y una maña que solo tiene él.
 const FORMS := [
 	{"titulo": "Señor de las Brasas", "color": Color(1.0, 0.42, 0.08), "tamano": 1.15, "velocidad": 1.1,
-		"aviso": "Arde el suelo a su alrededor: métete entre los círculos."},
+		"ataques": ["barrido", "cruz"], "arma": "mandoble", "vida": 1.0, "dano": 1.0, "paso": 1.0, "calma": 1.0,
+		"aviso": "Arde el suelo a su alrededor y deja fuego por donde pisa."},
 	{"titulo": "Heraldo del Hielo", "color": Color(0.45, 0.75, 1.0), "tamano": 1.15, "velocidad": 1.05,
-		"aviso": "Manda hileras de escarcha que te frenan: sal de lado."},
+		"ataques": ["ola", "marca"], "arma": "lanza", "vida": 1.2, "dano": 0.9, "paso": 0.82, "calma": 1.1,
+		"aviso": "Su escarcha te frena si te acercas: entra, pega y sal."},
 	{"titulo": "Voz de la Tormenta", "color": Color(0.75, 0.6, 1.0), "tamano": 1.12, "velocidad": 1.2,
-		"aviso": "Caen rayos seguidos que aturden: no te quedes quieto."},
+		"ataques": ["tormenta"], "arma": "estoque", "vida": 0.8, "dano": 0.9, "paso": 1.32, "calma": 0.9,
+		"aviso": "Se envuelve en estática: rompe el escudo antes de poder herirlo."},
 	{"titulo": "el Portapeste", "color": Color(0.45, 0.95, 0.25), "tamano": 1.2, "velocidad": 1.05,
-		"aviso": "Deja charcos de veneno: cuida dónde pisas."},
+		"ataques": ["lluvia", "vortice"], "arma": "mayal", "vida": 1.3, "dano": 0.85, "paso": 0.9, "calma": 1.05,
+		"aviso": "Se cura mientras no lo golpeas: no le des tregua."},
 	{"titulo": "la Sombra", "color": Color(0.65, 0.2, 0.9), "tamano": 1.05, "velocidad": 1.3,
-		"aviso": "Desaparece y sale a tu espalda: aléjate del círculo."},
+		"ataques": ["embestida", "salto"], "arma": "sable", "vida": 0.72, "dano": 1.25, "paso": 1.45, "calma": 0.85,
+		"aviso": "Frágil y veloz: esquiva tus golpes, espera a que falle el suyo."},
 	{"titulo": "el Coloso", "color": Color(0.95, 0.75, 0.3), "tamano": 1.45, "velocidad": 0.92,
-		"aviso": "Crece y hace temblar la tierra en anillos: esquiva hacia él."},
+		"ataques": ["mazazos"], "arma": "martillo", "vida": 1.6, "dano": 1.3, "paso": 0.7, "calma": 1.25,
+		"aviso": "Su coraza frena los golpes: castígalo justo después de que ataque."},
 ]
+
+
+static func of(level: int) -> Dictionary:
+	return FORMS[index(level)]
 
 
 static func index(level: int) -> int:

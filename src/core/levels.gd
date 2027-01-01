@@ -20,6 +20,8 @@ const THEMES := [
 	{"nombre": "El Trono de Ceniza", "niebla": Color(0.09, 0.07, 0.14), "ambiente": Color(0.55, 0.52, 0.7), "antorcha": Color(0.75, 0.6, 1.0), "luna": Color(0.82, 0.8, 1.0)},
 ]
 
+const BossForms = preload("res://src/actors/boss_forms.gd")
+
 ## Ataques del comandante y desde qué nivel los conoce. "marca" solo sale con compañeros.
 const BOSS_ATTACKS := {"barrido": 1, "salto": 1, "embestida": 2, "lluvia": 3, "ola": 5, "mazazos": 7,
 	"cruz": 11, "tormenta": 16, "vortice": 21}
@@ -39,19 +41,19 @@ static func settled(level: int) -> float:
 
 ## Descuento de vida y de golpes a los enemigos mientras se aprende.
 static func early_hp(level: int) -> float:
-	return lerpf(0.92, 1.0, settled(level))
+	return lerpf(0.94, 1.1, settled(level))
 
 
 static func early_damage(level: int) -> float:
-	return lerpf(0.86, 1.0, settled(level))
+	return lerpf(0.9, 1.12, settled(level))
 
 
 static func hp(level: int) -> float:
-	return 1.0 + 0.11 * minf(level - 1, 9) + 0.06 * maxf(level - 10, 0)
+	return 1.0 + 0.12 * minf(level - 1, 9) + 0.08 * maxf(level - 10, 0)
 
 
 static func damage(level: int) -> float:
-	return 1.0 + 0.075 * minf(level - 1, 9) + 0.035 * maxf(level - 10, 0)
+	return 1.0 + 0.08 * minf(level - 1, 9) + 0.045 * maxf(level - 10, 0)
 
 
 static func speed(level: int) -> float:
@@ -59,17 +61,17 @@ static func speed(level: int) -> float:
 
 
 static func aggression(level: int) -> float:
-	return 1.0 + minf(0.045 * (level - 1), 0.55)
+	return 1.05 + minf(0.045 * (level - 1), 0.8)
 
 
 ## Cuánto avisa en rojo un soldado antes de pegar (cada vez menos).
 static func warning(level: int) -> float:
-	return maxf(1.4 - 0.035 * (level - 1), 1.08)
+	return maxf(1.35 - 0.035 * (level - 1), 1.02)
 
 
 ## Cuántos enemigos pueden atacar a la vez, además de uno por jugador.
 static func attackers(level: int) -> int:
-	if level < 6:
+	if level < 5:
 		return 1
 	return 2 if level < 14 else 3
 
@@ -132,15 +134,15 @@ static func theme(level: int) -> Dictionary:
 
 
 static func boss_attacks(level: int, players := 1) -> Array:
-	var out: Array = BOSS_ATTACKS.keys().filter(func(id): return BOSS_ATTACKS[id] <= level)
-	if players > 1:
-		out.append("marca")
+	var out: Array = BossForms.of(level)["ataques"].duplicate()
+	if players < 2 and out.size() > 1:
+		out.erase("marca")
 	return out
 
 
 ## El primer comandante es para aprender: algo menos de vida y golpes.
 static func boss_strength(level: int) -> float:
-	return minf(0.9 + 0.1 * (level - 1), 1.0)
+	return minf(1.0 + 0.06 * (level - 1), 1.18)
 
 
 static func boss_warning(level: int) -> float:

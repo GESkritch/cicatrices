@@ -55,6 +55,7 @@ const DATA := {
 		"coste": 0.0, "espera": 1.0, "preparar": 0.55, "dura": 0.9, "anim": "Use_Item"},
 }
 const MAX_FURY := 100.0
+const POWER := 0.8  # balance: las habilidades pegaban de más
 const WAVE_RADIUS := 4.5
 const SPIN_RADIUS := 3.1
 const METEOR_RADIUS := 4.0
@@ -80,6 +81,7 @@ var max_flasks := 2
 var flask_heal := 0.4
 var cooldown_mult := 1.0
 var cost_mult := 1.0
+var quick := {}  # habilidades con su mejora "ágil"
 
 
 static func unlocked(level: int) -> Array:
@@ -100,11 +102,11 @@ func tick(delta: float, user = null) -> void:
 	crow_bite -= delta
 	if user and crow_bite <= 0.0 and user.is_alive():
 		crow_bite = 0.4
-		_around(user, user.global_position, CROWS_RADIUS, 7.0 * user.damage_bonus(), 1.0, 0.0)
+		_around(user, user.global_position, CROWS_RADIUS, 7.0 * user.damage_bonus() * POWER, 1.0, 0.0)
 
 
 func cost(id: String) -> float:
-	return float(DATA[id]["coste"]) * cost_mult
+	return float(DATA[id]["coste"]) * cost_mult * (0.8 if quick.has(id) else 1.0)
 
 
 func ready_to(id: String) -> bool:
@@ -185,7 +187,7 @@ func try_use(user, id: String) -> String:
 			leap_from = user.global_position
 	if not (user.boons.has("eco") and randf() < 0.2):
 		fury -= cost(id)
-	var wait := float(info["espera"]) * cooldown_mult
+	var wait := float(info["espera"]) * cooldown_mult * (0.7 if quick.has(id) else 1.0)
 	if id == "embate" and user.boons.has("carga_doble"):
 		wait *= 0.5
 	cooldowns[id] = wait
@@ -220,7 +222,7 @@ func update(user, delta: float) -> Vector3:
 				if f.team != user.team and f.is_alive() and f != victim and not dashed.has(f) \
 						and user.global_position.distance_to(f.global_position) < 1.8:
 					dashed[f] = true
-					_hit(user, f, 14.0 * user.damage_bonus(), 6.0)
+					_hit(user, f, 14.0 * user.damage_bonus() * POWER, 6.0)
 	if current == "salto":
 		var k := clampf(user.state_t / float(info["preparar"]), 0.0, 1.0)
 		if not done:
@@ -236,7 +238,7 @@ func update(user, delta: float) -> Vector3:
 		spin_t -= delta
 		if done and spin_t <= 0.0:
 			spin_t = 0.28
-			_around(user, user.global_position, SPIN_RADIUS * user.reach_mult, 11.0 * user.damage_bonus(), 2.0, 0.0)
+			_around(user, user.global_position, SPIN_RADIUS * user.reach_mult, 11.0 * user.damage_bonus() * POWER * (1.3 if _strong(user) else 1.0), 2.0, 0.0)
 	if not done and user.state_t >= float(info["preparar"]):
 		done = true
 		_effect(user)
@@ -249,6 +251,11 @@ func update(user, delta: float) -> Vector3:
 	return move
 
 
+## ¿Tiene la mejora "potenciada" de la habilidad que está usando?
+func _strong(user) -> bool:
+	return user.boons.has("hab_%s_poder" % current)
+
+
 func _around(user, at: Vector3, radius: float, amount: float, push: float, stun: float) -> void:
 	for f in user.world.fighters.duplicate():
 		if f.team != user.team and f.is_alive() and at.distance_to(f.global_position) <= radius:
@@ -259,10 +266,11 @@ func _around(user, at: Vector3, radius: float, amount: float, push: float, stun:
 
 func _effect(user) -> void:
 	var world = user.world
-	var power: float = user.damage_bonus()
+	var strong := _strong(user)
+	var power: float = user.damage_bonus() * POWER * (1.3 if strong else 1.0)
 	match current:
 		"filo_fuego", "filo_hielo", "filo_rayo", "filo_veneno":
-			user.imbue(IMBUES[current], IMBUE_TIME)
+			user.imbue(IMBUES[current], IMBUE_TIME + (7.0 if strong else 0.0))
 			var color := Color(1.0, 0.45, 0.1) if current == "filo_fuego" else (Color(0.5, 0.85, 1.0) if current == "filo_hielo" \
 				else (Color(0.95, 0.9, 0.35) if current == "filo_rayo" else Color(0.45, 0.95, 0.25)))
 			world.sparks(user.global_position + Vector3(0, 1.3, 0), color, 45, 5.0)
@@ -285,7 +293,7 @@ func _effect(user) -> void:
 				world.on_finisher(victim, user)
 				var at: Vector3 = victim.global_position
 				_hit(user, victim, amount, 6.0)
-				user.heal(12.0)
+				user.heal(35.0 if strong else 12.0)
 				if user.boons.has("remate_fuego"):
 					world.burst(user, at, 3.8, 34.0 * power, 8.0, victim)
 		"embate":
@@ -297,14 +305,14 @@ func _effect(user) -> void:
 			for i in shots:
 				world.shoot(user, 22.0 * power, (i - shots / 2) * 0.2)
 		"manto":
-			user.shield = user.max_hp * 0.35
+			user.shield = user.max_hp * (0.55 if strong else 0.35)
 			user.shield_t = 7.0
 		"torbellino":
 			world.sound("golpe")
 		"grito":
 			for p in world.players:
 				if p.is_alive() and p.global_position.distance_to(user.global_position) <= 12.0:
-					p.buff_t = 8.0
+					p.buff_t = 12.0 if strong else 8.0
 					if user.boons.has("grito_vital"):
 						p.heal(p.max_hp * 0.2)
 			world.shockwave(user.global_position, 6.0)
@@ -346,12 +354,12 @@ func _effect(user) -> void:
 		"escarcha":
 			world.shockwave(user.global_position, 5.5)
 			world.sparks(user.global_position + Vector3(0, 1.0, 0), Color(0.55, 0.85, 1.0), 70, 8.0)
-			_around(user, user.global_position, 5.5, 10.0 * power, 2.0, 2.2)
+			_around(user, user.global_position, 5.5, 10.0 * power, 2.0, 3.4 if strong else 2.2)
 			for f in world.fighters:
 				if f.team != user.team and f.is_alive() and user.global_position.distance_to(f.global_position) <= 5.8:
 					f.slow_t = 4.0
 		"cuervos":
-			crows_t = 7.0
+			crows_t = 11.0 if strong else 7.0
 			crow_bite = 0.0
 		"salto":
 			world.shockwave(user.global_position, 3.6)
@@ -371,7 +379,7 @@ func _effect(user) -> void:
 					next = _nearest_unstruck(user, from, struck)
 				world.sound("desvio")
 		"sed":
-			drain_t = 8.0
+			drain_t = 12.0 if strong else 8.0
 			world.sparks(user.global_position + Vector3(0, 1.4, 0), Color(0.9, 0.1, 0.2), 40, 5.0)
 		"juicio":
 			world.shockwave(user.global_position, JUDGEMENT_RADIUS)

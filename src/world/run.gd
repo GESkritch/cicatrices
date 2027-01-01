@@ -96,6 +96,7 @@ var hero: Dictionary = {}
 var guests: Array = []  # anfitrión: [{"slot", "hero", "perfil"}]
 var level := 1  # nivel de campaña
 var lore: Dictionary = {}  # lo que la fortaleza sabe de tu estilo
+var feinted := {}  # en el invitado: a quién le amagan, según el anfitrión
 var habits := Habits.empty()  # lo que has hecho en este asalto
 var damage_factor := 1.0
 var hp_factor := 1.0
@@ -109,6 +110,10 @@ var fortress
 var prizes  # Prizes: lo que da cada sala
 var daily := ""  # fecha del reto diario ("" = campaña)
 var banked := 0  # ceniza de este asalto ya pasada al perfil
+var personal := {}  # net_id -> lo visto de esa persona en este asalto
+var watched := {}  # net_id -> {"estado", "paso"}, para notar cuándo rueda o corta un combo
+var noticed := {}  # lo ya avisado
+var range_t := 0.0
 var secret_hits := 0
 var things
 var hud
@@ -345,7 +350,7 @@ func _restore(saved: Dictionary) -> void:
 		if Boons.DATA.has(id):
 			Boons.apply(player, id)
 	player.rebirth = int(saved.get("brasa", player.rebirth))
-	player.offer = saved.get("oferta", []).filter(func(id): return Boons.valid(id))
+	player.offer = saved.get("oferta", []).filter(func(id): return Boons.valid(id) and Boons.fits(Boons.base(id), player.slots, player.boons))
 	player.pending = int(saved.get("en_cola", 0))
 	player.premium = int(saved.get("premium", 0))
 	player.ash = int(saved.get("ceniza", 0))
@@ -878,6 +883,110 @@ func note(p, kind: String, key := "") -> void:
 		Habits.note(boss.seen, kind, key)
 
 
+## Cómo pelea cada persona: se mira lo que hace, no lo que lleva en la mano.
+func _watch_style(delta: float) -> void:
+	range_t -= delta
+	var sample := range_t <= 0.0
+	if sample:
+		range_t = 0.5
+	for p in players:
+		var before: Dictionary = watched.get(p.net_id, {"estado": "libre", "paso": 0, "golpes": 0})
+		var state: String = p.state
+		var step: int = p.combo_step
+		var foe = _closest_foe(p, 12.0)
+		if foe:
+			var to: Vector3 = foe.global_position - p.global_position
+			to.y = 0
+			if state == "esquiva" and before["estado"] != "esquiva":
+				observe(p, "rueda_" + roll_side(to, p.forward()))
+			if state != "ataque" and before["estado"] == "ataque" and state != "aturdido":
+				if int(p.weapon["combo"]) > 1:
+					observe(p, "combo_entero" if before["paso"] >= int(p.weapon["combo"]) - 1 else "combo_corto")
+			if sample and to.length() < 10.0:
+				observe(p, "cerca" if to.length() < 3.2 else "lejos")
+		var rolled: float = time if state == "esquiva" else float(before.get("rodo", -9.0))
+		watched[p.net_id] = {"estado": state, "paso": step, "rodo": rolled}
+
+
+## En qué momento te han dado: de ahí salen tus puntos débiles.
+func _note_hurt(attacker, p) -> void:
+	if not is_instance_valid(attacker) or attacker.team == p.team:
+		return
+	observe(p, "herido")
+	if time - float(watched.get(p.net_id, {}).get("rodo", -9.0)) < 1.1:
+		observe(p, "cae_rodando")
+	if p.st < p.max_st * 0.3:
+		observe(p, "cae_cansado")
+	var from: Vector3 = attacker.global_position - p.global_position
+	from.y = 0
+	if from.length() < 5.0 and p.forward().dot(from.normalized()) < -0.25:
+		observe(p, "cae_espalda")
+
+
+## Hacia dónde rueda respecto del enemigo que tiene delante.
+static func roll_side(to_foe: Vector3, moving: Vector3) -> String:
+	var ahead := to_foe.normalized()
+	var along := moving.dot(ahead)
+	if absf(along) > 0.72:
+		return "encima" if along > 0.0 else "atras"
+	return "izq" if moving.dot(Vector3.UP.cross(ahead)) > 0.0 else "der"
+
+
+func _closest_foe(p, reach: float):
+	var best = null
+	for f in fighters:
+		if f.team != p.team and f.is_alive() and f.get("awake") == true:
+			var d: float = f.global_position.distance_to(p.global_position)
+			if d < reach:
+				reach = d
+				best = f
+	return best
+
+
+func observe(p, kind: String) -> void:
+	if not personal.has(p.net_id):
+		personal[p.net_id] = Habits.empty()
+	Habits.note(personal[p.net_id], kind)
+	Habits.note(habits, kind)  # esto es lo que contará quien escape
+	var style: Dictionary = Habits.style(personal[p.net_id])
+	for key in style:
+		var found: String = style[key]
+		var mark := "%s %s %s" % [p.net_id, key, found]
+		if found != "" and not noticed.has(mark):
+			noticed[mark] = true
+			tell(p, "Los enemigos lo notan: %s." % Habits.STYLE_TEXT[key][found])
+	var weak: Dictionary = Habits.weaknesses(personal[p.net_id])
+	for key in weak:
+		var mark := "%s %s" % [p.net_id, key]
+		if weak[key] and not noticed.has(mark):
+			noticed[mark] = true
+			tell(p, "Los enemigos lo notan: %s." % Habits.WEAK_TEXT[key])
+			if key == "debil_rodando":  # el invitado tiene que ver los mismos amagos
+				relay("amagan", [p.net_id])
+
+
+## Lo que saben de esa persona: lo visto en este asalto y, si no, lo que ya contaban.
+func style_of(p) -> Dictionary:
+	var seen: Dictionary = personal.get(p.net_id, {})
+	var out: Dictionary = Habits.style(seen) if not seen.is_empty() else {"lado": "", "combo": "", "rango": ""}
+	var k := 0.75 if out.values().any(func(v): return v != "") else 0.0
+	if p == player:  # la crónica es la tuya
+		for key in out:
+			if out[key] == "" and str(lore.get(key, "")) != "":
+				out[key] = lore[key]
+				k = maxf(k, float(lore.get("k", 0.0)))
+	var weak: Dictionary = Habits.weaknesses(seen)
+	for key in weak:
+		out[key] = weak[key] or (p == player and bool(lore.get(key, false)))
+		if out[key]:
+			k = maxf(k, 0.75)
+	if feinted.has(p.net_id):
+		out["debil_rodando"] = true
+		k = maxf(k, 0.75)
+	out["k"] = k
+	return out
+
+
 func _remove(foe) -> void:
 	for p in players:
 		if p.target == foe:
@@ -1043,7 +1152,7 @@ func _next_offer(p) -> void:
 	if p.premium > 0:
 		p.premium -= 1
 		best = 1
-	p.offer = Boons.offer(seed_text, p.boons.size(), p.net_id, p.boons, level, best)
+	p.offer = Boons.offer(seed_text, p.boons.size(), p.net_id, p.boons, level, best, p.slots)
 
 
 func choose_boon(p, index: int) -> void:
@@ -1802,6 +1911,8 @@ func on_event(name: String, args: Array) -> void:
 			_bank()
 		"salida":
 			_depart()
+		"amagan":
+			feinted[args[0]] = true
 		"fin":
 			over = true
 			if player and args[2].has(player.net_id):
@@ -1928,6 +2039,8 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 	if attacker in players and not attacker.no_fury and result != "esquivado":
 		note(attacker, "arma", attacker.weapon_id)
 		note(attacker, "fuerte" if not attacker.move.is_empty() else "golpe")
+	if victim in players and result in ["golpe", "roto"]:
+		_note_hurt(attacker, victim)
 	if victim in players and result == "bloqueado":
 		note(victim, "bloqueo")
 	elif victim in players and result == "desvio":
@@ -1941,7 +2054,7 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 			arena.parried(victim)
 	if victim == boss:
 		arena.boss_hit(attacker, result, amount)
-	if weapon_hit and victim.is_alive():
+	if weapon_hit:
 		attacker.on_weapon_hit(victim, amount)
 	if attacker in players and result in ["golpe", "roto"] and attacker.abilities.drain_t > 0.0:
 		attacker.heal(maxf(amount * 0.1, 2.0))
@@ -2137,6 +2250,7 @@ func _victory() -> void:
 			stat(p, "victorias_pacto")
 		if players.size() > 1:
 			stat(p, "victorias_amigos")
+	chronicle.learn(habits)
 	summary = chronicle.victory()
 	var news: Array = Levels.news(chronicle.level())
 	summary += "\n\nSubes al nivel %d." % chronicle.level()
@@ -2265,6 +2379,8 @@ func _physics_process(delta: float) -> void:
 	var cell := Fortress.cell_of(player.global_position)
 	if cell != room and map["rooms"].has(cell):
 		_enter(cell)
+	if not client:
+		_watch_style(delta)
 	var spikes: bool = fortress.set_spikes(time)
 	if client:  # los demás se dibujan un pelín atrasados, para tapar los saltos de la red
 		var behind := net_stamp - RENDER_DELAY - render_time

@@ -32,6 +32,23 @@ func _initialize() -> void:
 		for raw in Boons.offer("R%d" % i, 0, "p0", [], 5, 1):
 			_check(Boons.rank(raw) >= 1, "la rareza asegurada no llega")
 	_check(seen[0] > seen[1] and seen[1] > seen[2] and seen[2] > 0, "reparto de rarezas raro: %s" % str(seen))
+	for i in 300:  # solo salen mejoras de las habilidades puestas
+		for raw in Boons.offer("H%d" % i, 0, "p0", [], 12, 0, ["onda", "saeta", "manto", "meteoro"]):
+			var id := Boons.base(raw)
+			_check(Boons.fits(id, ["onda", "saeta", "manto", "meteoro"]), "mejora de habilidad no equipada: " + id)
+			_check(id not in ["remate_fuego", "carga_doble", "grito_vital", "hab_rayo_poder"], "se coló " + id)
+	var Habits = load("res://src/core/habits.gd")
+	var vistas: Dictionary = Habits.empty()
+	for i in 10:
+		Habits.note(vistas, "rueda_izq")
+		Habits.note(vistas, "combo_entero")
+	for i in 20:
+		Habits.note(vistas, "lejos")
+	_check(Habits.style(vistas) == {"lado": "izq", "combo": "entero", "rango": "lejos"}, "no lee tu estilo: %s" % str(Habits.style(vistas)))
+	var Run = load("res://src/world/run.gd")
+	var ahead := Vector3(0, 0, -1)
+	_check(Run.roll_side(ahead, Vector3(-1, 0, 0)) == "izq" and Run.roll_side(ahead, Vector3(1, 0, 0)) == "der", "confunde los lados")
+	_check(Run.roll_side(ahead, ahead) == "encima" and Run.roll_side(ahead, -ahead) == "atras", "confunde adelante y atrás")
 	_check(not Boons.valid("filo+9") and not Boons.valid("nada+1"), "acepta mejoras inventadas")
 	var profile := Profile.new()
 	profile.path = ""

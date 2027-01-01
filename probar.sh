@@ -7,10 +7,10 @@ export G tmp
 una='n=$(basename "$1" .gd); timeout 90 "$G" --headless --fixed-fps 60 --path . -s "res://$1" > "$tmp/$n" 2>&1 || echo "PRUEBA_FALLIDA" >> "$tmp/$n"'
 # Las de red abren otras copias del juego: van aparte, para que la carga no las haga fallar.
 ( for t in tests/test_coop.gd tests/test_pvp.gd; do sh -c "$una" _ "$t"; done ) &
-# Las demás, de 8 en 8 y las más largas primero.
+# Las demás, de 12 en 12 y las más largas primero.
 largas="tests/test_personaje.gd tests/test_niveles.gd tests/test_eventos.gd tests/test_caos.gd tests/test_sucesos.gd"
 { printf '%s\n' $largas; ls tests/test_*.gd | grep -v -E "test_(coop|pvp|personaje|niveles|eventos|caos|sucesos)\.gd"; } |
-	xargs -P 8 -I{} sh -c "$una" _ {}
+	xargs -P 12 -I{} sh -c "$una" _ {}
 wait
 fail=0
 for f in "$tmp"/*; do

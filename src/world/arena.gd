@@ -137,7 +137,7 @@ func _build_lessons() -> void:
 	var pool := _available_lessons()
 	if pool.is_empty():
 		return
-	var count := mini(candidates.size(), rng.randi_range(1, mini(3, candidates.size())))
+	var count := mini(pool.size(), rng.randi_range(1, mini(3, candidates.size())))
 	for i in count:
 		var room_index := rng.randi_range(0, candidates.size() - 1)
 		var cell: Vector2i = candidates.pop_at(room_index)
@@ -162,7 +162,8 @@ func _build_lessons() -> void:
 
 
 func _available_lessons() -> Array[String]:
-	var out: Array[String] = ["embestida", "barrido", "salto"]
+	var out: Array[String] = []
+	out.assign(Levels.boss_attacks(run.level, run.players.size()))  # solo lo que este jefe sabe hacer
 	if run.level >= 3:
 		out.append("cataclismo")
 	if run.level >= 5:
@@ -347,6 +348,13 @@ func _lesson_succeeded(lesson: Dictionary, nearby: Array) -> bool:
 
 func _lesson_banner(id: String) -> void:
 	var advice: String = {
+		"ola": "LECCIÓN: LA OLA AVANZA EN ANILLO; ESQUIVA HACIA ELLA.",
+		"marca": "LECCIÓN: LA MARCA ESTALLA SOBRE UNO; APÁRTENSE DE SUS COMPAÑEROS.",
+		"tormenta": "LECCIÓN: CAEN RAYOS SEGUIDOS; NO TE DETENGAS.",
+		"lluvia": "LECCIÓN: MIRA LOS CÍRCULOS DEL SUELO Y SAL DE ELLOS.",
+		"vortice": "LECCIÓN: EL VÓRTICE TE ARRASTRA; CORRE HACIA FUERA ANTES DEL ESTALLIDO.",
+		"mazazos": "LECCIÓN: SON TRES GOLPES; NO VUELVAS HASTA EL TERCERO.",
+		"cruz": "LECCIÓN: EL FUEGO SALE EN CRUZ; PONTE EN DIAGONAL.",
 		"cataclismo": "LECCIÓN: CÚBRETE TRAS UNA COLUMNA PARA ROMPER LA LÍNEA DE VISIÓN.",
 		"cadena": "LECCIÓN: UNA COLUMNA CORTA LA CADENA. MUÉVETE FUERA DE SU LÍNEA.",
 		"sellos": "LECCIÓN: ROMPE LOS SELLOS A TIEMPO; SI ESTALLAN, CÚBRETE TRAS UNA COLUMNA.",
@@ -361,6 +369,13 @@ func _lesson_banner(id: String) -> void:
 
 func _lesson_name(id: String) -> String:
 	return {
+		"ola": "la ola",
+		"marca": "la marca",
+		"tormenta": "la tormenta",
+		"lluvia": "la lluvia",
+		"vortice": "el vórtice",
+		"mazazos": "los mazazos",
+		"cruz": "la cruz de fuego",
 		"cataclismo": "el cataclismo", "cadena": "la cadena", "sellos": "los sellos",
 		"ceniza": "el suelo de ceniza", "embestida": "la embestida",
 		"barrido": "el barrido", "salto": "el aplastamiento",
@@ -694,12 +709,19 @@ func learn(id: String) -> void:
 
 func intel() -> Array:
 	var out: Array = []
-	for id in ["embestida", "barrido", "salto", "cataclismo", "sellos", "ceniza", "cadena"]:
+	for id in ["embestida", "barrido", "salto", "ola", "marca", "tormenta", "lluvia", "vortice", "mazazos", "cruz", "cataclismo", "sellos", "ceniza", "cadena"]:
 		if learned.has(id):
 			out.append({
 				"embestida": "Embestida: apártate de la marca o haz que choque con una columna.",
 				"barrido": "Barrido: sal de la marca roja antes del golpe.",
 				"salto": "Aplastamiento: no te quedes en el punto marcado.",
+				"ola": "Ola: esquiva a través del anillo.",
+				"marca": "Marca: el marcado se aleja de los demás.",
+				"tormenta": "Tormenta: no dejes de moverte.",
+				"lluvia": "Lluvia: sal de los círculos.",
+				"vortice": "Vórtice: corre hacia fuera.",
+				"mazazos": "Mazazos: espera a que caiga el tercero.",
+				"cruz": "Cruz: colócate en diagonal.",
 				"cataclismo": "Cataclismo: escóndete tras una columna para cortar la línea de visión.",
 				"sellos": "Sellos: destrúyelos a tiempo; una columna también te protege de la explosión.",
 				"ceniza": "Ceniza: entra en un círculo seguro antes de que caiga.",

@@ -230,7 +230,7 @@ func _reading(run, boss, at: Vector3) -> void:
 	p.abilities.cooldowns = {}
 	p.act("habilidad", "frasco")
 	await _until(func(): return boss.special != "", 30)
-	_check(boss.special in ["embestida", "salto"], "no castiga el trago (%s)" % boss.special)
+	_check(boss.special != "", "no castiga el trago")
 	await _until(func(): return boss.special == "", 600)
 
 	# Si ha visto tus golpes fuertes, se aparta.

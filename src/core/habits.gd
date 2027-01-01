@@ -9,12 +9,18 @@ const NetTables = preload("res://src/core/net_tables.gd")
 
 const FULL := 2.5  # informes para que te conozcan del todo
 const FADE := 0.55  # cuánto pesa lo que ya sabían cuando llega un informe nuevo
-const COUNTS := ["esquiva", "bloqueo", "desvio", "fuerte", "golpe", "frasco"]
+const COUNTS := ["esquiva", "bloqueo", "desvio", "fuerte", "golpe", "frasco",
+	# tu manera de pelear, lleves el arma que lleves
+	"rueda_izq", "rueda_der", "rueda_atras", "rueda_encima", "combo_entero", "combo_corto", "lejos", "cerca",
+	# dónde te pillan: lo que te hacen cuando de verdad te dan
+	"herido", "cae_rodando", "cae_cansado", "cae_espalda"]
 
 
 static func empty() -> Dictionary:
-	return {"armas": {}, "habilidades": {}, "elementos": {}, "esquiva": 0.0, "bloqueo": 0.0, "desvio": 0.0, "fuerte": 0.0, "golpe": 0.0,
-		"frasco": 0.0}
+	var out := {"armas": {}, "habilidades": {}, "elementos": {}}
+	for key in COUNTS:
+		out[key] = 0.0
+	return out
 
 
 static func note(habits: Dictionary, kind: String, key := "") -> void:
@@ -74,6 +80,45 @@ static func _favorite(counts: Dictionary, share: float, least: float) -> String:
 	return best if total >= least and float(counts.get(best, 0.0)) >= total * share else ""
 
 
+## Tu manera de pelear: hacia dónde ruedas, si cierras los combos y a qué distancia te quedas.
+static func style(habits: Dictionary) -> Dictionary:
+	var h := clean(habits)
+	var rolls := {}
+	for side in ["izq", "der", "atras", "encima"]:
+		rolls[side] = h["rueda_" + side]
+	var combos := {"entero": h["combo_entero"], "corto": h["combo_corto"]}
+	var range_kept := {"lejos": h["lejos"], "cerca": h["cerca"]}
+	return {"lado": _favorite(rolls, 0.45, 6.0), "combo": _favorite(combos, 0.65, 8.0), "rango": _favorite(range_kept, 0.65, 16.0)}
+
+
+## Tus puntos débiles: en qué situación te dan una y otra vez.
+const WEAK := ["rodando", "cansado", "espalda"]
+
+
+static func weaknesses(habits: Dictionary) -> Dictionary:
+	var h := clean(habits)
+	var out := {}
+	for id in WEAK:
+		out["debil_" + id] = h["cae_" + id] >= 4.0 and h["cae_" + id] >= h["herido"] * 0.22
+	return out
+
+
+const WEAK_TEXT := {
+	"debil_rodando": "esquivas antes de tiempo: van a amagar",
+	"debil_cansado": "te quedas sin resistencia: te aprietan cuando jadeas",
+	"debil_espalda": "descuidas la espalda: van a rodearte",
+}
+
+
+## En palabras, lo que han notado de tu manera de pelear.
+const STYLE_TEXT := {
+	"lado": {"izq": "sueles rodar a la izquierda", "der": "sueles rodar a la derecha", "atras": "sueles rodar hacia atrás",
+		"encima": "sueles rodar hacia ellos"},
+	"combo": {"entero": "siempre cierras los combos", "corto": "pegas una vez y sales"},
+	"rango": {"lejos": "prefieres pelear de lejos", "cerca": "te gusta pelear pegado"},
+}
+
+
 ## Lo que salta a la vista de tu estilo.
 static func traits(habits: Dictionary) -> Dictionary:
 	var h := clean(habits)
@@ -100,6 +145,8 @@ static func traits(habits: Dictionary) -> Dictionary:
 ## Lo que saben y con cuánta seguridad ("k" de 0 a 1).
 static func lore(habits: Dictionary, reports: float) -> Dictionary:
 	var out := traits(habits)
+	out.merge(style(habits))
+	out.merge(weaknesses(habits))
 	out["k"] = clampf(reports / FULL, 0.0, 1.0)
 	if out["k"] <= 0.0:
 		return blank()
@@ -109,7 +156,8 @@ static func lore(habits: Dictionary, reports: float) -> Dictionary:
 ## Cuando todavía no saben nada.
 static func blank() -> Dictionary:
 	return {"arma": "", "esquivador": false, "muralla": false, "desviador": false, "tirador": false, "habilidad": "",
-		"pesado": false, "bebedor": false, "elemento": "", "k": 0.0}
+		"pesado": false, "bebedor": false, "elemento": "", "lado": "", "combo": "", "rango": "",
+		"debil_rodando": false, "debil_cansado": false, "debil_espalda": false, "k": 0.0}
 
 
 ## En palabras, para avisar al jugador.
@@ -130,6 +178,13 @@ static func describe(lore_data: Dictionary) -> Array:
 		out.append("ven venir tus golpes fuertes y se apartan")
 	if lore_data.get("bebedor", false):
 		out.append("saben que bebes cuando apuras: se te lanzan encima")
+	for key in STYLE_TEXT:
+		var found: String = lore_data.get(key, "")
+		if STYLE_TEXT[key].has(found):
+			out.append("saben que %s" % STYLE_TEXT[key][found])
+	for key in WEAK_TEXT:
+		if lore_data.get(key, false):
+			out.append("saben que %s" % WEAK_TEXT[key])
 	var element: String = lore_data.get("elemento", "")
 	if element != "":
 		out.append("le temen a tu %s: lo esquivan más" % element)

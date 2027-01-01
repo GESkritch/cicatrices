@@ -51,6 +51,10 @@ var wave_hit := {}
 var cross_turn := 0.0
 var marked  # el jugador al que sigue la marca
 var phase := 1
+var trait_t := 0.0
+var calm_t := 0.0
+var hurt_hp := 0.0
+var opened := 0.0
 var morph_t := 0.0  # transformándose: ni pega ni se le puede tocar
 var sig_t := 0.0  # para el ataque propio de su forma
 var sig_turn := 0
@@ -70,7 +74,18 @@ var told := {}  # frases que ya ha dicho
 
 
 func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> void:
+	var kit: Dictionary = Forms.of(campaign)
+	enemy_data["arma"] = kit["arma"]
 	super(enemy_data, enemy_tactics, campaign)
+	max_hp *= float(kit["vida"])
+	hp = max_hp
+	base_speed *= float(kit["paso"])
+	if form() == 4:
+		tactics = tactics.duplicate()
+		tactics["esquiva"] = float(tactics["esquiva"]) + 0.35
+	elif form() == 5:
+		armor *= 0.7
+		sturdy = true
 	special_cd = 4.0
 
 
@@ -207,11 +222,8 @@ func _signature(delta: float) -> void:
 	sig_t -= delta
 	if sig_t > 0.0 or state != "libre":
 		return
-	sig_t = 7.0 * Levels.boss_pause(stage, world.players.size())
-	var shape := form()
-	if stage > Forms.FORMS.size() and sig_turn % 2 == 1:
-		shape = Forms.index(stage + 2 + (stage - 1) / Forms.FORMS.size())
-	Forms.signature(self, shape, sig_turn)
+	sig_t = (7.0 if phase == 2 else 11.0) * float(Forms.of(stage)["calma"]) * Levels.boss_pause(stage, world.players.size())
+	Forms.signature(self, form(), sig_turn)  # solo el suyo: ningún jefe copia a otro
 	sig_turn += 1
 	cooldown = maxf(cooldown, 0.9)
 
@@ -253,8 +265,9 @@ func think(delta: float) -> void:
 	if phase == 1 and state == "libre" and hp <= max_hp * 0.5:
 		_transform()
 		return
-	if phase == 2:
+	if phase == 2 or stage >= 3:  # su ataque propio; transformado lo usa más seguido
 		_signature(delta)
+	_trait(delta)
 	# Contra varios no se toma respiros.
 	cooldown -= delta * 0.25 * (world.players.size() - 1)
 	punish_cd -= delta
@@ -268,6 +281,38 @@ func think(delta: float) -> void:
 		return
 	if special_cd <= 0.0 and target_fighter() and target_fighter().is_alive():
 		_begin(_choose())
+
+
+## La maña que solo tiene este comandante.
+func _trait(delta: float) -> void:
+	trait_t -= delta
+	match form():
+		0:  # deja fuego por donde camina
+			if trait_t <= 0.0 and wish.length() > 0.2:
+				trait_t = 1.4
+				world.patch(global_position, 1.3, 3.5, _amount(5.0), "fuego", 0)
+		1:  # su escarcha frena a quien se le pega
+			for p in world.players:
+				if p.is_alive() and global_position.distance_to(p.global_position) < 3.6:
+					p.slow_t = maxf(p.slow_t, 0.35)
+		2:  # escudo de estática que hay que romper
+			if trait_t <= 0.0:
+				trait_t = 13.0
+				shield = max_hp * 0.07
+				shield_t = 12.0
+		3:  # se cura si lo dejan en paz
+			if hp < hurt_hp:
+				calm_t = 0.0
+			calm_t += delta
+			if calm_t > 3.0 and hp < max_hp:
+				hp = minf(max_hp, hp + max_hp * 0.012 * delta)
+			hurt_hp = hp
+		5:  # tras atacar queda un instante al descubierto
+			if special != "":
+				opened = 1.6
+			else:
+				opened -= delta
+			armor = 1.0 if opened > 0.0 else 0.7
 
 
 ## Si ya ha visto tus golpes fuertes, se aparta justo cuando vas a descargarlos.
@@ -303,7 +348,7 @@ func _punish_drink() -> bool:
 			continue
 		punish_cd = 7.0
 		var known: Array = Levels.boss_attacks(stage, world.players.size())
-		_begin("embestida" if dist <= 8.0 and "embestida" in known else "salto", p)
+		_begin("embestida" if dist <= 8.0 and "embestida" in known else known[0], p)
 		world.on_boss_reads(self, "¡No bebas delante de mí!")
 		return true
 	return false
@@ -311,6 +356,7 @@ func _punish_drink() -> bool:
 
 func _choose() -> String:
 	var known: Array = Levels.boss_attacks(stage, world.players.size())
+	var kit: Array = known.duplicate()
 	if world.players.filter(func(p): return p.is_alive()).size() < 2:
 		known.erase("marca")
 	var dist := global_position.distance_to(target_fighter().global_position)
@@ -327,8 +373,7 @@ func _choose() -> String:
 		"sadico": "mazazos", "paciente": "ola"}.get(data["personalidad"], "barrido")
 	if favorite in known and rng.randf() < 0.35:
 		return favorite
-	var pool: Array = known.filter(func(id): return id != "lluvia" or enraged())
-	return pool[rng.randi_range(0, pool.size() - 1)] if not pool.is_empty() else "barrido"
+	return known[rng.randi_range(0, known.size() - 1)] if not known.is_empty() else kit[0]
 
 
 func warning_time(id: String) -> float:
@@ -614,7 +659,7 @@ func _seek(t: float, damage: float) -> void:
 
 
 func _amount(base: float) -> float:
-	return base * (1.0 + 0.05 * int(data["nivel"])) * float(tactics["dano"]) * world.damage_factor * Levels.damage(stage) * Levels.early_damage(stage) * Levels.boss_strength(stage)
+	return base * (1.0 + 0.05 * int(data["nivel"])) * float(tactics["dano"]) * world.damage_factor * Levels.damage(stage) * Levels.early_damage(stage) * Levels.boss_strength(stage) * float(Forms.of(stage)["dano"])
 
 
 func _hurt(p, base: float, unblockable: bool) -> void:
