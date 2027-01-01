@@ -357,7 +357,7 @@ func _effect(user) -> void:
 			_around(user, user.global_position, 5.5, 10.0 * power, 2.0, 3.4 if strong else 2.2)
 			for f in world.fighters:
 				if f.team != user.team and f.is_alive() and user.global_position.distance_to(f.global_position) <= 5.8:
-					f.slow_t = 4.0
+					f.frost(4.0, user)
 		"cuervos":
 			crows_t = 11.0 if strong else 7.0
 			crow_bite = 0.0

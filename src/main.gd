@@ -1,6 +1,7 @@
 ## Menús, pausa y paso de una pantalla a otra.
 extends Node
 
+const Reactions = preload("res://src/core/reactions.gd")
 const Run = preload("res://src/world/run.gd")
 const Portal = preload("res://src/world/portal.gd")
 const Tutorial = preload("res://src/ui/tutorial.gd")
@@ -345,7 +346,7 @@ func _panel(title: String, text: String, buttons: Array, centered := false) -> v
 
 
 func _help_text() -> String:
-	return """Asalta la fortaleza, llega a la sala del comandante y derrótalo.
+	return ("""Asalta la fortaleza, llega a la sala del comandante y derrótalo.
 Cada victoria sube el nivel de campaña: enemigos más duros y distintos, y más cosas por desbloquear.
 Los enemigos recuerdan quién te venció, a quién heriste, quién huyó... y cómo peleas.
 
@@ -376,6 +377,10 @@ El mercader vende objetos; las salas de desafío ofrecen recompensas.
 Las cacerías esperan en niveles señalados. La maestría mejora tus armas y los logros pagan ceniza.
 Los pactos de ceniza aumentan el reto y la recompensa.
 
+[b]Combinaciones[/b]
+Junta dos estados en un enemigo (armas, braseros, mejoras, habilidades o tus amigos) y reaccionan:
+{combos}
+
 [b]Premios, rarezas y apuestas[/b]
 Las puertas anuncian qué da cada sala al limpiarla: mejora, ceniza o cura. Las mejoras pueden salir raras (azul) o legendarias (doradas). En el pozo puedes apostar ceniza, y en el Reto diario todos juegan el mismo mapa.
 
@@ -392,7 +397,7 @@ Si un compañero cae, levántalo quedándote a su lado.""" % [
 		Keys.label("correr"), Keys.label("fijar"), Keys.label("fijar"), Keys.label("atacar"),
 		Keys.label("fuerte"), Keys.label("bloquear"), Keys.label("bloquear"), Keys.label("esquivar"), Keys.label("arma1"), Keys.label("arma2"),
 		Keys.label("arma3"), Keys.label("hab1"), Keys.label("hab2"), Keys.label("hab3"), Keys.label("hab4"),
-		Keys.label("frasco"), Keys.label("mejora1"), Keys.label("mejora2"), Keys.label("mejora3"), Keys.label("usar")]
+		Keys.label("frasco"), Keys.label("mejora1"), Keys.label("mejora2"), Keys.label("mejora3"), Keys.label("usar")]).format({"combos": Reactions.help()})
 
 
 ## Barra de 0 (o 1) a 10 que se arrastra con el ratón; el número va al lado.

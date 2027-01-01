@@ -445,7 +445,7 @@ func on_weapon_hit(foe, amount: float) -> void:
 	if boons.has("veneno") and foe.is_alive():
 		foe.poison((1.5 + 0.2 * level) * power, 5.0, self)
 	if boons.has("hielo") and foe.is_alive():
-		foe.slow_t = maxf(foe.slow_t, 1.2)
+		foe.frost(1.2, self)
 	if boons.has("chispa"):
 		element_hits += 1
 		if element_hits % 5 == 0:
@@ -462,11 +462,12 @@ func on_weapon_hit(foe, amount: float) -> void:
 		"veneno":
 			foe.poison((2.0 + 0.25 * level) * power * strength, 5.0, self)
 		"hielo":
-			foe.slow_t = maxf(foe.slow_t, 2.0 * strength)
+			foe.frost(2.0 * strength, self)
 			if foe.has_method("chill") and foe.chill(strength):
 				world.float_text(foe.global_position + Vector3(0, 3.0, 0), "¡Congelado!", ELEMENT_COLORS["hielo"])
 				foe.stun(1.4)
 		"rayo":
+			foe.shock(self)
 			element_hits += 1
 			if element_hits % 3 == 0:
 				_chain(foe, amount * 0.4 * strength, 2)
@@ -488,6 +489,7 @@ func _chain(from_foe, amount: float, jumps: int) -> void:
 		done.append(best)
 		world.beam(from + Vector3(0, 1.2, 0), best.global_position + Vector3(0, 1.2, 0), ELEMENT_COLORS["rayo"])
 		world.strike_one(self, best, amount, 1.0)
+		best.shock(self)
 		from = best.global_position
 
 

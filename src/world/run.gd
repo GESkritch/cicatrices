@@ -1,6 +1,7 @@
 ## Un asalto a la fortaleza: mapa, jugadores, enemigos, memoria y reglas.
 extends Node
 
+const Reactions = preload("res://src/core/reactions.gd")
 const Player = preload("res://src/actors/player.gd")
 const Enemy = preload("res://src/actors/enemy.gd")
 const Boss = preload("res://src/actors/boss.gd")
@@ -2550,6 +2551,7 @@ func _physics_process(delta: float) -> void:
 	events.tick(delta)
 	arena.tick(delta)
 	_tick_combos(delta)
+	Reactions.tick(self, delta)
 	_revive(delta)
 	_seal_boss_room()
 	for p in players:

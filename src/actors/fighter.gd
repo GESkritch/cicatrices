@@ -69,6 +69,12 @@ var poison_t := 0.0
 var poison_dps := 0.0
 var poison_stacks := 0
 var poison_source
+# Para las combinaciones (ver reactions.gd): frío y electricidad recientes.
+var frost_t := 0.0
+var frost_source
+var shock_t := 0.0
+var shock_source
+var combo_wait := 0.0
 var dot_tick := 0.0
 var flags := 0  # en el PC del invitado: lo que llegó del anfitrión (NetTables.FLAG_*)
 
@@ -307,6 +313,22 @@ func poison(dps: float, time: float, source = null) -> void:
 	poison_source = source
 
 
+## Frío de un arma o habilidad: frena y deja al objetivo listo para combinar.
+func frost(time: float, source = null) -> void:
+	if state == "muerto":
+		return
+	slow_t = maxf(slow_t, time)
+	frost_t = maxf(frost_t, time)
+	frost_source = source
+
+
+func shock(source = null) -> void:
+	if state == "muerto":
+		return
+	shock_t = 3.0
+	shock_source = source
+
+
 ## Lo que dejan los charcos del suelo: no se acumula por quedarse encima.
 func seep(effect: String, dps: float, time: float, source = null) -> void:
 	if state == "muerto":
@@ -346,6 +368,13 @@ func _damage_over_time(delta: float) -> void:
 			source = poison_source
 		if world:
 			world.sparks(global_position + Vector3(0, 1.2, 0), Color(0.4, 0.95, 0.25), 4, 1.5)
+	direct_damage(amount, source)
+
+
+## Daño que no es un golpe: ni se bloquea ni interrumpe.
+func direct_damage(amount: float, source = null) -> void:
+	if state == "muerto":
+		return
 	amount *= armor * vulnerable
 	var absorbed := minf(shield, amount)
 	shield -= absorbed
@@ -466,6 +495,8 @@ func die(killer) -> void:
 	slow_t = 0.0
 	burn_t = 0.0
 	poison_t = 0.0
+	frost_t = 0.0
+	shock_t = 0.0
 	collision_layer = 0
 	collision_mask = 1
 	if model:
@@ -668,6 +699,8 @@ func revive(health: float) -> void:
 	st = max_st
 	burn_t = 0.0
 	poison_t = 0.0
+	frost_t = 0.0
+	shock_t = 0.0
 	collision_layer = 2
 	collision_mask = 3
 	if model:
