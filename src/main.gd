@@ -454,7 +454,7 @@ func show_main() -> void:
 	if chronicle.data["asalto"]:
 		var saved_level: int = int(chronicle.data["asalto"].get("nivel", chronicle.level()))
 		box.add_child(_main_button("Continuar asalto (nivel %d)" % saved_level, func(): start("", true)))
-	box.add_child(_main_button("Nuevo asalto", func(): start("", false)))
+	box.add_child(_main_button("Nuevo asalto", _new_run))
 	box.add_child(_main_button("Jugar con amigos (hasta 4)", show_lobby))
 	box.add_child(_main_button("La Forja  ·  %d de ceniza" % profile.ash(), show_forge.bind(show_main)))
 	box.add_child(_main_button("Mi personaje", show_creator))
@@ -975,6 +975,22 @@ func _show_final(buttons: Array) -> void:
 	_panel(final_screen[0], final_screen[1], buttons)
 
 
+## Empezar de cero abandona el asalto guardado y la ceniza que aún no cobraste: se avisa antes.
+func _new_run() -> void:
+	var saved = chronicle.data["asalto"]
+	var pending: int = int(saved.get("ceniza", 0)) if saved else 0
+	var bags = saved.get("bolsas") if saved else null
+	if bags is Dictionary:  # lo de tus amigos también se perdería
+		for amount in bags.values():
+			pending += int(amount)
+	if pending <= 0:
+		start("", false)
+		return
+	_clear()
+	_panel("¿Abandonar el asalto guardado?", "Hay %d de ceniza sin cobrar. Solo se cobra al caer o al vencer; si empiezas de nuevo, se pierde." % pending, [
+		["Continuar ese asalto", func(): start("", true)], ["Empezar de nuevo", func(): start("", false)], ["Volver", show_main]])
+
+
 func pause() -> void:
 	screen = "pausa"
 	# Con un amigo el juego sigue: solo se abre el menú y tu personaje se queda quieto.
@@ -992,8 +1008,7 @@ func pause() -> void:
 		["Historial", show_history.bind(pause)],
 		["Opciones", show_options.bind(pause)],
 		["Salir de la partida" if run.net else "Guardar y salir al menú", func():
-			if not run.net:
-				run.store()
+			run.store()
 			show_main()],
 	]
 	_panel("Menú (la partida sigue)" if run.net else "Pausa", "", buttons, true)
@@ -1063,6 +1078,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST and run:
+		run.settle()
 		if run.client:
 			profile.save()
 		else:

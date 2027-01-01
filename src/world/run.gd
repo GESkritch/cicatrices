@@ -105,6 +105,7 @@ var kills := 0
 var ready_done := false
 var boss
 var fortress
+var banked := 0  # ceniza de este asalto ya pasada al perfil
 var secret_hits := 0
 var things
 var hud
@@ -232,7 +233,7 @@ func _build() -> void:
 	fortress.build(map, seed_text, chronicle.data["fortaleza"]["rasgos"])
 	things = Things.new()
 	add_child(things)
-	things.build(map, seed_text)
+	things.build(map, seed_text, fortress)
 	_build_altar()
 	_build_ember()
 	hud = Hud.new()
@@ -246,7 +247,7 @@ func _build() -> void:
 	events.build()
 	braziers = Braziers.new()
 	add_child(braziers)
-	braziers.build(map, seed_text, level, [altar_cell, events.shop_cell, events.totem_cell, events.lair])
+	braziers.build(map, seed_text, level, [altar_cell, events.shop_cell, events.totem_cell, events.lair], fortress)
 	arena = Arena.new()
 	arena.run = self
 	add_child(arena)
@@ -340,6 +341,11 @@ func _restore(saved: Dictionary) -> void:
 	player.offer = saved.get("oferta", []).filter(func(id): return Boons.DATA.has(id))
 	player.pending = int(saved.get("en_cola", 0))
 	player.ash = int(saved.get("ceniza", 0))
+	var bags = saved.get("bolsas")
+	if bags is Dictionary:
+		for p in players:
+			if p != player:
+				p.ash = maxi(int(bags.get(p.net_id, 0)), 0)
 	var element = saved.get("elemento", "")
 	if element is String and element != "" and element in NetTables.ELEMENTS:
 		player.base_element = element
@@ -374,14 +380,19 @@ func _restore(saved: Dictionary) -> void:
 
 
 func store() -> void:
-	if client or over or not player.is_alive():
+	if client or over or not players.any(func(p): return p.is_alive()):
 		return
 	if won:  # ya no hay asalto que reanudar: solo se guarda lo que pase mientras exploran
 		chronicle.save()
 		if profile:
 			profile.save()
 		return
-	chronicle.data["asalto"] = {"formato": Chronicle.RUN_FORMAT, "semilla": seed_text, "vida": player.hp, "vida_max": player.max_hp,
+	var bags := {}  # la ceniza de los amigos, para devolvérsela al continuar
+	for p in players:
+		if p != player:
+			bags[p.net_id] = p.ash
+	chronicle.data["asalto"] = {"formato": Chronicle.RUN_FORMAT, "semilla": seed_text, "bolsas": bags,
+		"vida": player.hp if player.is_alive() else player.max_hp * 0.3, "vida_max": player.max_hp,
 		"dano": player.damage_mult, "brasa": player.rebirth, "frascos": player.abilities.flasks, "mejoras": player.boons.duplicate(),
 		"oferta": player.offer.duplicate(), "en_cola": player.pending, "bajas": kills, "duracion": time, "ceniza": player.ash,
 		"limpias": cleared.keys().map(func(c): return var_to_str(c)), "arma": player.weapon_id, "muertos": dead.keys(),
@@ -663,8 +674,6 @@ func steal_ash(p, amount: int) -> int:
 	var got := mini(amount, p.ash)
 	if got > 0:
 		p.ash -= got
-		if p == player and profile:
-			profile.spend(got)
 		float_text(p.global_position + Vector3(0, 2.4, 0), "-%d ceniza" % got, Color(1.0, 0.5, 0.3))
 	return got
 
@@ -674,8 +683,6 @@ func refund_ash(amount: int) -> void:
 		return
 	for p in players:
 		p.ash += amount
-		if p == player and profile:
-			profile.earn(amount)
 
 
 ## Se escapa sin morir: no cuenta como baja ni queda en la memoria.
@@ -1209,6 +1216,7 @@ func _break_jar(id: String) -> void:
 	if not things.open(id):
 		return
 	relay("abrir", [id])
+	store.call_deferred()  # roto queda, aunque salgas justo después
 	var at: Vector3 = things.list[id]["pos"]
 	sparks(at + Vector3(0, 0.6, 0), Color(0.65, 0.4, 0.25), 24, 4.0)
 	sound("golpe")
@@ -1234,8 +1242,6 @@ func _reward(amount: float, loot := false) -> void:
 			mult *= p.chest_mult * (2.0 if p.boons.has("suerte") else 1.0)
 		var got := roundi(amount * mult)
 		p.ash += got
-		if p == player and profile:
-			profile.earn(got)
 
 
 func _ash_for(foe) -> float:
@@ -1262,7 +1268,9 @@ func _build_altar() -> void:
 	var r := SeedUtil.rng(seed_text, "altar")
 	altar_cell = rooms[r.randi_range(0, rooms.size() - 1)]
 	altar = Node3D.new()
-	altar.position = Fortress.center(altar_cell) + Vector3(-4.5, 0, 4.5)
+	var middle := Fortress.center(altar_cell)
+	altar.position = fortress.first_free([Vector3(-4.5, 0, 4.5), Vector3(-3.2, 0, 3.2), Vector3(3.2, 0, 3.2),
+		Vector3(-3.2, 0, -3.2), Vector3(-7.0, 0, 3.0)].map(func(off): return middle + off), 0.7)
 	add_child(altar)
 	Body.box(altar, Vector3(1.4, 0.5, 1.4), Vector3(0, 0.25, 0), Body.material(Color(0.22, 0.2, 0.25)))
 	Body.box(altar, Vector3(0.8, 0.5, 0.8), Vector3(0, 0.75, 0), Body.material(Color(0.3, 0.27, 0.32)))
@@ -1270,6 +1278,7 @@ func _build_altar() -> void:
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = Vector3(1.4, 1.0, 1.4)
+	fortress.solids.append(AABB(altar.position - Vector3(0.7, 0, 0.7), Vector3(1.4, 1.0, 1.4)))
 	shape.shape = box
 	shape.position.y = 0.5
 	solid.add_child(shape)
@@ -1650,12 +1659,21 @@ func apply_snapshot(state: Dictionary) -> void:
 
 ## Invitado: apunta en su perfil la ceniza nueva que dice el anfitrión.
 func _my_ash(total: int) -> void:
-	if profile:
-		if total > player.ash:
-			profile.earn(total - player.ash)
-		elif total < player.ash:  # compras al mercader o un saqueador
-			profile.spend(player.ash - total)
 	player.ash = total
+
+
+## La ceniza del asalto no es tuya hasta que caes o vences: así no se puede cobrar dos veces el mismo
+## cofre saliendo y continuando. Lo que se gane o gaste después de vencer se apunta como diferencia.
+func _bank() -> void:
+	if not profile or not player:
+		return
+	var more: int = player.ash - banked
+	if more > 0:
+		profile.earn(more)
+	elif more < 0:
+		profile.spend(-more)
+	banked = player.ash
+	profile.save()
 
 
 ## Lo que pasó en el PC del anfitrión y hay que ver u oír aquí.
@@ -1741,12 +1759,14 @@ func on_event(name: String, args: Array) -> void:
 				boss.show_phase(int(args[0]))
 		"portal":
 			_show_portal(args[0])
+			_bank()
 		"salida":
 			_depart()
 		"fin":
 			over = true
 			if player and args[2].has(player.net_id):
 				_my_ash(int(args[2][player.net_id]))
+			_bank()
 			var mine := ""
 			if profile and player and args[3].has(player.net_id):
 				mine = _record(args[3][player.net_id])
@@ -2086,6 +2106,7 @@ func _victory() -> void:
 	if profile:  # si se cierra el juego antes de la pantalla final, no se pierde nada
 		profile.reach(chronicle.level())
 		profile.save()
+	_bank()
 	_open_portal.call_deferred()
 
 
@@ -2280,6 +2301,7 @@ func _finish(show := true) -> void:
 	if show:
 		relay("fin", [won, summary, earned, done])
 	if profile:
+		_bank()
 		if won:
 			profile.reach(chronicle.level())
 		summary += _record(done.get(player.net_id, {}))
@@ -2289,8 +2311,10 @@ func _finish(show := true) -> void:
 
 
 func settle() -> void:
-	if won and not client:
+	if (won or over) and not client:  # también si se cierra el juego justo al caer
 		_finish(false)
+	elif won:
+		_bank()
 
 
 ## Apunta lo hecho en el perfil de este PC y anuncia logros y maestrías nuevas.

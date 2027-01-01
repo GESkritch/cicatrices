@@ -16,7 +16,7 @@ var list: Array = []  # [{"pos", "cell", "element"}]
 
 
 ## `taken`: celdas que ya tienen algo grande (altar, mercader, guarida...).
-func build(map: Dictionary, seed_text: String, level: int, taken: Array) -> void:
+func build(map: Dictionary, seed_text: String, level: int, taken: Array, fortress = null) -> void:
 	var r := SeedUtil.rng(seed_text, "braseros")
 	var pool: Array = map["rooms"].keys().filter(func(c): return not map["rooms"][c]["type"] in ["entrada", "trono"] and not c in taken)
 	var order := ELEMENTS.duplicate()
@@ -29,7 +29,12 @@ func build(map: Dictionary, seed_text: String, level: int, taken: Array) -> void
 		if pool.is_empty():
 			return
 		var cell: Vector2i = pool.pop_at(r.randi_range(0, pool.size() - 1))
-		_add_brazier(Fortress.center(cell) + Vector3(4.6, 0, -4.6), cell, order[i])
+		var middle := Fortress.center(cell)
+		var at := middle + Vector3(4.6, 0, -4.6)
+		if fortress != null:
+			at = fortress.first_free([Vector3(4.6, 0, -4.6), Vector3(3.2, 0, -3.2), Vector3(-3.2, 0, -3.2),
+				Vector3(3.2, 0, 3.2), Vector3(7.0, 0, -3.0)].map(func(off): return middle + off), 0.45)
+		_add_brazier(at, cell, order[i])
 
 
 func _add_brazier(pos: Vector3, cell: Vector2i, element: String) -> void:

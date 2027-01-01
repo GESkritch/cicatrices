@@ -11,6 +11,7 @@ const FAR := 46.0  # más lejos que esto, el contenido de las salas no se dibuja
 const PIECES := "res://assets/kaykit/piezas/"
 
 var map: Dictionary
+var solids: Array[AABB] = []  # lo que ya ocupa suelo, para no encimar cosas
 var plug: Node3D  # la pared que tapa la sala oculta, mientras siga en pie
 var banner_color := Color(0.6, 0.1, 0.1)
 var spikes := {}  # celda -> [posiciones]
@@ -136,6 +137,29 @@ func _solid(pos: Vector3, size: Vector3, visible_color := Color(0, 0, 0, 0), yaw
 	if visible_color.a > 0.0:
 		Body.box(sb, size, Vector3.ZERO, Body.material(visible_color))
 	add_child(sb)
+	if maxf(size.x, size.z) <= 5.5 and pos.y + size.y / 2.0 > 0.2:  # muebles, no suelos ni muros
+		solids.append(Transform3D(Basis(Vector3.UP, yaw), pos) * AABB(-size / 2.0, size))
+
+
+## ¿Cabe aquí algo de medio lado `half` sin pisar lo que ya está puesto?
+func free_at(pos: Vector3, half: float) -> bool:
+	return _fits(AABB(Vector3(pos.x - half, 0.0, pos.z - half), Vector3(half * 2.0, 1.0, half * 2.0)))
+
+
+func _fits(box: AABB) -> bool:
+	for other in solids:
+		var both := box.intersection(other)
+		if both.size.x > 0.12 and both.size.z > 0.12 and both.size.y > 0.0:
+			return false
+	return true
+
+
+## El primer sitio libre de la lista (y si no hay ninguno, el primero).
+func first_free(spots: Array, half: float) -> Vector3:
+	for spot in spots:
+		if free_at(spot, half):
+			return spot
+	return spots[0]
 
 
 ## Distancia del centro de la sala a la cara interior de la pared en `d`.
@@ -273,8 +297,13 @@ static func _bounds(node: Node3D) -> AABB:
 
 ## Obstáculo: el modelo y una caja de colisión de su tamaño real.
 func _prop(name: String, pos: Vector3, yaw := 0.0, scale := Vector3.ONE) -> void:
-	var box := _bounds(_piece(name, pos, yaw, scale))
+	var node := _piece(name, pos, yaw, scale)
+	var box := _bounds(node)
 	var middle: Vector3 = box.get_center() * scale
+	var size: Vector3 = box.size * scale
+	if not _fits(Transform3D(Basis(Vector3.UP, yaw), pos + middle.rotated(Vector3.UP, yaw)) * AABB(-size / 2.0, size)):
+		node.free()  # ahí ya hay otra cosa
+		return
 	_solid(pos + middle.rotated(Vector3.UP, yaw), box.size * scale, Color(0, 0, 0, 0), yaw)
 
 
@@ -377,7 +406,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 		"capilla":
 			for q in quadrants:
 				_prop("column", c + q, 0.0, Vector3(1.4, 1.6, 1.4))
-				_prop("candle_triple", c + q * 0.75, r.randf() * TAU, Vector3(1.6, 1.6, 1.6))
+				_prop("candle_triple", c + q * 0.62, r.randf() * TAU, Vector3(1.6, 1.6, 1.6))
 		"almacen":
 			var goods := ["crates_stacked", "barrel_large", "box_stacked", "keg", "barrel_small_stack"]
 			for q in quadrants:
@@ -423,7 +452,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 			_piece(banner, c + Vector3(0, -0.1, -(back_wall + 0.24)), 0.0, Vector3(1.3, 0.85, 1.0))
 		"patio", "entrada":
 			for q in quadrants:
-				if r.randf() < 0.55:
+				if r.randf() < 0.55 and not (type == "entrada" and q.x < 0.0 and q.z > 0.0):  # ahí va la fogata
 					_prop("barrel_large" if r.randf() < 0.5 else "crates_stacked", c + q * 1.2)
 
 	if type == "pinchos":

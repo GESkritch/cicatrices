@@ -105,7 +105,7 @@ func _merchant() -> void:
 		ev.buy(p, id)
 		ev.buy(p, id)
 		run.seed_text = old
-		_check(p.ash == 10000 - cost and profile.ash() == bank - cost and ev.bought[p.net_id] == [id], "no cobra bien (una vez): " + id)
+		_check(p.ash == 10000 - cost and profile.ash() == bank and ev.bought[p.net_id] == [id], "no cobra bien (una vez): " + id)
 		var ok: bool = {"frasco": p.hp > before[5] and p.abilities.flasks == p.abilities.max_flasks,
 			"reliquia": p.offer.size() == 3 and not str(p.offer[0]).begins_with("$"),
 			"afilador": is_equal_approx(p.damage_mult, before[0] + 0.12), "corazon": is_equal_approx(p.max_hp, before[1] + 30.0),

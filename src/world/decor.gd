@@ -249,6 +249,8 @@ func _corners(cell: Vector2i, type: String, c: Vector3, r: RandomNumberGenerator
 			continue
 		var at: Vector3 = c + CORNERS[i]
 		var roll := r.randf()
+		if not f.free_at(at, 0.7):
+			continue
 		if roll < 0.26 and lit < 2:
 			lit += 1
 			_brazier(cell, at)
@@ -570,6 +572,8 @@ func _patch(at: Vector3, radius: float, mat: Material, layer := 0) -> void:
 
 
 func _coffin(at: Vector3) -> void:
+	if not f.free_at(at, 0.9):
+		return
 	var stone := _mat(Color(0.22, 0.27, 0.24))
 	f._solid(at + Vector3(0, 0.4, 0), Vector3(1.0, 0.8, 2.2))
 	Body.box(f, Vector3(1.0, 0.6, 2.2), at + Vector3(0, 0.3, 0), stone)
@@ -579,6 +583,8 @@ func _coffin(at: Vector3) -> void:
 
 
 func _anvil(at: Vector3) -> void:
+	if not f.free_at(at, 0.5):
+		return
 	var iron := _mat(Color(0.16, 0.16, 0.18))
 	f._solid(at + Vector3(0, 0.45, 0), Vector3(1.0, 0.9, 0.8))
 	Body.box(f, Vector3(0.6, 0.45, 0.55), at + Vector3(0, 0.23, 0), _mat(Color(0.25, 0.14, 0.08)))

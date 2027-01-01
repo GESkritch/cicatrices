@@ -12,7 +12,7 @@ const SIZE := 20.0
 var list := {}  # id -> {"tipo", "pos", "cell", "abierto", "node", "body"}
 
 
-func build(map: Dictionary, seed_text: String) -> void:
+func build(map: Dictionary, seed_text: String, fortress = null) -> void:
 	for cell in map["rooms"]:
 		var info: Dictionary = map["rooms"][cell]
 		if info["type"] in ["entrada", "trono"]:
@@ -31,7 +31,9 @@ func build(map: Dictionary, seed_text: String) -> void:
 			var d: Vector2i = MapGen.DIRS[r.randi_range(0, 3)]
 			var side := -1.0 if r.randf() < 0.5 else 1.0
 			var pos := center + Vector3(d.x, 0, d.y) * 8.7 + Vector3(absf(d.y), 0, absf(d.x)) * side * r.randf_range(3.9, 5.0)
-			if not (info["type"] == "armeria" and d.y == -1):
+			var crowded: bool = list.values().any(func(other): return other["pos"].distance_to(pos) < 0.9) \
+				or (fortress != null and not fortress.free_at(pos, 0.31))
+			if not (info["type"] == "armeria" and d.y == -1) and not crowded:
 				_jar("jarro_%d_%d" % [info["index"], i], cell, pos)
 	var rooms: Array = map["rooms"].keys().filter(func(c): return not map["rooms"][c]["type"] in ["entrada", "trono", "armeria"] \
 		and not list.has("cofre_%d" % map["rooms"][c]["index"]))

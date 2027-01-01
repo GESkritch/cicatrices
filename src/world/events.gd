@@ -305,8 +305,6 @@ func buy(p, id: String) -> void:
 		run.tell(p, "Mercader: «Te falta ceniza: son %d»." % cost)
 		return
 	p.ash -= cost
-	if p == run.player and run.profile:
-		run.profile.spend(cost)
 	match id:
 		"frasco":
 			p.heal(p.max_hp * 0.35)
