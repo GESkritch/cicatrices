@@ -214,6 +214,6 @@ static func extra(a) -> bool:
 			and a[6] >= 0 and number(a[7]) and number(a[8])):
 		return false
 	for id in a[5]:
-		if not (Boons.DATA.has(id) or (id.begins_with("$") and Shop.DATA.has(id.substr(1)))):
+		if not (Boons.valid(id) or (id.begins_with("$") and Shop.DATA.has(id.substr(1)))):
 			return false
 	return a[1].size() <= 32 and _finite_numbers(a[1])

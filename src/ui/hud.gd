@@ -535,7 +535,7 @@ func _offer(run, player) -> void:
 		var parts: Array = []
 		for i in offer.size():
 			var id := str(offer[i])
-			parts.append("[%s] %s" % [Keys.label("mejora%d" % (i + 1)), Boons.DATA[id][0] if Boons.DATA.has(id) else id])
+			parts.append("[%s] %s" % [Keys.label("mejora%d" % (i + 1)), Boons.title(id) if Boons.valid(id) else id])
 		offer_mini.text = "Mejora lista:  " + "   ".join(parts)
 		offer_mini.offset_top = 132.0 if boss_box.visible or card.visible else 14.0
 		offer_mini.offset_bottom = offer_mini.offset_top + 22.0
@@ -562,13 +562,13 @@ func _offer(run, player) -> void:
 				text.text = "%s\n%s" % [info[0], info[1]]
 				text.add_theme_color_override("font_color", Style.BONE if can else Color(0.55, 0.53, 0.5))
 				item.queue_redraw()
-		elif Boons.DATA.has(raw):
-			if dirty or item.price != -1 or not item.affordable or item.id != raw:
-				item.id = raw
+		elif Boons.valid(raw):
+			if dirty or item.price != -1 or not item.affordable or item.id != Boons.base(raw):
+				item.id = Boons.base(raw)
 				item.price = -1
 				item.affordable = true
-				text.text = "%s\n%s" % [Boons.DATA[raw][0], Boons.DATA[raw][1]]
-				text.add_theme_color_override("font_color", Style.BONE)
+				text.text = "%s\n%s" % [Boons.title(raw), Boons.text(raw)]
+				text.add_theme_color_override("font_color", Style.BONE if Boons.rank(raw) == 0 else Boons.RARITY[Boons.rank(raw)][2])
 				item.queue_redraw()
 		if fresh:
 			# Las tarjetas suben una tras otra.

@@ -71,17 +71,61 @@ const DATA := {
 const REPEATABLE := ["filo", "corazon", "sangre", "piel", "furor", "remachador"]
 
 
+## Rareza: [nombre, extra que trae, color, daño de más, vida de más]. Va en el id como "filo+1".
+const RARITY := [
+	["", "", Color(0.85, 0.8, 0.72), 0.0, 0.0],
+	["Rara", "Además, +6% de daño", Color(0.4, 0.7, 1.0), 0.06, 0.0],
+	["Legendaria", "Además, +12% de daño y +25 de vida", Color(1.0, 0.75, 0.2), 0.12, 25.0],
+]
+
+
+static func base(raw: String) -> String:
+	return raw.get_slice("+", 0)
+
+
+static func rank(raw: String) -> int:
+	return clampi(raw.get_slice("+", 1).to_int(), 0, 2) if "+" in raw else 0
+
+
+static func valid(raw) -> bool:
+	return raw is String and DATA.has(base(raw)) and raw in [base(raw), base(raw) + "+1", base(raw) + "+2"]
+
+
+static func title(raw: String) -> String:
+	var name: String = DATA[base(raw)][0]
+	return name if rank(raw) == 0 else "%s (%s)" % [name, RARITY[rank(raw)][0].to_lower()]
+
+
+static func text(raw: String) -> String:
+	var out: String = DATA[base(raw)][1]
+	return out if rank(raw) == 0 else "%s. %s" % [out, RARITY[rank(raw)][1]]
+
+
 ## Tres opciones distintas; la misma semilla y momento dan las mismas.
-static func offer(seed_text: String, number: int, player_id: String, owned: Array, level := 1) -> Array:
+## `best`: rareza mínima (los premios difíciles la traen asegurada).
+static func offer(seed_text: String, number: int, player_id: String, owned: Array, level := 1, best := 0) -> Array:
 	var rng := SeedUtil.rng(seed_text, "mejora %d %s" % [number, player_id])
 	var pool: Array = DATA.keys().filter(func(id): return DATA[id][2] <= level and (id in REPEATABLE or not id in owned))
 	var out: Array = []
 	while out.size() < 3 and not pool.is_empty():
 		out.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
+	var legendary := minf(0.04 + 0.006 * level, 0.14)
+	var rare := minf(0.18 + 0.012 * level, 0.36)
+	for i in out.size():
+		var roll := rng.randf()
+		var quality := maxi(2 if roll < legendary else (1 if roll < legendary + rare else 0), best)
+		if quality > 0:
+			out[i] = "%s+%d" % [out[i], quality]
 	return out
 
 
-static func apply(p, id: String) -> void:
+static func apply(p, raw: String) -> void:
+	var id := base(raw)
+	var extra: Array = RARITY[rank(raw)]
+	p.damage_mult += extra[3]
+	if extra[4] > 0.0:
+		p.max_hp += extra[4]
+		p.heal(extra[4])
 	p.boons.append(id)
 	match id:
 		"filo":

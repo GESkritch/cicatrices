@@ -373,6 +373,9 @@ El mercader vende objetos; las salas de desafío ofrecen recompensas.
 Las cacerías esperan en niveles señalados. La maestría mejora tus armas y los logros pagan ceniza.
 Los pactos de ceniza aumentan el reto y la recompensa.
 
+[b]Premios, rarezas y apuestas[/b]
+Las puertas anuncian qué da cada sala al limpiarla: mejora, ceniza o cura. Las mejoras pueden salir raras (azul) o legendarias (doradas). En el pozo puedes apostar ceniza, y en el Reto diario todos juegan el mismo mapa.
+
 [b]Entre asaltos: La Forja[/b]
 La ceniza que ganas compra mejoras que se quedan para siempre.
 Ahí eliges qué armas y habilidades llevas; al subir de nivel se abren más.
@@ -455,6 +458,7 @@ func show_main() -> void:
 		var saved_level: int = int(chronicle.data["asalto"].get("nivel", chronicle.level()))
 		box.add_child(_main_button("Continuar asalto (nivel %d)" % saved_level, func(): start("", true)))
 	box.add_child(_main_button("Nuevo asalto", _new_run))
+	box.add_child(_main_button("Reto diario", show_daily))
 	box.add_child(_main_button("Jugar con amigos (hasta 4)", show_lobby))
 	box.add_child(_main_button("La Forja  ·  %d de ceniza" % profile.ash(), show_forge.bind(show_main)))
 	box.add_child(_main_button("Mi personaje", show_creator))
@@ -865,7 +869,7 @@ func show_enemies(back: Callable) -> void:
 	_panel("Los capitanes", text, [["Volver", back]])
 
 
-func start(seed_text: String, resume: bool, together := false, pvp := false) -> void:
+func start(seed_text: String, resume: bool, together := false, pvp := false, daily := "") -> void:
 	if pvp and (not together or resume or net.role != "anfitrion" or net.room_mode != "pvp" or net.guests().is_empty()):
 		return
 	_end_run()
@@ -876,6 +880,13 @@ func start(seed_text: String, resume: bool, together := false, pvp := false) -> 
 	if not pvp:
 		run.chronicle = chronicle
 		run.resume = resume
+		if daily != "":  # una crónica aparte, que no se guarda ni toca la campaña
+			run.daily = daily
+			run.chronicle = chronicle.get_script().new()
+			run.chronicle.path = ""
+			run.chronicle.new_world("DIA " + daily)
+			run.chronicle.data["nivel"] = 3
+			seed_text = "DIA " + daily
 	run.hero = hero
 	if pvp:
 		run.loadout = profile.summary()
@@ -894,7 +905,7 @@ func start(seed_text: String, resume: bool, together := false, pvp := false) -> 
 	add_child(run)
 	if run.net:
 		net.run = run
-	if not resume and not pvp:
+	if not resume and not pvp and daily == "":
 		chronicle.log_event("Asaltas %s." % chronicle.data["fortaleza"]["nombre"])
 		run.store()
 	if not pvp:
@@ -973,6 +984,25 @@ func _on_run_ended(won: bool, summary: String) -> void:
 func _show_final(buttons: Array) -> void:
 	screen = "final"
 	_panel(final_screen[0], final_screen[1], buttons)
+
+
+## El mismo mapa para todos durante el día: se comparan tiempos.
+func show_daily() -> void:
+	screen = "reto"
+	_clear()
+	var today := Time.get_date_string_from_system()
+	var lines: Array = []
+	var days: Array = profile.data["diario"].keys()
+	days.sort()
+	days.reverse()
+	for day in days.slice(0, 8):
+		var best: Dictionary = profile.data["diario"][day]
+		var spent := "%d:%02d" % [best["tiempo"] / 60, best["tiempo"] % 60]
+		lines.append("%s · %s" % [day, "VICTORIA en %s · %d bajas" % [spent, best["bajas"]] if best["gana"]
+			else "caíste a los %s · %d bajas" % [spent, best["bajas"]]])
+	var text := "Hoy todos juegan la misma fortaleza de nivel 3, sin pactos y en dificultad normal. Compara tu marca con la de tus amigos. No avanza tu campaña; la ceniza, los logros y la maestría sí cuentan."
+	text += "\n\nTus mejores marcas:\n" + ("\n".join(lines) if not lines.is_empty() else "Todavía ninguna.")
+	_panel("Reto diario · " + today, text, [["Jugar el reto de hoy", func(): start("", false, false, false, today)], ["Volver", show_main]])
 
 
 ## Empezar de cero abandona el asalto guardado y la ceniza que aún no cobraste: se avisa antes.

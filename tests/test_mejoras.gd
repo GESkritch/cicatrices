@@ -38,8 +38,8 @@ func _physics_process(_delta: float) -> bool:
 		p.brain = func(_u): pass
 		_check(p.offer.is_empty(), "no debe haber mejora al empezar")
 		var cell: Vector2i
-		for f in run.fighters:
-			if f != p and f != run.boss:
+		for f in run.fighters:  # una sala cuyo premio anunciado sea una mejora
+			if f != p and f != run.boss and run.prizes.rooms.get(f.home) == "mejora":
 				cell = f.home
 				break
 		for f in run.fighters.duplicate():
@@ -49,7 +49,7 @@ func _physics_process(_delta: float) -> bool:
 		var chosen: String = p.offer[0]
 		p.act("mejora", 7)
 		p.act("mejora", 0)
-		_check(p.boons == [chosen] and p.offer.is_empty(), "no se aplica la mejora elegida")
+		_check(p.boons == [Boons.base(chosen)] and p.offer.is_empty(), "no se aplica la mejora elegida")
 		for id in Boons.DATA:
 			Boons.apply(p, id)
 		_check(p.parry_window > 0.2 and p.abilities.max_flasks >= 3 and p.lifesteal >= 3.0, "las mejoras no surten efecto")

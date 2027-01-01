@@ -6,6 +6,7 @@ const Enemy = preload("res://src/actors/enemy.gd")
 const Boss = preload("res://src/actors/boss.gd")
 const Fortress = preload("res://src/world/fortress.gd")
 const Portal = preload("res://src/world/portal.gd")
+const Prizes = preload("res://src/world/prizes.gd")
 const Orb = preload("res://src/world/orb.gd")
 const Things = preload("res://src/world/things.gd")
 const Zone = preload("res://src/world/zone.gd")
@@ -105,6 +106,8 @@ var kills := 0
 var ready_done := false
 var boss
 var fortress
+var prizes  # Prizes: lo que da cada sala
+var daily := ""  # fecha del reto diario ("" = campaña)
 var banked := 0  # ceniza de este asalto ya pasada al perfil
 var secret_hits := 0
 var things
@@ -154,8 +157,9 @@ func _ready() -> void:
 		seed_text = saved["semilla"]
 	level = chronicle.level()
 	lore = chronicle.lore()
-	pacts = Pacts.clean(saved.get("pactos")) if saved else _chosen_pacts()
-	var factors: Array = Settings.DIFFICULTY[Settings.get_value("dificultad")]
+	pacts = Pacts.clean(saved.get("pactos")) if saved else ([] if daily != "" else _chosen_pacts())
+	# El reto diario es igual para todos: sin pactos y en la dificultad normal.
+	var factors: Array = Settings.DIFFICULTY["normal" if daily != "" else Settings.get_value("dificultad")]
 	var team := 1 + guests.size()  # con más amigos, la fortaleza se pone más brava
 	hp_factor = factors[0] * Levels.crowd_hp(team, level) * (1.35 if "hierro" in pacts else 1.0)
 	damage_factor = factors[1] * Levels.crowd_damage(team, level) * (1.25 if "furia" in pacts else 1.0)
@@ -234,6 +238,9 @@ func _build() -> void:
 	things = Things.new()
 	add_child(things)
 	things.build(map, seed_text, fortress)
+	prizes = Prizes.new()
+	add_child(prizes)
+	prizes.build(map, seed_text)
 	_build_altar()
 	_build_ember()
 	hud = Hud.new()
@@ -247,7 +254,7 @@ func _build() -> void:
 	events.build()
 	braziers = Braziers.new()
 	add_child(braziers)
-	braziers.build(map, seed_text, level, [altar_cell, events.shop_cell, events.totem_cell, events.lair], fortress)
+	braziers.build(map, seed_text, level, [altar_cell, events.shop_cell, events.totem_cell, events.well_cell, events.lair], fortress)
 	arena = Arena.new()
 	arena.run = self
 	add_child(arena)
@@ -338,8 +345,9 @@ func _restore(saved: Dictionary) -> void:
 		if Boons.DATA.has(id):
 			Boons.apply(player, id)
 	player.rebirth = int(saved.get("brasa", player.rebirth))
-	player.offer = saved.get("oferta", []).filter(func(id): return Boons.DATA.has(id))
+	player.offer = saved.get("oferta", []).filter(func(id): return Boons.valid(id))
 	player.pending = int(saved.get("en_cola", 0))
+	player.premium = int(saved.get("premium", 0))
 	player.ash = int(saved.get("ceniza", 0))
 	var bags = saved.get("bolsas")
 	if bags is Dictionary:
@@ -394,7 +402,7 @@ func store() -> void:
 	chronicle.data["asalto"] = {"formato": Chronicle.RUN_FORMAT, "semilla": seed_text, "bolsas": bags,
 		"vida": player.hp if player.is_alive() else player.max_hp * 0.3, "vida_max": player.max_hp,
 		"dano": player.damage_mult, "brasa": player.rebirth, "frascos": player.abilities.flasks, "mejoras": player.boons.duplicate(),
-		"oferta": player.offer.duplicate(), "en_cola": player.pending, "bajas": kills, "duracion": time, "ceniza": player.ash,
+		"oferta": player.offer.duplicate(), "en_cola": player.pending, "premium": player.premium, "bajas": kills, "duracion": time, "ceniza": player.ash,
 		"limpias": cleared.keys().map(func(c): return var_to_str(c)), "arma": player.weapon_id, "muertos": dead.keys(),
 		"usados": used.keys().map(func(c): return var_to_str(c)), "abiertos": _opened(), "habitos": habits.duplicate(true),
 		"visitadas": visited.keys().map(func(c): return var_to_str(c)),
@@ -998,17 +1006,44 @@ func _check_cleared(cell: Vector2i) -> void:
 	cleared[cell] = true
 	if "memoria" in pacts:
 		_remember()
-	if cleared.size() % 2 == 1:
-		for p in players:
-			p.pending += 1
-			_next_offer(p)
+	_give_prize(cell)
+
+
+## El premio que anunciaban las puertas de la sala.
+func _give_prize(cell: Vector2i) -> void:
+	var id: String = prizes.id_of(cell)
+	var kind: String = prizes.claim(cell)
+	if kind == "":
+		return
+	relay("abrir", [id])
+	sfx.play("desvio")
+	match kind:
+		"mejora":
+			for p in players:
+				p.pending += 1
+				_next_offer(p)
+			hud.message("Sala limpia: elijan una mejora.")
+		"ceniza":
+			var amount := 14 + 5 * level
+			_reward(amount, true)
+			hud.message("Sala limpia: +%d de ceniza." % amount)
+		"cura":
+			for p in players:
+				if p.is_alive():
+					p.heal(p.max_hp * 0.3)
+				p.abilities.flasks = mini(p.abilities.flasks + 1, p.abilities.max_flasks)
+			hud.message("Sala limpia: recuperan vida y un frasco.")
 
 
 func _next_offer(p) -> void:
 	if not p.offer.is_empty() or p.pending <= 0:
 		return
 	p.pending -= 1
-	p.offer = Boons.offer(seed_text, p.boons.size(), p.net_id, p.boons, level)
+	var best := 0
+	if p.premium > 0:
+		p.premium -= 1
+		best = 1
+	p.offer = Boons.offer(seed_text, p.boons.size(), p.net_id, p.boons, level, best)
 
 
 func choose_boon(p, index: int) -> void:
@@ -1020,7 +1055,7 @@ func choose_boon(p, index: int) -> void:
 		return
 	p.offer = []
 	Boons.apply(p, id)
-	tell(p, "Mejora: %s. %s." % [Boons.DATA[id][0], Boons.DATA[id][1]])
+	tell(p, "Mejora: %s. %s." % [Boons.title(id), Boons.text(id)])
 	sfx.play("desvio")
 	_next_offer(p)
 	store()
@@ -1114,7 +1149,11 @@ func _open_secret() -> void:
 
 
 func _mark_open(id: String, animate := true) -> void:
-	if id == "secreto":
+	if id == "pozo":
+		events.spend_well()
+	elif id.begins_with("premio_"):
+		prizes.claim_id(id)
+	elif id == "secreto":
 		_open_secret()
 	elif id.begins_with("columna_"):
 		arena.break_pillar(id.get_slice("_", 1).to_int())
@@ -1132,6 +1171,7 @@ func _opened() -> Array:
 		out.push_front("secreto")  # primero: las cosas de dentro existen al abrirlo
 	if used.has(altar_cell):
 		out.append("altar")
+	out.append_array(prizes.claimed)
 	return out
 
 
@@ -1270,7 +1310,7 @@ func _build_altar() -> void:
 	altar = Node3D.new()
 	var middle := Fortress.center(altar_cell)
 	altar.position = fortress.first_free([Vector3(-4.5, 0, 4.5), Vector3(-3.2, 0, 3.2), Vector3(3.2, 0, 3.2),
-		Vector3(-3.2, 0, -3.2), Vector3(-7.0, 0, 3.0)].map(func(off): return middle + off), 0.7)
+		Vector3(-3.2, 0, -3.2), Vector3(-7.0, 0, 3.0), Vector3(-2.6, 0, 2.6), Vector3(2.6, 0, 2.6)].map(func(off): return middle + off), 0.7)
 	add_child(altar)
 	Body.box(altar, Vector3(1.4, 0.5, 1.4), Vector3(0, 0.25, 0), Body.material(Color(0.22, 0.2, 0.25)))
 	Body.box(altar, Vector3(0.8, 0.5, 0.8), Vector3(0, 0.75, 0), Body.material(Color(0.3, 0.27, 0.32)))
@@ -2103,7 +2143,7 @@ func _victory() -> void:
 	if not news.is_empty():
 		summary += "\n" + "\n".join(news)
 	hud.banner("COMANDANTE CAÍDO", Color(0.95, 0.76, 0.32))
-	if profile:  # si se cierra el juego antes de la pantalla final, no se pierde nada
+	if profile and daily == "":  # si se cierra el juego antes de la pantalla final, no se pierde nada
 		profile.reach(chronicle.level())
 		profile.save()
 	_bank()
@@ -2295,14 +2335,16 @@ func _finish(show := true) -> void:
 	for p in players:
 		earned[p.net_id] = p.ash
 		var record: Dictionary = p.stats.duplicate()
-		if won:
+		if won and daily == "":
 			record["nivel"] = chronicle.level()
 		done[p.net_id] = record
 	if show:
 		relay("fin", [won, summary, earned, done])
 	if profile:
 		_bank()
-		if won:
+		if daily != "":
+			profile.record_daily(daily, won, int(time), kills)
+		elif won:
 			profile.reach(chronicle.level())
 		summary += _record(done.get(player.net_id, {}))
 		profile.save()

@@ -33,7 +33,7 @@ func build(map: Dictionary, seed_text: String, level: int, taken: Array, fortres
 		var at := middle + Vector3(4.6, 0, -4.6)
 		if fortress != null:
 			at = fortress.first_free([Vector3(4.6, 0, -4.6), Vector3(3.2, 0, -3.2), Vector3(-3.2, 0, -3.2),
-				Vector3(3.2, 0, 3.2), Vector3(7.0, 0, -3.0)].map(func(off): return middle + off), 0.45)
+				Vector3(3.2, 0, 3.2), Vector3(7.0, 0, -3.0), Vector3(2.6, 0, -2.6), Vector3(-2.6, 0, -2.6)].map(func(off): return middle + off), 0.45)
 		_add_brazier(at, cell, order[i])
 
 

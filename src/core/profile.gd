@@ -37,7 +37,7 @@ var data := defaults()
 static func defaults() -> Dictionary:
 	return {"ceniza": 0, "total": 0, "nivel": 1, "forja": {}, "armas": Weapons.BASIC.duplicate(),
 		"habilidades": DEFAULT_ABILITIES.duplicate(), "maestria": {}, "logros": [], "estadisticas": {},
-		"pactos": [], "trofeos": []}
+		"pactos": [], "trofeos": [], "diario": {}}
 
 
 static func _int(v, top: int) -> int:
@@ -73,6 +73,12 @@ static func clean(d) -> Dictionary:
 			if key is String and key.length() <= 32 and out["estadisticas"].size() < 64:
 				out["estadisticas"][key] = _int(d["estadisticas"][key], 100000000)
 	out["pactos"] = Pacts.clean(d.get("pactos"))
+	if d.get("diario") is Dictionary:
+		for day in d["diario"]:
+			var run = d["diario"][day]
+			if day is String and day.length() == 10 and run is Dictionary:
+				out["diario"][day] = {"gana": run.get("gana") == true, "tiempo": _int(run.get("tiempo"), 360000),
+					"bajas": _int(run.get("bajas"), 100000)}
 	if d.get("trofeos") is Array:
 		for id in d["trofeos"]:
 			if id is String and id.length() <= 16 and out["trofeos"].size() < 32 and not id in out["trofeos"]:
@@ -91,6 +97,20 @@ static func _pick(chosen, allowed: Array, fallback: Array, amount: int) -> Array
 		if out.size() < amount and not id in out:
 			out.append(id)
 	return out
+
+
+## Guarda el mejor intento de cada día: ganar vale más; después, menos tiempo (o más bajas si no se ganó).
+func record_daily(day: String, won: bool, seconds: int, kills: int) -> void:
+	var best: Dictionary = data["diario"].get(day, {})
+	var better: bool = best.is_empty() or (won and not best["gana"])
+	if not better and won == best["gana"]:
+		better = seconds < best["tiempo"] if won else kills > best["bajas"]
+	if better:
+		data["diario"][day] = {"gana": won, "tiempo": seconds, "bajas": kills}
+	var days: Array = data["diario"].keys()
+	days.sort()
+	while days.size() > 30:
+		data["diario"].erase(days.pop_front())
 
 
 func exists() -> bool:

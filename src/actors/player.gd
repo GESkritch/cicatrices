@@ -33,6 +33,7 @@ var shake := 0.0  # temblor de cámara en los golpes pesados
 var target  # enemigo fijado (o null)
 var abilities := Abilities.new()
 var boons: Array = []  # mejoras elegidas en este asalto
+var premium := 0  # elecciones en espera que vienen con rareza asegurada
 var offer: Array = []  # tres mejoras (o artículos "$x" del mercader) esperando elección
 var pending := 0  # ofertas en cola
 var lifesteal := 0.0

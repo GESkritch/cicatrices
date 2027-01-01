@@ -17,6 +17,8 @@ const MIMIC_CHANCE := 0.07
 const SHOP_REACH := 3.0
 const SHOP_LEAVE := 4.5  # más lejos que esto, el mercader deja de atenderte
 const TOTEM_REACH := 2.6
+const WELL_REACH := 2.6
+const WELL_CHANCE := 0.5
 const WAVES := [3, 4, 5]  # enemigos por oleada (uno más por cada compañero)
 const WAVE_PAUSE := 1.2
 
@@ -27,6 +29,10 @@ var shop_at := Vector3.ZERO
 var totem_cell = null  # Vector2i
 var totem_at := Vector3.ZERO
 var totem_glow: Node3D
+var well_cell = null  # Vector2i
+var well_at := Vector3.ZERO
+var well_glow: Node3D
+var well_used := false
 var hunt_kind := ""
 var lair = null  # Vector2i
 var bought := {}  # net_id -> [ids comprados]
@@ -58,6 +64,10 @@ func build() -> void:
 		totem_cell = _pick_room("desafio", [lair, shop_cell], false)
 		if totem_cell != null:
 			_build_totem()
+	if SeedUtil.rng(run.seed_text, "pozo hay").randf() < WELL_CHANCE:
+		well_cell = _pick_room("pozo", [lair, shop_cell, totem_cell], false)
+		if well_cell != null:
+			_build_well()
 	_announce.call_deferred()  # cuando ya están los enemigos, también en el invitado
 
 
@@ -217,6 +227,76 @@ func _build_totem() -> void:
 	_lamp(totem_glow, Color(1.0, 0.4, 0.15), Vector3(0, 3.0, 0), 2.2)
 
 
+func _build_well() -> void:
+	var middle := Fortress.center(well_cell)
+	well_at = run.fortress.first_free([Vector3(-3.4, 0, -3.4), Vector3(3.4, 0, 3.4), Vector3(-3.4, 0, 3.4),
+		Vector3(3.4, 0, -3.4), Vector3(-2.6, 0, -2.6), Vector3(2.6, 0, 2.6), Vector3(-2.6, 0, 2.6),
+		Vector3(2.6, 0, -2.6)].map(func(off): return middle + off), 0.9)
+	var well := Node3D.new()
+	well.position = well_at
+	add_child(well)
+	var stone := Body.material(Color(0.3, 0.28, 0.33))
+	for i in 8:
+		var angle := TAU * i / 8.0
+		Body.box(well, Vector3(0.55, 0.7, 0.3), Vector3(cos(angle), 0, sin(angle)) * 0.65 + Vector3(0, 0.35, 0), stone,
+			Vector3(0, -rad_to_deg(angle) + 90.0, 0))
+	Body.box(well, Vector3(0.9, 0.08, 0.9), Vector3(0, 0.45, 0), Body.material(Color(0.25, 0.08, 0.4), 1.2))
+	_collider(well, Vector3(1.6, 0.8, 1.6), Vector3(0, 0.4, 0))
+	run.fortress.solids.append(AABB(well_at - Vector3(0.8, 0, 0.8), Vector3(1.6, 1.0, 1.6)))
+	well_glow = Node3D.new()
+	well.add_child(well_glow)
+	Body.box(well_glow, Vector3(0.34, 0.34, 0.08), Vector3(0, 1.4, 0), Body.material(Color(1.0, 0.8, 0.25), 2.5), Vector3(0, 0, 45))
+	_lamp(well_glow, Color(0.7, 0.45, 1.0), Vector3(0, 1.8, 0))
+	var label := Label3D.new()
+	label.text = "Pozo de la apuesta"
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.font_size = 30
+	label.outline_size = 10
+	label.pixel_size = 0.008
+	label.modulate = Color(0.85, 0.7, 1.0)
+	label.position.y = 2.1
+	well_glow.add_child(label)
+
+
+func well_price() -> int:
+	return 20 + 5 * run.level
+
+
+func _near_well(p) -> bool:
+	return well_cell != null and not well_used and p.global_position.distance_to(well_at) < WELL_REACH
+
+
+func spend_well() -> void:
+	well_used = true
+	if well_glow:
+		well_glow.visible = false
+
+
+## Una sola tirada por fortaleza: mejora rara, dos veces y media la ceniza, o nada.
+func _gamble(p) -> void:
+	var cost := well_price()
+	if p.ash < cost:
+		run.tell(p, "El pozo pide %d de ceniza." % cost)
+		return
+	p.ash -= cost
+	spend_well()
+	run.relay("abrir", ["pozo"])
+	var roll := SeedUtil.rng(run.seed_text, "apuesta").randf()
+	if roll < 0.4:
+		p.pending += 1
+		p.premium += 1
+		run._next_offer(p)
+		run.hud.message("El pozo brilla: mejora rara para %s." % p.display_name)
+	elif roll < 0.7:
+		var won := int(cost * 2.5)
+		p.ash += won
+		run.hud.message("El pozo devuelve %d de ceniza a %s." % [won, p.display_name])
+	else:
+		run.hud.message("El pozo se traga la ceniza de %s. Mala suerte." % p.display_name)
+	run.sound("desvio" if roll < 0.7 else "aviso")
+	run.store()
+
+
 # --- cofres mímico ---
 
 ## Antes del premio normal de un cofre. true = no era un cofre.
@@ -367,6 +447,9 @@ func use(p) -> bool:
 	if _near_totem(p):
 		_start_challenge(p)
 		return true
+	if _near_well(p):
+		_gamble(p)
+		return true
 	return false
 
 
@@ -377,6 +460,8 @@ func prompt(p) -> String:
 		return "[%s] %s · tienes %d de ceniza" % [Keys.label("usar"), "Dejar de comerciar" if _shop_open(p) else "Comerciar", p.ash]
 	if _near_totem(p):
 		return "[%s] Aceptar el desafío: tres oleadas a puerta cerrada" % Keys.label("usar")
+	if _near_well(p):
+		return "[%s] Apostar %d de ceniza: mejora rara, ceniza de más o nada" % [Keys.label("usar"), well_price()]
 	return ""
 
 
@@ -440,10 +525,11 @@ func _win_challenge() -> void:
 	bars(totem_cell, false)
 	run.relay("rejas_reto", [totem_cell, false])
 	for p in run.players:
+		p.premium += 1  # aguantar las tres oleadas asegura rareza
 		_prize(p, "retos")
 	run._reward(30 + 12 * run.level)
 	run.hud.banner("DESAFÍO SUPERADO", Color(0.95, 0.76, 0.32))
-	run.hud.message("Las rejas suben: ceniza y una mejora para todos.")
+	run.hud.message("Las rejas suben: ceniza y una mejora rara para todos.")
 	run.store()
 
 
@@ -523,7 +609,7 @@ func _spawn_beast():
 # --- guardar y continuar ---
 
 func state() -> Dictionary:
-	return {"comprado": bought.duplicate(true), "reto": challenge_used,
+	return {"comprado": bought.duplicate(true), "reto": challenge_used, "pozo": well_used,
 		"mimicos": mimics.keys().filter(func(id): return run.things.list[id]["abierto"])}
 
 
@@ -540,6 +626,8 @@ func restore(saved) -> void:
 				_lasting(run.player, id)
 	if saved.get("reto") == true:
 		_spend_totem()
+	if saved.get("pozo") == true:
+		spend_well()
 	var opened = saved.get("mimicos")
 	if opened is Array:
 		for id in opened:
