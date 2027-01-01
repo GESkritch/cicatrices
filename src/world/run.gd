@@ -407,6 +407,11 @@ func _alive_state() -> Dictionary:
 
 func _restore_enemies(saved: Dictionary) -> void:
 	var alive: Dictionary = saved.get("vivos", {})
+	# Al continuar no entra nadie nuevo: sin esto, el relevo de un capitán caído aparecía de golpe.
+	if not alive.is_empty():
+		for f in fighters.duplicate():
+			if not f in players and f != boss and not alive.has(f.data["id"]):
+				_remove(f)
 	if boss and range(3).any(func(i): return alive.has("ayuda_%d" % i) or dead.has("ayuda_%d" % i)):
 		boss.called_help = true
 		for i in 3:
