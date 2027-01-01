@@ -25,6 +25,7 @@ const DATA := {
 	"ojo_clinico": ["Ojo clínico", "Da 25 golpes certeros", "certeros", 25, 150],
 	"cirujano": ["Cirujano de cicatrices", "Da 200 golpes certeros", "certeros", 200, 600],
 	"regateador": ["Buen cliente", "Compra 15 cosas al mercader", "compras", 15, 120],
+	"buscador": ["Nada se me esconde", "Encuentra 5 salas ocultas", "secretos", 5, 250],
 	"nivel5": ["Hasta las catacumbas", "Llega al nivel 6", "nivel", 6, 80],
 	"nivel10": ["La forja negra", "Llega al nivel 11", "nivel", 11, 200],
 	"nivel20": ["Las cumbres", "Llega al nivel 21", "nivel", 21, 500],

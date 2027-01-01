@@ -12,7 +12,7 @@ const SIZE := 20.0
 var list := {}  # id -> {"tipo", "pos", "cell", "abierto", "node", "body"}
 
 
-func build(map: Dictionary, seed_text: String, fortress = null) -> void:
+func build(map: Dictionary, seed_text: String, fortress = null, level := 1) -> void:
 	for cell in map["rooms"]:
 		var info: Dictionary = map["rooms"][cell]
 		if info["type"] in ["entrada", "trono"]:
@@ -48,6 +48,49 @@ func build(map: Dictionary, seed_text: String, fortress = null) -> void:
 		var pos := Vector3(cell.x * SIZE, 0, cell.y * SIZE) + Vector3(d.x, 0, d.y) * 8.3 + Vector3(absf(d.y), 0, absf(d.x)) * 1.6
 		_note("nota_%d" % notes, cell, pos, atan2(float(-d.x), float(-d.y)))
 		notes += 1
+	if map.has("secret"):
+		_seals(map, seed_text, fortress, 3 if level >= 10 else 2)
+
+
+## Las runas que sellan la sala oculta, cada una en una sala distinta y pegada a una pared.
+func _seals(map: Dictionary, seed_text: String, fortress, amount: int) -> void:
+	var r := SeedUtil.rng(seed_text, "runas")
+	var rooms: Array = map["rooms"].keys().filter(func(c): return not map["rooms"][c]["type"] in ["entrada", "trono"] \
+		and c != map["secret"]["from"])
+	var placed := 0
+	while placed < amount and not rooms.is_empty():
+		var cell: Vector2i = rooms.pop_at(r.randi_range(0, rooms.size() - 1))
+		var spots: Array = []
+		for d in MapGen.DIRS:
+			if map["rooms"][cell]["doors"].has(d) or MapGen.secret_wall(map, cell, d):
+				continue
+			for side in [-2.6, 2.6, -6.2, 6.2]:
+				var pos: Vector3 = Vector3(cell.x * SIZE, 0, cell.y * SIZE) + Vector3(d.x, 0, d.y) * 8.5 + Vector3(absf(d.y), 0, absf(d.x)) * side
+				if list.values().any(func(other): return other["pos"].distance_to(pos) < 1.2):
+					continue
+				if fortress == null or fortress.free_at(pos, 0.31):
+					spots.append([pos, atan2(float(-d.x), float(-d.y))])
+		if spots.is_empty():
+			continue
+		var spot: Array = spots[r.randi_range(0, spots.size() - 1)]
+		_seal("runa_%d" % placed, cell, spot[0], spot[1])
+		placed += 1
+
+
+func _seal(id: String, cell: Vector2i, pos: Vector3, yaw: float) -> void:
+	var node := _register(id, "runa", cell, pos, yaw, Vector3(0.6, 0.9, 0.4))
+	var stone := Body.material(Color(0.2, 0.18, 0.22))
+	var glow := Body.material(Color(0.7, 0.3, 1.0), 2.2)
+	Body.box(node, Vector3(0.55, 0.75, 0.22), Vector3(0, 0.38, 0), stone)
+	Body.box(node, Vector3(0.07, 0.42, 0.04), Vector3(0, 0.42, 0.12), glow)
+	Body.box(node, Vector3(0.24, 0.07, 0.04), Vector3(0.05, 0.5, 0.12), glow, Vector3(0, 0, -30))
+	Body.box(node, Vector3(0.24, 0.07, 0.04), Vector3(-0.05, 0.32, 0.12), glow, Vector3(0, 0, -30))
+	_light(node, Color(0.65, 0.3, 1.0), 0.7, 0.9, 2.2)
+
+
+## Cuántas runas siguen enteras.
+func seals_left() -> int:
+	return list.values().filter(func(t): return t["tipo"] == "runa" and not t["abierto"]).size()
 
 
 ## Lo que hay en la sala oculta: un cofre y varios jarrones. Se coloca al derribar la pared.
@@ -58,7 +101,8 @@ func add_secret(map: Dictionary) -> void:
 	var back := Vector3(away.x, 0, away.y)
 	var side := Vector3(absf(away.y), 0, absf(away.x))
 	_chest("cofre_secreto", cell, center + back * 3.0, atan2(float(-away.x), float(-away.y)))
-	var spots := [side * 3.0 + back * 3.0, side * -3.0 + back * 3.0, side * 5.0, side * -5.0, back * 6.5]
+	var spots := [side * 3.0 + back * 3.0, side * -3.0 + back * 3.0, side * 5.0, side * -5.0, back * 6.5,
+		side * 6.5 + back * 5.0, side * -6.5 + back * 5.0, side * 2.0 + back * 6.5, side * -2.0 + back * 6.5]
 	for i in spots.size():
 		_jar("jarro_secreto_%d" % i, cell, center + spots[i])
 
@@ -148,7 +192,7 @@ func nearest(pos: Vector3) -> String:
 	var dist := REACH
 	for id in list:
 		var thing: Dictionary = list[id]
-		if thing["abierto"] or thing["tipo"] == "jarron":
+		if thing["abierto"] or thing["tipo"] in ["jarron", "runa"]:
 			continue
 		var d := pos.distance_to(thing["pos"])
 		if d < dist:
@@ -163,12 +207,12 @@ func prompt(id: String) -> String:
 	return "[G] Abrir el cofre" if list[id]["tipo"] == "cofre" else "[G] Leer el pergamino"
 
 
-## Jarrones al alcance de un golpe.
+## Jarrones y runas al alcance de un golpe.
 func jars_near(pos: Vector3, forward: Vector3, reach: float, arc_degrees: float) -> Array:
 	var out: Array = []
 	for id in list:
 		var thing: Dictionary = list[id]
-		if thing["abierto"] or thing["tipo"] != "jarron":
+		if thing["abierto"] or not thing["tipo"] in ["jarron", "runa"]:
 			continue
 		var to: Vector3 = thing["pos"] - pos
 		to.y = 0
@@ -199,7 +243,7 @@ func open(id: String, animate := true) -> bool:
 			else:
 				lid.rotation.x = -1.9
 			node.get_node("luz").light_energy = 0.25
-		"jarron":
+		"jarron", "runa":
 			thing["body"].queue_free()
 			node.visible = false
 		"nota":

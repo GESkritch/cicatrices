@@ -115,12 +115,14 @@ var boss
 var fortress
 var prizes  # Prizes: lo que da cada sala
 var daily := ""  # fecha del reto diario ("" = campaña)
+var replay := false  # repetición de un nivel ya superado: no mueve la campaña
 var banked := 0  # ceniza de este asalto ya pasada al perfil
 var personal := {}  # net_id -> lo visto de esa persona en este asalto
 var watched := {}  # net_id -> {"estado", "paso"}, para notar cuándo rueda o corta un combo
 var noticed := {}  # lo ya avisado
 var range_t := 0.0
 var secret_hits := 0
+var _seal_warned := -10.0  # para no repetir el aviso a cada golpe
 var things
 var hud
 var sfx
@@ -261,7 +263,7 @@ func _build() -> void:
 	fortress.furnish(seed_text, zone_look["adorno"], zone_look["aire"], zone_look["antorcha"])
 	things = Things.new()
 	add_child(things)
-	things.build(map, seed_text, fortress)
+	things.build(map, seed_text, fortress, level)
 	prizes = Prizes.new()
 	add_child(prizes)
 	prizes.build(map, seed_text)
@@ -1354,13 +1356,20 @@ func _spring_trap(id: String, r: RandomNumberGenerator, only = null) -> void:
 				relay("aparece", [_entry(foe)])
 
 
-## Tres golpes a la pared agrietada la derriban.
+## Con las runas rotas, tres golpes a la pared agrietada la derriban.
 func _hit_secret(f) -> void:
 	if fortress.plug == null:
 		return
 	var to: Vector3 = fortress.plug.position - f.global_position
 	to.y = 0
 	if to.length() > maxf(float(f.weapon["alcance"]), 2.4) + 0.6 or f.forward().angle_to(to.normalized()) > 1.1:
+		return
+	var left: int = things.seals_left()
+	if left > 0:
+		if time - _seal_warned > 5.0:
+			_seal_warned = time
+			sparks(fortress.plug.position + Vector3(0, 1.4, 0), Color(0.7, 0.3, 1.0), 20, 3.0)
+			hud.message("Un sello sostiene la pared: %s en la fortaleza." % ("queda una runa violeta" if left == 1 else "quedan %d runas violetas" % left))
 		return
 	secret_hits += 1
 	var at: Vector3 = fortress.plug.position + Vector3(0, 1.4, 0)
@@ -1410,20 +1419,22 @@ func _opened() -> Array:
 	return out
 
 
-## El cofre de la sala oculta: reliquia para todos, frascos llenos y bastante ceniza.
+## El cofre de la sala oculta: dos mejoras raras para todos, vida y frascos llenos y mucha ceniza.
 func _secret_reward(id: String) -> void:
 	var at: Vector3 = things.list[id]["pos"]
 	sparks(at + Vector3(0, 1.1, 0), Color(0.8, 0.55, 1.0), 60, 7.0)
 	sfx.play("desvio")
 	for each in players:
-		each.pending += 1
+		each.pending += 2
+		each.premium += 2
 		_next_offer(each)
-		each.heal(each.max_hp * 0.25)
+		each.heal(each.max_hp)
 		each.abilities.flasks = each.abilities.max_flasks
-	var amount := 30 + 8 * level
+		stat(each, "secretos")
+	var amount := 90 + 25 * level
 	_reward(amount, true)
 	float_text(at + Vector3(0, 1.8, 0), "+%d ceniza" % amount, Color(0.85, 0.65, 1.0))
-	hud.message("¡Tesoro oculto! Reliquia, frascos llenos y ceniza.")
+	hud.message("¡Tesoro oculto! Dos mejoras raras, vida llena y mucha ceniza.")
 
 
 func _chest_reward(p, id: String) -> void:
@@ -1487,12 +1498,26 @@ func _boss_lesson() -> void:
 		return
 
 
+func _seal_broken(at: Vector3) -> void:
+	sparks(at + Vector3(0, 0.6, 0), Color(0.7, 0.3, 1.0), 40, 5.0)
+	sound("desvio")
+	var left: int = things.seals_left()
+	if left > 0:
+		hud.message("Runa rota. %s." % ("Queda una" if left == 1 else "Quedan %d" % left))
+	else:
+		var where: String = MapGen.NAMES[map["rooms"][map["secret"]["from"]]["type"]]
+		hud.message("El sello se ha roto. Una pared quedó floja en: %s." % where)
+
+
 func _break_jar(id: String) -> void:
 	if not things.open(id):
 		return
 	relay("abrir", [id])
 	store.call_deferred()  # roto queda, aunque salgas justo después
 	var at: Vector3 = things.list[id]["pos"]
+	if things.list[id]["tipo"] == "runa":
+		_seal_broken(at)
+		return
 	sparks(at + Vector3(0, 0.6, 0), Color(0.65, 0.4, 0.25), 24, 4.0)
 	sound("golpe")
 	var roll := randf()
@@ -2379,10 +2404,13 @@ func _victory() -> void:
 	_remember_people()
 	chronicle.learn(habits)
 	summary = chronicle.victory()
-	var news: Array = Levels.news(chronicle.level())
-	summary += "\n\nSubes al nivel %d." % chronicle.level()
-	if not news.is_empty():
-		summary += "\n" + "\n".join(news)
+	if replay:
+		summary = "Nivel %d superado otra vez. Tu campaña sigue donde estaba." % level
+	else:
+		var news: Array = Levels.news(chronicle.level())
+		summary += "\n\nSubes al nivel %d." % chronicle.level()
+		if not news.is_empty():
+			summary += "\n" + "\n".join(news)
 	hud.banner("COMANDANTE CAÍDO", Color(0.95, 0.76, 0.32))
 	if profile and daily == "":  # si se cierra el juego antes de la pantalla final, no se pierde nada
 		profile.reach(chronicle.level())
@@ -2471,6 +2499,8 @@ func _defeat() -> void:
 		if last_killer.get("invocado", false):
 			last_killer = {}
 	summary = chronicle.player_died(last_killer)
+	if replay:
+		summary = "Has caído en el nivel %d. Tu campaña sigue donde estaba." % level
 	var known := Habits.brief(chronicle.lore())
 	if known != "":
 		summary += "\nAhora saben: %s." % known
@@ -2835,7 +2865,9 @@ func _hints() -> void:
 		_hint("herida", f.wound_open, "¡Herida abierta! Un golpe fuerte sobre ella es un golpe certero.")
 	_hint("fuerte", time > 45.0, "%s o mantén el clic: golpes fuertes y cargados. Tras varios golpes, rematan el combo." % Keys.label("fuerte"))
 	_hint("frasco", p.hp < p.max_hp * 0.4 and p.abilities.flasks > 0, "Poca vida: pulsa %s para beber un frasco." % Keys.label("frasco"))
-	_hint("secreto", fortress.plug != null and p.global_position.distance_to(fortress.plug.position) < 4.0,
+	_hint("runa", things.list.values().any(func(t): return t["tipo"] == "runa" and not t["abierto"] and t["pos"].distance_to(p.global_position) < 4.0),
+		"Una runa violeta: algo está sellado. Golpéala.")
+	_hint("secreto", fortress.plug != null and p.global_position.distance_to(fortress.plug.position) < 2.6,
 		"Esa pared suena hueca. Golpéala.")
 	_hint("cofre", things.nearest(p.global_position) != "", "Los cofres y pergaminos esconden ceniza, reliquias y secretos (a veces, trampas).")
 

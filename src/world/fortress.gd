@@ -72,7 +72,7 @@ func _trim(first: int) -> void:
 				shape.visibility_range_end = FAR if detail_size.length() >= 0.8 else 32.0
 
 
-## La pared agrietada que tapa la sala oculta, con unos cascotes al pie como pista.
+## La pared agrietada que tapa la sala oculta, con apenas dos piedrecitas al pie como pista.
 func _plug(edge: Vector3, along: Vector3, inward: Vector3, yaw: float) -> void:
 	plug = Node3D.new()
 	plug.position = edge
@@ -88,9 +88,9 @@ func _plug(edge: Vector3, along: Vector3, inward: Vector3, yaw: float) -> void:
 	body.add_child(shape)
 	plug.add_child(body)
 	var stone := Body.material(Color(0.4, 0.37, 0.34))
-	for i in 5:
-		var size := 0.14 + 0.05 * (i % 3)
-		Body.box(plug, Vector3.ONE * size, inward * (0.55 + 0.18 * (i % 2)) + along * (i - 2) * 0.5 + Vector3(0, size / 2.0, 0),
+	for i in 2:
+		var size := 0.1 + 0.04 * i
+		Body.box(plug, Vector3.ONE * size, inward * (0.5 + 0.18 * i) + along * (i - 0.5) * 0.9 + Vector3(0, size / 2.0, 0),
 			stone, Vector3(0, i * 37, 0))
 
 

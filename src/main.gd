@@ -33,6 +33,7 @@ const Style = preload("res://src/ui/style.gd")
 
 var chronicle := Chronicle.new()
 var run
+var replay_level := 0  # nivel anterior que se está repitiendo (0 = campaña)
 var screen := ""
 var ui: CanvasLayer
 var ghost: TextureRect  # la pantalla anterior, que se desvanece encima de la nueva
@@ -369,6 +370,8 @@ Un golpe fuerte abre heridas; un golpe fuerte sobre ellas es un golpe certero.
 El que huye les cuenta a los demás cómo peleas: cambia de estilo o remátalo.
 El comandante también aprende de ti mientras peleas.
 Rompe jarrones y busca cofres en los callejones sin salida. Algunos cofres son mímicos.
+A veces hay una sala oculta: rompe las runas violetas repartidas por la fortaleza y después golpea la pared que suena hueca.
+Con «Volver a un nivel anterior» repites niveles superados sin mover tu campaña.
 El mercader vende objetos; las salas de desafío ofrecen recompensas.
 Las cacerías esperan en niveles señalados. La maestría mejora tus armas y los logros pagan ceniza.
 Los pactos de ceniza aumentan el reto y la recompensa.
@@ -431,6 +434,7 @@ func _menu_button(text: String, action: Callable) -> Button:
 
 
 func show_main() -> void:
+	replay_level = 0
 	screen = "menu"
 	_end_run()
 	net.close()
@@ -459,6 +463,8 @@ func show_main() -> void:
 		var saved_level: int = int(chronicle.data["asalto"].get("nivel", chronicle.level()))
 		box.add_child(_main_button("Continuar asalto (nivel %d)" % saved_level, func(): start("", true)))
 	box.add_child(_main_button("Nuevo asalto", _new_run))
+	if chronicle.level() > 1:
+		box.add_child(_main_button("Volver a un nivel anterior", func(): show_replay(chronicle.level() - 1)))
 	box.add_child(_main_button("Reto diario", show_daily))
 	box.add_child(_main_button("Jugar con amigos (hasta 4)", show_lobby))
 	box.add_child(_main_button("La Forja  ·  %d de ceniza" % profile.ash(), show_forge.bind(show_main)))
@@ -614,7 +620,7 @@ func show_lobby() -> void:
 	_share_loadout()
 	lobby = Lobby.new()
 	lobby.net = net
-	lobby.can_resume = chronicle.data["asalto"] != null
+	lobby.can_resume = chronicle.data["asalto"] != null and replay_level == 0
 	lobby.closed.connect(show_main, CONNECT_DEFERRED)
 	lobby.start_requested.connect(func(resume: bool): start("", resume, true, lobby.mode == "pvp"), CONNECT_DEFERRED)
 	ui.add_child(lobby)
@@ -888,6 +894,12 @@ func start(seed_text: String, resume: bool, together := false, pvp := false, dai
 			run.chronicle.new_world("DIA " + daily)
 			run.chronicle.data["nivel"] = 3
 			seed_text = "DIA " + daily
+		elif replay_level > 0 and not resume:
+			run.replay = true
+			run.chronicle = chronicle.get_script().new()
+			run.chronicle.path = ""
+			run.chronicle.new_world(SeedUtil.random_seed_text())
+			run.chronicle.data["nivel"] = replay_level
 	run.hero = hero
 	if pvp:
 		run.loadout = profile.summary()
@@ -906,7 +918,7 @@ func start(seed_text: String, resume: bool, together := false, pvp := false, dai
 	add_child(run)
 	if run.net:
 		net.run = run
-	if not resume and not pvp and daily == "":
+	if not resume and not pvp and daily == "" and not run.replay:
 		chronicle.log_event("Asaltas %s." % chronicle.data["fortaleza"]["nombre"])
 		run.store()
 	if not pvp:
@@ -975,7 +987,7 @@ func _on_run_ended(won: bool, summary: String) -> void:
 			else:
 				show_main()], ["Volver a la sala", show_lobby]])
 	else:
-		buttons.append(["Nuevo asalto", func(): start("", false)])
+		buttons.append(["Nuevo asalto" if replay_level == 0 else "Repetir este nivel", func(): start("", false)])
 	final_screen = ["VICTORIA" if won else "HAS CAÍDO", summary]
 	buttons.append(["La Forja (gastar ceniza)", func(): show_forge(_show_final.bind(buttons))])
 	buttons.append(["Menú principal", show_main])
@@ -985,6 +997,31 @@ func _on_run_ended(won: bool, summary: String) -> void:
 func _show_final(buttons: Array) -> void:
 	screen = "final"
 	_panel(final_screen[0], final_screen[1], buttons)
+
+
+## Repetir un nivel ya superado, solo o con amigos, sin tocar la campaña ni el asalto guardado.
+func show_replay(level: int) -> void:
+	screen = "niveles"
+	var top := chronicle.level() - 1
+	level = clampi(level, 1, top)
+	var text := "Nivel %d  ·  %s\n\nJuegas de nuevo un nivel ya superado. Tu campaña y tu asalto guardado no cambian; la ceniza, los logros y la maestría sí cuentan, al caer o al vencer." % [level, Levels.theme(level)["nombre"]]
+	var buttons: Array = []
+	if level > 1:
+		buttons.append(["Nivel anterior", show_replay.bind(level - 1)])
+	if level < top:
+		buttons.append(["Nivel siguiente", show_replay.bind(level + 1)])
+	if level > 5:
+		buttons.append(["Bajar 5", show_replay.bind(level - 5)])
+	if level + 5 <= top:
+		buttons.append(["Subir 5", show_replay.bind(level + 5)])
+	buttons.append(["Jugar solo", func():
+		replay_level = level
+		start("", false)])
+	buttons.append(["Jugar con amigos", func():
+		replay_level = level
+		show_lobby()])
+	buttons.append(["Volver", show_main])
+	_panel("Volver a un nivel", text, buttons)
 
 
 ## El mismo mapa para todos durante el día: se comparan tiempos.
