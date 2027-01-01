@@ -15,9 +15,16 @@ func _ready() -> void:
 	var specs := {"golpe": [0.16, 160.0, 50.0, 0.5, 0.8], "tajo": [0.14, 600.0, 200.0, 0.95, 0.25],
 		"bloqueo": [0.18, 520.0, 480.0, 0.25, 0.5], "desvio": [0.35, 1400.0, 1380.0, 0.05, 0.45],
 		"muerte": [0.7, 220.0, 40.0, 0.25, 0.7], "golpazo": [0.45, 90.0, 30.0, 0.6, 1.0],
-		"aviso": [0.3, 300.0, 700.0, 0.0, 0.35]}
+		"aviso": [0.3, 300.0, 700.0, 0.0, 0.35], "reaccion": [0.5, 900.0, 90.0, 0.35, 0.8],
+		"marca": [0.22, 500.0, 950.0, 0.0, 0.35], "paso_piedra": [0.07, 190.0, 90.0, 0.85, 0.22],
+		"paso_madera": [0.09, 140.0, 80.0, 0.35, 0.3], "paso_tierra": [0.1, 90.0, 50.0, 0.95, 0.2]}
 	for name in specs:
-		streams[name] = _make(specs[name])
+		# Tres versiones un poco distintas de cada uno, para que no suene siempre igual.
+		streams[name] = [0.9, 1.0, 1.12].map(func(k):
+			var s: Array = specs[name].duplicate()
+			s[1] *= k
+			s[2] *= k
+			return _make(s, int(k * 100.0)))
 	for i in 8:
 		var p := AudioStreamPlayer.new()
 		p.volume_db = Settings.db("vol_efectos", -8.0)
@@ -25,9 +32,9 @@ func _ready() -> void:
 		players.append(p)
 
 
-func _make(s: Array) -> AudioStreamWAV:
+func _make(s: Array, noise_seed := 7) -> AudioStreamWAV:
 	var r := RandomNumberGenerator.new()
-	r.seed = 7
+	r.seed = noise_seed
 	var count := int(RATE * float(s[0]))
 	var bytes := PackedByteArray()
 	bytes.resize(count * 2)
@@ -56,5 +63,6 @@ func play_local(name: String) -> void:
 	if players.is_empty() or not streams.has(name):
 		return
 	turn = (turn + 1) % players.size()
-	players[turn].stream = streams[name]
+	players[turn].stream = streams[name].pick_random()
+	players[turn].pitch_scale = randf_range(0.94, 1.06)
 	players[turn].play()

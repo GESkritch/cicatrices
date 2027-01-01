@@ -81,6 +81,8 @@ var ghost := false  # etéreo: se ve translúcido y no se le puede golpear
 var wound_meter := 0.0  # daño que abre una herida
 var wound_open := false  # herida abierta: el siguiente golpe fuerte es certero
 var wound_t := 0.0
+var marked_t := 0.0  # señalado por un caído
+var marked_sign: Label3D
 var chill_count := 0  # golpes de hielo acumulados
 var chill_t := 0.0
 var quiet_t := 0.0  # segundos sin recibir golpes (incansable, regenerante)
@@ -400,7 +402,7 @@ func element_mult(element: String) -> float:
 func incoming_mult(attacker, used: String) -> float:
 	if not attacker or attacker.team != 0:
 		return 0.6 if attacker and attacker == duel else 1.0  # entre ellos el duelo dura
-	var mult := 1.0
+	var mult := 1.2 if marked_t > 0.0 else 1.0
 	# Lo que aprenden de ti cambia cómo pelean (ver `_counter`), nunca cuánto daño les haces.
 	var strength: String = data["fortaleza"]
 	if (strength == "coraza" and used == "espada") or (strength == "cuero" and used == "lanza") \
@@ -633,6 +635,20 @@ func _animate(delta: float) -> void:
 		wound_t -= delta
 		if wound_t <= 0.0:
 			wound_open = false
+	marked_t = maxf(marked_t - delta, 0.0)
+	if marked_t > 0.0 and not marked_sign:
+		marked_sign = Label3D.new()
+		marked_sign.text = "▼"
+		marked_sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		marked_sign.no_depth_test = true
+		marked_sign.font_size = 96
+		marked_sign.outline_size = 20
+		marked_sign.pixel_size = 0.008
+		marked_sign.modulate = Color(1.0, 0.25, 0.2)
+		add_child(marked_sign)
+	if marked_sign:
+		marked_sign.visible = marked_t > 0.0 and state != "muerto"
+		marked_sign.position.y = 3.5 + 0.15 * sin(Time.get_ticks_msec() * 0.008)
 	if chill_t > 0.0:
 		chill_t -= delta
 		if chill_t <= 0.0:

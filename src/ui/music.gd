@@ -17,7 +17,15 @@ func _ready() -> void:
 	add_child(player)
 
 
+## En la segunda fase de un comandante la pista se acelera y sube.
+func rage() -> void:
+	var tween := create_tween().set_parallel()
+	tween.tween_property(player, "pitch_scale", 1.09, 1.5)
+	tween.tween_property(player, "volume_db", Settings.db("vol_musica", VOLUME) + 3.0, 1.5)
+
+
 func play(track: String) -> void:
+	player.pitch_scale = 1.0
 	if track == current:
 		return
 	current = track

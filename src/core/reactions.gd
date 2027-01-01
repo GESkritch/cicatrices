@@ -81,7 +81,7 @@ static func _react(run, foe, reaction: Dictionary) -> void:
 	var radius: float = reaction["radio"]
 	if radius > 0.0:
 		run.shockwave(at, radius)
-	run.sound("golpazo")
+	run.sound("reaccion")
 	var targets: Array = [foe]
 	for other in run.fighters:
 		if radius > 0.0 and other != foe and is_instance_valid(other) and not other in run.players and other.team != 0 \

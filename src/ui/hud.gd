@@ -381,6 +381,17 @@ func _slot(at: Vector2) -> Control:
 
 
 ## Pone al día las barras, las casillas, los compañeros y lo elegido.
+func flash() -> void:
+	var light := ColorRect.new()
+	light.color = Color(1.0, 0.93, 0.8, 0.13)
+	light.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(light)
+	light.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var tween := light.create_tween()
+	tween.tween_property(light, "color:a", 0.0, 0.18)
+	tween.tween_callback(light.queue_free)
+
+
 ## La racha, cada vez más grande y de otro color.
 func _show_combo(count: int) -> void:
 	if count == combo_shown:

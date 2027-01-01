@@ -1,6 +1,8 @@
 ## Un asalto a la fortaleza: mapa, jugadores, enemigos, memoria y reglas.
 extends Node
 
+const Waves = preload("res://src/world/waves.gd")
+const Hitch = preload("res://src/core/hitch.gd")
 const Reactions = preload("res://src/core/reactions.gd")
 const Player = preload("res://src/actors/player.gd")
 const Enemy = preload("res://src/actors/enemy.gd")
@@ -86,6 +88,7 @@ const QUARRELS := [
 ]
 
 signal ended(won: bool, summary: String)
+signal boss_rage
 signal boss_fight
 
 var seed_text := "PRUEBA"
@@ -113,6 +116,11 @@ var cleared := {}  # salas ya limpiadas
 var kills := 0
 var ready_done := false
 var boss
+var waves  # modo Oleadas (solo en quien manda la partida)
+var horde := false
+var raged := false
+var step_t := 0.0
+var step_from := Vector3.ZERO
 var fortress
 var prizes  # Prizes: lo que da cada sala
 var daily := ""  # fecha del reto diario ("" = campaña)
@@ -192,10 +200,13 @@ func _ready() -> void:
 			lifted.append(friend)
 	if saved:
 		_restore(saved)
-	_spawn_enemies()
+	if horde:
+		_start_horde()
+	else:
+		_spawn_enemies()
 	if saved:
 		_restore_enemies(saved)
-	else:
+	elif not horde:
 		_stage_duels()
 	if saved:
 		events.restore(saved.get("eventos", {}))
@@ -230,6 +241,7 @@ func _ready_client() -> void:
 	chronicle.data = world_data["cronica"]
 	lore = chronicle.lore()
 	pacts = Pacts.clean(world_data.get("pactos"))
+	horde = world_data.get("oleadas", false) == true
 	_build()
 	for entry in world_data["jugadores"]:
 		var mine: bool = entry["slot"] == world_data["yo"]
@@ -247,6 +259,9 @@ func _ready_client() -> void:
 		_mark_open(id, false)
 	ready_done = true
 	_welcome()
+	if horde:
+		sealed = true
+		fortress.seal(map["boss"], true)
 
 
 func _build() -> void:
@@ -289,6 +304,9 @@ func _build() -> void:
 
 
 func _welcome() -> void:
+	if horde:
+		hud.message_local("Oleadas: las rejas están echadas. Aguanten todo lo que puedan.")
+		return
 	var theme: Dictionary = Levels.theme(level)
 	hud.banner_local("NIVEL %d · %s" % [level, theme["nombre"].to_upper()], Color(0.9, 0.78, 0.5))
 	var traits: Array = chronicle.data["fortaleza"]["rasgos"]
@@ -339,6 +357,24 @@ func _add_player(look: Dictionary, slot: int, is_local: bool, loadout: Dictionar
 	return p
 
 
+## Mete a todos en la sala del comandante y cierra las rejas.
+func _arena_gates() -> void:
+	sealed = true
+	var center := Fortress.center(map["boss"])
+	for i in players.size():
+		players[i].global_position = center + Vector3(-1.5 + i, 0, 3.0)
+		players[i].reset_physics_interpolation()
+	fortress.seal(map["boss"], true)
+
+
+func _start_horde() -> void:
+	waves = Waves.new()
+	waves.run = self
+	waves.record = int(profile.data.get("oleadas", 0)) if profile else 0
+	add_child(waves)
+	_arena_gates()
+
+
 ## Todo lo que un invitado necesita para montar la misma fortaleza.
 func _world() -> Dictionary:
 	var list: Array = []
@@ -349,7 +385,7 @@ func _world() -> Dictionary:
 	for guest in guests:
 		team.append({"slot": guest["slot"], "heroe": guest["hero"], "perfil": guest["perfil"]})
 	return {"semilla": seed_text, "nivel": level, "cronica": chronicle.data.duplicate(true), "enemigos": list,
-		"jugadores": team, "abiertos": _opened(), "pactos": pacts.duplicate(), "eventos": events.state()}
+		"jugadores": team, "abiertos": _opened(), "pactos": pacts.duplicate(), "eventos": events.state(), "oleadas": horde}
 
 
 func _entry(f) -> Dictionary:
@@ -364,6 +400,7 @@ func _new_foe(data: Dictionary, as_boss: bool):
 
 
 func _spawn_puppet(entry: Dictionary) -> void:
+	Hitch.mark("apareciendo enemigos")
 	var foe = _new_foe(entry["datos"], entry["jefe"])
 	foe.setup(entry["datos"], entry["tacticas"], level)
 	foe.puppet = true
@@ -427,6 +464,7 @@ func _restore(saved: Dictionary) -> void:
 func store() -> void:
 	if client or over or not players.any(func(p): return p.is_alive()):
 		return
+	Hitch.mark("guardando la partida")
 	if won:  # ya no hay asalto que reanudar: solo se guarda lo que pase mientras exploran
 		chronicle.save()
 		if profile:
@@ -535,6 +573,9 @@ func _environment() -> void:
 		var perf := Perf.new()
 		perf.sun = moon
 		add_child(perf)
+		var watch := Hitch.new()
+		watch.run = self
+		add_child(watch)
 	if grim:
 		_build_ash(90 if high else 35)
 
@@ -550,6 +591,7 @@ func _add(f, pos: Vector3) -> void:
 func _spawn(data: Dictionary, cell: Vector2i, offset: Vector3, as_boss := false):
 	if dead.has(data["id"]):
 		return null
+	Hitch.mark("apareciendo enemigos")
 	var foe = _new_foe(data, as_boss)
 	if as_boss:
 		data["es_comandante"] = true
@@ -2053,6 +2095,13 @@ func on_event(name: String, args: Array) -> void:
 		"cicatriz":
 			if by_id.has(args[0]) and not by_id[args[0]] in players:
 				by_id[args[0]].model._scars([args[1]])
+		"senalado":
+			for f in fighters:
+				if not f in players and f.net_id == args[0]:
+					mark_foe(f)
+		"impacto":
+			if player.net_id == args[0]:
+				_feel(int(args[1]))
 		"combo":
 			for p in players:
 				if p.net_id == args[0]:
@@ -2161,6 +2210,22 @@ func clear_line(from, to) -> bool:
 	return from.get_world_3d().direct_space_state.intersect_ray(query).is_empty()
 
 
+## Temblor (y destello en los golpes que rematan) para quien pega; se nota aunque el tiempo no pueda pararse.
+func impact(who, strength: int) -> void:
+	if who == player:
+		_feel(strength)
+	else:
+		relay("impacto", [who.net_id, strength])
+
+
+func _feel(strength: int) -> void:
+	if not Settings.get_value("temblor"):
+		return
+	player.shake = maxf(player.shake, [0.08, 0.17, 0.24][clampi(strength, 0, 2)])
+	if strength >= 2:
+		hud.flash()
+
+
 func hitstop(msec: int) -> void:
 	if net or DisplayServer.get_name() == "headless":
 		return  # con amigos el tiempo no se detiene
@@ -2212,6 +2277,8 @@ func _on_hit(attacker, victim, result: String, amount: float) -> void:
 	if victim == boss:
 		arena.boss_hit(attacker, result, amount)
 	if weapon_hit:
+		var heavy: bool = not attacker.move.is_empty() or attacker.combo_step >= int(attacker.weapon["combo"]) - 1
+		impact(attacker, 2 if not victim.is_alive() else (1 if heavy else 0))
 		attacker.on_weapon_hit(victim, amount)
 	if attacker in players and result in ["golpe", "roto"] and attacker.abilities.drain_t > 0.0:
 		attacker.heal(maxf(amount * 0.1, 2.0))
@@ -2505,7 +2572,10 @@ func _defeat() -> void:
 		if last_killer.get("invocado", false):
 			last_killer = {}
 	summary = chronicle.player_died(last_killer)
-	if replay:
+	if waves:
+		var survived: int = maxi(waves.wave - 1, 0)
+		summary = "Aguantaron %d oleadas.%s" % [survived, " ¡Nueva marca!" if survived > waves.record else " Tu marca: %d." % waves.record]
+	elif replay:
 		summary = "Has caído en el nivel %d. Tu campaña sigue donde estaba." % level
 	var known := Habits.brief(chronicle.lore())
 	if known != "":
@@ -2522,10 +2592,56 @@ func _revive(delta: float) -> void:
 			continue
 		var helped: bool = players.any(func(p): return p.is_alive() and p.global_position.distance_to(down.global_position) < 2.6)
 		revive[down] = float(revive.get(down, 0.0)) + delta if helped else 0.0
+		_downed_mark(down, delta)
 		if revive[down] >= 3.0:
 			revive.erase(down)
 			down.revive(down.max_hp * 0.4)
 			hud.message("%s vuelve a levantarse." % down.display_name)
+
+
+## El caído mira a un compañero y, con atacar, le señala un enemigo: recibe más daño un rato.
+func _downed_mark(down, delta: float) -> void:
+	if not net:
+		return
+	var input: Dictionary = down.remote_input if down.remote else down.read_keyboard()
+	var pressed: bool = bool(input.get("hold", false))
+	var fresh: bool = pressed and not down.get_meta("apretado", false)
+	down.set_meta("apretado", pressed)
+	var left: float = maxf(float(down.get_meta("marca", 0.0)) - delta, 0.0)
+	down.set_meta("marca", left)
+	if not fresh or left > 0.0:
+		return
+	var from = watched_by(down)
+	if not from:
+		return
+	var look := Vector3.FORWARD.rotated(Vector3.UP, float(input.get("yaw", 0.0)))
+	var best = null
+	var closest := 1.4
+	for f in fighters:
+		if f.team != 0 and f.is_alive() and f.kind() != "sello":
+			var to: Vector3 = f.global_position - from.global_position
+			to.y = 0
+			if to.length() < 20.0 and look.angle_to(to.normalized()) < closest:
+				closest = look.angle_to(to.normalized())
+				best = f
+	if not best:
+		return
+	down.set_meta("marca", 4.0)
+	mark_foe(best)
+	relay("senalado", [best.net_id])
+	hud.message("%s señala a %s: ¡a por él!" % [down.display_name, best.display_name])
+
+
+## El compañero en pie más cercano al caído: a quien sigue su cámara.
+func watched_by(down):
+	var standing: Array = players.filter(func(p): return p != down and p.is_alive())
+	standing.sort_custom(func(a, b): return down.global_position.distance_squared_to(a.global_position) < down.global_position.distance_squared_to(b.global_position))
+	return standing[0] if not standing.is_empty() else null
+
+
+func mark_foe(foe) -> void:
+	foe.marked_t = 6.0
+	sfx.play_local("marca")
 
 
 func on_boss_attack(_who, name: String) -> void:
@@ -2556,6 +2672,8 @@ func _physics_process(delta: float) -> void:
 	events.tick(delta)
 	arena.tick(delta)
 	_tick_combos(delta)
+	if waves:
+		waves.tick(delta)
 	Reactions.tick(self, delta)
 	_revive(delta)
 	_seal_boss_room()
@@ -2619,6 +2737,8 @@ func _finish(show := true) -> void:
 		var record: Dictionary = p.stats.duplicate()
 		if won and daily == "":
 			record["nivel"] = chronicle.level()
+		if waves:  # para que la marca quede también en el PC de cada amigo
+			record["oleadas"] = maxi(waves.wave - 1, 0)
 		done[p.net_id] = record
 	if show:
 		relay("fin", [won, summary, earned, done])
@@ -2648,6 +2768,9 @@ func settle() -> void:
 func _record(done: Dictionary) -> String:
 	var added := done.duplicate()
 	var high := {}
+	if added.has("oleadas"):
+		profile.data["oleadas"] = maxi(int(profile.data.get("oleadas", 0)), int(added["oleadas"]))
+		added.erase("oleadas")
 	if added.has("nivel"):
 		high["nivel"] = mini(int(added["nivel"]), profile.level() + 1) if client else int(added["nivel"])
 		added.erase("nivel")
@@ -2818,6 +2941,19 @@ func describe(foe) -> Dictionary:
 	}
 
 
+## Tus pasos suenan según el suelo.
+func _footsteps(delta: float) -> void:
+	step_t -= delta
+	var moved: float = player.global_position.distance_to(step_from)
+	if step_t > 0.0:
+		return
+	step_t = 0.31
+	step_from = player.global_position
+	if player.is_alive() and player.state in ["libre", "carga"] and moved > 0.7 and moved < 6.0:
+		var kind: String = map["rooms"].get(Fortress.cell_of(player.global_position), {}).get("type", "")
+		sfx.play_local("paso_tierra" if kind in ["patio", "murallas"] else ("paso_madera" if kind in ["almacen", "cuartel"] else "paso_piedra"))
+
+
 func _process(_delta: float) -> void:
 	if freeze_until > 0 and Time.get_ticks_msec() >= freeze_until:
 		freeze_until = 0
@@ -2827,6 +2963,8 @@ func _process(_delta: float) -> void:
 	var prompt := ""
 	if player.is_alive() and near_portal(player) and not over:
 		prompt = "[%s] Cruzar el portal y terminar el nivel" % Keys.label("usar")
+	elif not player.is_alive() and net and watched_by(player):
+		prompt = "Has caído: sigues a %s. [%s] señala el enemigo que mira la cámara." % [watched_by(player).display_name, Keys.label("atacar")]
 	elif player.is_alive():
 		prompt = events.prompt(player)
 		if prompt == "":
@@ -2838,6 +2976,10 @@ func _process(_delta: float) -> void:
 			prompt = "[%s] Altar de ceniza: entrega %d de vida máxima y elige una mejora" % [Keys.label("usar"), int(ALTAR_PRICE)]
 	hud.show_prompt(prompt)
 	_hints()
+	_footsteps(_delta)
+	if sealed and not raged and boss and is_instance_valid(boss) and boss.is_alive() and boss.phase == 2:
+		raged = true
+		boss_rage.emit()
 	if ash:
 		ash.position = player.global_position + Vector3(0, 6.0, 0)
 	var fight: bool = sealed and boss != null and is_instance_valid(boss) and boss.is_alive()

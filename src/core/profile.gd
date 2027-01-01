@@ -73,6 +73,7 @@ static func clean(d) -> Dictionary:
 			if key is String and key.length() <= 32 and out["estadisticas"].size() < 64:
 				out["estadisticas"][key] = _int(d["estadisticas"][key], 100000000)
 	out["pactos"] = Pacts.clean(d.get("pactos"))
+	out["oleadas"] = _int(d.get("oleadas"), 100000)  # tu mejor marca
 	if d.get("diario") is Dictionary:
 		for day in d["diario"]:
 			var run = d["diario"][day]

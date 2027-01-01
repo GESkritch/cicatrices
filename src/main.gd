@@ -1,6 +1,7 @@
 ## Menús, pausa y paso de una pantalla a otra.
 extends Node
 
+const Hitch = preload("res://src/core/hitch.gd")
 const Looks = preload("res://src/world/looks.gd")
 const Reactions = preload("res://src/core/reactions.gd")
 const Run = preload("res://src/world/run.gd")
@@ -35,6 +36,7 @@ const Style = preload("res://src/ui/style.gd")
 
 var chronicle := Chronicle.new()
 var run
+var horde := false  # el próximo asalto es de Oleadas
 var replay_level := 0  # nivel anterior que se está repitiendo (0 = campaña)
 var screen := ""
 var ui: CanvasLayer
@@ -373,6 +375,8 @@ Un golpe fuerte abre heridas; un golpe fuerte sobre ellas es un golpe certero.
 El que huye les cuenta a los demás cómo peleas: cambia de estilo o remátalo.
 El comandante también aprende de ti mientras peleas.
 Rompe jarrones y busca cofres en los callejones sin salida. Algunos cofres son mímicos.
+En «Oleadas» resistes tandas cada vez más duras, solo o con amigos.
+Con amigos, si caes sigues mirando a un compañero y puedes señalarle enemigos: les hacen más daño.
 A veces hay una sala oculta: rompe las runas violetas repartidas por la fortaleza y después golpea la pared que suena hueca.
 Con «Volver a un nivel anterior» repites niveles superados sin mover tu campaña.
 El mercader vende objetos; las salas de desafío ofrecen recompensas.
@@ -440,7 +444,19 @@ func _menu_button(text: String, action: Callable) -> Button:
 	return button
 
 
+func show_horde() -> void:
+	var best := int(profile.data.get("oleadas", 0))
+	_panel("Oleadas", "Rejas cerradas y tandas de enemigos, cada vez más duras. Cada quinta trae un campeón. Entre tanda y tanda se levanta a los caídos y se elige una mejora. Tu campaña no se mueve.\n\nTu marca: %d oleadas." % best,
+		[["Solo", func():
+			horde = true
+			start("", false)], ["Con amigos", func():
+			horde = true
+			replay_level = 0
+			show_lobby()], ["Volver", show_main]])
+
+
 func show_main() -> void:
+	horde = false
 	replay_level = 0
 	screen = "menu"
 	_end_run()
@@ -473,6 +489,7 @@ func show_main() -> void:
 	if chronicle.level() > 1:
 		box.add_child(_main_button("Volver a un nivel anterior", func(): show_replay(chronicle.level() - 1)))
 	box.add_child(_main_button("Reto diario", show_daily))
+	box.add_child(_main_button("Oleadas", show_horde))
 	box.add_child(_main_button("Jugar con amigos (hasta 4)", show_lobby))
 	box.add_child(_main_button("La Forja  ·  %d de ceniza" % profile.ash(), show_forge.bind(show_main)))
 	box.add_child(_main_button("Mi personaje", show_creator))
@@ -627,7 +644,7 @@ func show_lobby() -> void:
 	_share_loadout()
 	lobby = Lobby.new()
 	lobby.net = net
-	lobby.can_resume = chronicle.data["asalto"] != null and replay_level == 0
+	lobby.can_resume = chronicle.data["asalto"] != null and replay_level == 0 and not horde
 	lobby.closed.connect(show_main, CONNECT_DEFERRED)
 	lobby.start_requested.connect(func(resume: bool): start("", resume, true, lobby.mode == "pvp"), CONNECT_DEFERRED)
 	ui.add_child(lobby)
@@ -683,6 +700,7 @@ func _on_world(world: Dictionary) -> void:
 	run.world_data = world
 	run.ended.connect(_on_run_ended, CONNECT_DEFERRED)
 	run.boss_fight.connect(music.play.bind("jefe"))
+	run.boss_rage.connect(music.rage)
 	music.play("asalto")
 	add_child(run)
 	net.run = run
@@ -727,11 +745,21 @@ func show_options(back: Callable) -> void:
 			again.call()],
 		["Pantalla completa: %s" % on_off.call(Settings.get_value("pantalla_completa")), flip.bind("pantalla_completa")],
 		["Controles", show_controls.bind(again)],
+		["Registro de tirones", show_hitches.bind(again)],
 	]
 	if not run:
 		buttons.append(["Borrar crónica", confirm_wipe])
 	buttons.append(["Volver", back])
 	_panel("Opciones", "Dificultad, calidad y estilo cuentan desde el próximo asalto.", buttons, run != null)
+
+
+func show_hitches(back: Callable) -> void:
+	var lines := Hitch.lines()
+	var shown := lines.slice(maxi(lines.size() - 14, 0))
+	_panel("Registro de tirones", "\n".join(shown) if not shown.is_empty() else "Todavía no se anotó ningún tirón.",
+		[["Copiar todo", func():
+			DisplayServer.clipboard_set("\n".join(lines))
+			show_hitches(back)], ["Volver", back]], run != null)
 
 
 func show_controls(back: Callable) -> void:
@@ -901,6 +929,12 @@ func start(seed_text: String, resume: bool, together := false, pvp := false, dai
 			run.chronicle.new_world("DIA " + daily)
 			run.chronicle.data["nivel"] = 3
 			seed_text = "DIA " + daily
+		elif horde and not resume:
+			run.horde = true
+			run.chronicle = chronicle.get_script().new()
+			run.chronicle.path = ""
+			run.chronicle.new_world(SeedUtil.random_seed_text())
+			run.chronicle.data["nivel"] = chronicle.level()
 		elif replay_level > 0 and not resume:
 			run.replay = true
 			run.chronicle = chronicle.get_script().new()
@@ -921,11 +955,12 @@ func start(seed_text: String, resume: bool, together := false, pvp := false, dai
 	run.seed_text = clean if clean != "" else SeedUtil.random_seed_text()
 	run.ended.connect(_on_run_ended, CONNECT_DEFERRED)
 	run.boss_fight.connect(music.play.bind("jefe"))
+	run.boss_rage.connect(music.rage)
 	music.play("asalto")
 	add_child(run)
 	if run.net:
 		net.run = run
-	if not resume and not pvp and daily == "" and not run.replay:
+	if not resume and not pvp and daily == "" and not run.replay and not run.horde:
 		chronicle.log_event("Asaltas %s." % chronicle.data["fortaleza"]["nombre"])
 		run.store()
 	if not pvp:
@@ -994,7 +1029,7 @@ func _on_run_ended(won: bool, summary: String) -> void:
 			else:
 				show_main()], ["Volver a la sala", show_lobby]])
 	else:
-		buttons.append(["Nuevo asalto" if replay_level == 0 else "Repetir este nivel", func(): start("", false)])
+		buttons.append(["Otra ronda de oleadas" if horde else ("Nuevo asalto" if replay_level == 0 else "Repetir este nivel"), func(): start("", false)])
 	final_screen = ["VICTORIA" if won else "HAS CAÍDO", summary]
 	buttons.append(["La Forja (gastar ceniza)", func(): show_forge(_show_final.bind(buttons))])
 	buttons.append(["Menú principal", show_main])

@@ -753,7 +753,10 @@ func _update_camera(delta: float) -> void:
 	if target and is_instance_valid(target):
 		var to: Vector3 = target.global_position - global_position
 		cam_yaw = lerp_angle(cam_yaw, atan2(-to.x, -to.z), min(1.0, 6.0 * delta))
-	rig.global_position = get_global_transform_interpolated().origin + Vector3(0, 2.3, 0)
+	var seen: Node3D = self
+	if state == "muerto" and world and world.net and world.watched_by(self):
+		seen = world.watched_by(self)  # caído: la cámara sigue a un compañero
+	rig.global_position = seen.get_global_transform_interpolated().origin + Vector3(0, 2.3, 0)
 	rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
 	shake = maxf(shake - delta, 0.0) if Settings.get_value("temblor") else 0.0
 	camera.h_offset = sin(shake * 90.0) * shake * 0.35
