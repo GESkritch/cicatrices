@@ -2857,7 +2857,7 @@ static func _within(at: Vector3, center: Vector3, half: float) -> Vector3:
 ## El comandante no sale de su sala: si te siguiera fuera, las rejas lo dejarían al otro lado.
 func _leash_boss() -> void:
 	if boss and is_instance_valid(boss) and boss.is_alive():
-		var kept := _within(boss.global_position, Fortress.center(map["boss"]), 8.5)
+		var kept := _within(boss.global_position, Fortress.center(map["boss"]), 8.0)
 		if not kept.is_equal_approx(boss.global_position):
 			boss.global_position = kept
 

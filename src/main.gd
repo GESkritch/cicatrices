@@ -358,6 +358,7 @@ Los enemigos recuerdan quién te venció, a quién heriste, quién huyó... y c�
 %s %s %s %s  moverte        %s  correr
 Ratón  mirar            %s o %s  fijar enemigo
 %s  atacar (repite para combinar); mantén esta entrada para un golpe cargado
+      Atacar corriendo, justo al salir de una esquiva o tras bloquear hace un golpe distinto
 %s  golpe fuerte (o %s durante un ataque)
 %s  bloquear. Justo antes del golpe = desvío
 %s  esquivar (no recibes daño)

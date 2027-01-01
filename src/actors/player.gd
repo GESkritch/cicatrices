@@ -18,6 +18,10 @@ const ELEMENT_COLORS := {"fuego": Color(1.0, 0.45, 0.1), "hielo": Color(0.5, 0.8
 	"veneno": Color(0.45, 0.95, 0.25)}
 
 var worn := {}  # lujos puestos: hueco -> id
+# Ventanas para los combos sencillos: venías corriendo, acabas de esquivar o de bloquear.
+var run_t := 0.0
+var dodged_t := 0.0
+var counter_t := 0.0
 var riposte_t := 0.0  # acabas de parar un golpe
 var step_t := 0.0  # acabas de esquivar
 var frenzy := 0
@@ -312,6 +316,24 @@ func _special_animation() -> void:
 		model.rotation.y += TAU * turns * clampf(state_t / float(info["dura"]), 0.0, 1.0)
 
 
+## Corriendo, tras esquivar o tras bloquear, el mismo botón de atacar hace otra cosa.
+func try_attack() -> bool:
+	var kind := ""
+	if counter_t > 0.0:
+		kind = "contra"
+	elif dodged_t > 0.0:
+		kind = "esquiva"
+	elif run_t > 0.0 and combo_window <= 0.0:
+		kind = "carrera"
+	if kind == "" or state != "libre" or st <= 1.0:
+		return super()
+	run_t = 0.0
+	dodged_t = 0.0
+	counter_t = 0.0
+	_start_move(Moves.quick(weapon_id, kind))
+	return true
+
+
 ## Durante el remate no te pueden tocar; el resto de habilidades no se interrumpen.
 func take_hit(attacker, amount: float, opts := {}) -> String:
 	if state == "especial" and abilities.current == "remate":
@@ -323,6 +345,7 @@ func take_hit(attacker, amount: float, opts := {}) -> String:
 		frenzy = 0
 	elif result in ["bloqueado", "desvio"]:
 		riposte_t = 3.0
+		counter_t = 1.0
 	if result == "golpe" and state == "aturdido":
 		poise_t = POISE  # tras un golpe, un momento sin volver a aturdirte: da para escapar
 	if boons.has("venganza") and result in ["golpe", "roto"]:
@@ -396,7 +419,7 @@ func _gift_power(other) -> float:
 
 ## Lo que cada arma provoca al acertar.
 func _gift_hit(foe, amount: float) -> void:
-	var big: bool = not move.is_empty() or combo_step >= int(weapon["combo"]) - 1
+	var big: bool = (not move.is_empty() and not move.has("ligero")) or combo_step >= int(weapon["combo"]) - 1
 	var champion: bool = world.is_champion(foe)
 	match weapon_id:
 		"espada":
@@ -409,7 +432,7 @@ func _gift_hit(foe, amount: float) -> void:
 		"sable":
 			step_t = 0.0
 		"martillo":
-			var daze: int = int(foe.get_meta("mareo", 0)) + (2 if not move.is_empty() else 1)
+			var daze: int = int(foe.get_meta("mareo", 0)) + (2 if not move.is_empty() and not move.has("ligero") else 1)
 			if daze >= (6 if champion else 3):
 				daze = 0
 				foe.stun(2.0)
@@ -715,6 +738,9 @@ func think(delta: float) -> void:
 	poise_t = maxf(poise_t - delta, 0.0)
 	abilities.tick(delta, self)
 	_boon_timers(delta)
+	run_t = maxf(run_t - delta, 0.0)
+	counter_t = maxf(counter_t - delta, 0.0)
+	dodged_t = 0.4 if state == "esquiva" else maxf(dodged_t - delta, 0.0)
 	_replay_buffer(delta)
 	_dodge_blade()
 	if target and (not is_instance_valid(target) or not target.is_alive() or global_position.distance_to(target.global_position) > 22.0):
@@ -729,6 +755,7 @@ func think(delta: float) -> void:
 		if i["sprint"] and st > 1.0 and state == "libre" and wish.length() > 0.1:
 			wish *= 1.45
 			_spend(12.0 * delta)
+			run_t = 0.15
 		set_block(i["block"])
 		_hold(bool(i.get("hold", false)), bool(i["block"]), delta)
 	if state == "libre" or state == "carga" or (state == "ataque" and state_t < windup_time()):

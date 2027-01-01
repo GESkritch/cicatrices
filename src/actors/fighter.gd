@@ -560,9 +560,10 @@ func can_hurt(other) -> bool:
 func strike_opts() -> Dictionary:
 	var opts := {"arma": weapon_id, "rompe_guardia": weapon["rompe_guardia"], "empuje": weapon["empuje"]}
 	if not move.is_empty():
-		opts["fuerte"] = true
+		if not move.has("ligero"):
+			opts["fuerte"] = true
 		opts["empuje"] = float(move["empuje"]) * (-1.0 if move.get("tira", false) else 1.0)
-		if float(move["dano"]) >= 1.4 and not move.has("golpes"):
+		if float(move["dano"]) >= 1.4 and not move.has("golpes") and not move.has("ligero"):
 			opts["rompe_guardia"] = true
 	return opts
 
