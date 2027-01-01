@@ -372,7 +372,7 @@ Esc  pausa    M  música
 [b]Consejos[/b]
 El enemigo brilla en rojo antes de atacar. Si brilla en violeta, no se bloquea: esquiva.
 Las marcas rojas del suelo no se bloquean: sal o esquiva.
-Un golpe fuerte abre heridas; un golpe fuerte sobre ellas es un golpe certero.
+Pegar mucho abre heridas. Junto a una herida, el golpe fuerte salta sobre ella: golpe certero.
 El que huye les cuenta a los demás cómo peleas: cambia de estilo o remátalo.
 El comandante también aprende de ti mientras peleas.
 Rompe jarrones y busca cofres en los callejones sin salida. Algunos cofres son mímicos.

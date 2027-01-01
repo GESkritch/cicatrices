@@ -334,10 +334,52 @@ func try_attack() -> bool:
 	return true
 
 
+## Un enemigo con la herida abierta al alcance: el fijado o el que tienes delante.
+func wounded_prey():
+	var reach: float = 8.0 if str(weapon.get("proyectil", "")) != "" else 5.5
+	var spots: Array = [target] if target else []
+	spots.append_array(world.fighters)
+	for f in spots:
+		if is_instance_valid(f) and f != self and f.team != team and f.is_alive() and f.get("wound_open") == true:
+			var to: Vector3 = f.global_position - global_position
+			to.y = 0
+			if to.length() <= reach and (f == target or to.length() < 1.6 or forward().angle_to(to.normalized()) < 1.3):
+				return f
+	return null
+
+
+func _leap_at(prey) -> Dictionary:
+	var to: Vector3 = prey.global_position - global_position
+	to.y = 0
+	face(to)
+	var strike := Moves.finisher(weapon_id)
+	if not strike.has("disparo"):
+		strike["paso"] = clampf(to.length() - 1.4, 0.0, 4.5) / float(strike["golpe"])
+	if not world.net and world.player == self and DisplayServer.get_name() != "headless":  # un respiro para verlo
+		world.freeze_until = maxi(world.freeze_until, Time.get_ticks_msec() + 300)
+		Engine.time_scale = 0.45
+	return strike
+
+
+func try_heavy() -> bool:
+	var prey = wounded_prey() if state == "libre" and st > 1.0 else null
+	if not prey:
+		return super()
+	_start_move(_leap_at(prey))
+	return true
+
+
+func _next_heavy() -> Dictionary:
+	var prey = wounded_prey()
+	return _leap_at(prey) if prey else super()
+
+
 ## Durante el remate no te pueden tocar; el resto de habilidades no se interrumpen.
 func take_hit(attacker, amount: float, opts := {}) -> String:
 	if state == "especial" and abilities.current == "remate":
 		return "esquivado"
+	if state == "ataque" and move.has("herida"):
+		amount *= 0.5  # en el salto aguantas mejor
 	if boons.has("voluntad") and hp < max_hp * 0.3:
 		amount *= 0.6
 	var result := super(attacker, amount, opts)
@@ -791,6 +833,7 @@ func _update_camera(delta: float) -> void:
 		seen = world.watched_by(self)  # caído: la cámara sigue a un compañero
 	rig.global_position = seen.get_global_transform_interpolated().origin + Vector3(0, 2.3, 0)
 	rig.rotation = Vector3(cam_pitch, cam_yaw, 0)
+	camera.fov = move_toward(camera.fov, 56.0 if state == "ataque" and move.has("herida") else 70.0, 70.0 * delta)
 	shake = maxf(shake - delta, 0.0) if Settings.get_value("temblor") else 0.0
 	camera.h_offset = sin(shake * 90.0) * shake * 0.35
 	camera.v_offset = cos(shake * 70.0) * shake * 0.35

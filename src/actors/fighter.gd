@@ -48,6 +48,7 @@ var combo_step := 0
 var combo_window := 0.0
 var queued := false
 var queued_heavy := false
+var leaping := false
 var move := {}  # golpe fuerte o cargado en curso (Moves.get_move), o {}
 var hit_slice := 0  # en golpes múltiples, cuál va
 var swing_id := 0
@@ -660,6 +661,11 @@ func _physics_process(delta: float) -> void:
 	_animate(delta)
 
 
+## El golpe fuerte que se encadena desde un ataque normal.
+func _next_heavy() -> Dictionary:
+	return Moves.heavy(weapon_id, combo_step + 1)
+
+
 func _attack_step() -> Vector3:
 	var w := windup_time()
 	var active := active_time()
@@ -684,7 +690,7 @@ func _attack_step() -> Vector3:
 	if state_t >= w + active:
 		collision_mask = 3
 		if queued_heavy and move.is_empty() and state_t > w + active + 0.06 and st > 1.0:
-			_start_move(Moves.heavy(weapon_id, combo_step + 1))
+			_start_move(_next_heavy())
 		elif queued and move.is_empty() and combo_step < int(weapon["combo"]) - 1 and state_t > w + active + 0.08 and st > 1.0:
 			combo_step += 1
 			_start_attack()
@@ -835,6 +841,9 @@ func _overlay_extra() -> String:
 
 
 func _animate(delta: float) -> void:
+	if leaping and (state != "ataque" or not move.has("salto")):
+		leaping = false
+		model.position.y = 0.0
 	if not model:
 		return
 	flash_t -= delta
@@ -844,6 +853,9 @@ func _animate(delta: float) -> void:
 	var heavy: bool = weapon_id in Model.HEAVY
 	match state:
 		"ataque":
+			if move.has("salto"):  # el salto sobre una herida
+				leaping = true
+				model.position.y = sin(PI * clampf(state_t / (windup_time() + active_time()), 0.0, 1.0)) * float(move["salto"])
 			if move.is_empty():
 				model.attack_pose(weapon_id, combo_step, state_t, windup_time(), active_time(), recover_time())
 			else:

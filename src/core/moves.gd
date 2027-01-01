@@ -136,6 +136,8 @@ static func get_move(id: String) -> Dictionary:
 	var raw: Array = []
 	if parts[1] == "carga":
 		raw = DATA[parts[0]]["carga"]
+	elif parts[1] == "herida":
+		raw = _wound_move(parts[0])
 	elif QUICK[parts[0]].has(parts[1]):
 		raw = QUICK[parts[0]][parts[1]]
 	elif parts[1].is_valid_int() and int(parts[1]) >= 0 and int(parts[1]) < DATA[parts[0]]["fuerte"].size():
@@ -151,6 +153,26 @@ static func get_move(id: String) -> Dictionary:
 
 static func quick(weapon_id: String, kind: String) -> Dictionary:
 	return get_move("%s/%s" % [weapon_id if QUICK.has(weapon_id) else "espada", kind])
+
+
+## El salto sobre una herida abierta. El daño es como el de un golpe fuerte (la herida ya multiplica).
+static func _wound_move(weapon_id: String) -> Array:
+	var extra := {"herida": true, "firme": true, "salto": 1.9}
+	var raw := ["Golpe certero", "1H_Melee_Attack_Jump_Chop", 0.55, 2.0, 1.3, 80.0, 0.36, 0.16, 0.4, 0.0, 9.0, extra]
+	match weapon_id:
+		"lanza", "estoque":
+			raw[1] = "2H_Melee_Attack_Stab"
+			raw[2] = 0.26
+			extra["salto"] = 0.8
+		"ballesta", "baculo":
+			raw[1] = "2H_Ranged_Shoot" if weapon_id == "ballesta" else "Spellcast_Shoot"
+			raw[2] = 0.3 if weapon_id == "ballesta" else 0.4
+			extra["disparo"] = "saeta" if weapon_id == "ballesta" else "brasa"
+	return raw
+
+
+static func finisher(weapon_id: String) -> Dictionary:
+	return get_move("%s/herida" % (weapon_id if DATA.has(weapon_id) else "espada"))
 
 
 ## El golpe fuerte que sigue a `lights` golpes normales.
@@ -175,4 +197,5 @@ static func describe(weapon_id: String) -> Array:
 	out.append("Mantén N: %s" % DATA[weapon_id]["carga"][0])
 	for pair in [["carrera", "Corriendo, N"], ["esquiva", "Tras esquivar, N"], ["contra", "Tras bloquear, N"]]:
 		out.append("%s: %s" % [pair[1], QUICK[weapon_id][pair[0]][0]])
+	out.append("F junto a una herida abierta: Golpe certero")
 	return out

@@ -830,7 +830,9 @@ func on_sure_hit(attacker, foe) -> void:
 	float_text(foe.global_position + Vector3(0, 3.1, 0), "¡GOLPE CERTERO!", Color(1.0, 0.75, 0.2))
 	sparks(foe.global_position + Vector3(0, 1.4, 0), Color(1.0, 0.3, 0.2), 40, 8.0)
 	sound("golpazo")
+	shockwave(foe.global_position, 2.2)
 	if attacker in players:
+		impact(attacker, 2)
 		stat(attacker, "certeros")
 		attacker.abilities.gain(15.0 * attacker.fury_mult)
 		if attacker == player:
@@ -3014,6 +3016,8 @@ func _process(_delta: float) -> void:
 		prompt = "Has caído: sigues a %s. [%s] señala el enemigo que mira la cámara." % [watched_by(player).display_name, Keys.label("atacar")]
 	elif player.is_alive():
 		prompt = events.prompt(player)
+		if prompt == "" and player.state == "libre" and player.wounded_prey():
+			prompt = "[%s] Golpe certero sobre la herida" % Keys.label("fuerte")
 		if prompt == "":
 			prompt = braziers.prompt(player)
 		var near: String = things.nearest(player.global_position)
@@ -3058,7 +3062,7 @@ func _hints() -> void:
 			Keys.label("hab1"), Keys.label("hab2"), Keys.label("hab3"), Keys.label("hab4")])
 		_hint("remate", "remate" in p.slots and p.abilities.ready_to("remate") and f.hp <= f.max_hp * 0.35,
 			"Está malherido: pulsa %s para rematarlo." % Keys.label("hab%d" % (maxi(p.slots.find("remate"), 0) + 1)))
-		_hint("herida", f.wound_open, "¡Herida abierta! Un golpe fuerte sobre ella es un golpe certero.")
+		_hint("herida", f.wound_open, "¡Herida abierta! Acércate y usa el golpe fuerte: saltarás sobre ella.")
 	_hint("fuerte", time > 45.0, "%s o mantén el clic: golpes fuertes y cargados. Tras varios golpes, rematan el combo." % Keys.label("fuerte"))
 	_hint("frasco", p.hp < p.max_hp * 0.4 and p.abilities.flasks > 0, "Poca vida: pulsa %s para beber un frasco." % Keys.label("frasco"))
 	_hint("runa", things.list.values().any(func(t): return t["tipo"] == "runa" and not t["abierto"] and t["pos"].distance_to(p.global_position) < 4.0),
