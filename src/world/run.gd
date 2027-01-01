@@ -8,6 +8,7 @@ const Reactions = preload("res://src/core/reactions.gd")
 const Player = preload("res://src/actors/player.gd")
 const Enemy = preload("res://src/actors/enemy.gd")
 const Boss = preload("res://src/actors/boss.gd")
+const Practice = preload("res://src/world/practice.gd")
 const Fortress = preload("res://src/world/fortress.gd")
 const Portal = preload("res://src/world/portal.gd")
 const Prizes = preload("res://src/world/prizes.gd")
@@ -117,6 +118,9 @@ var cleared := {}  # salas ya limpiadas
 var kills := 0
 var ready_done := false
 var boss
+var lieutenant  # el jefe menor de este nivel, si lo hay
+var practice := false  # sala de práctica: muñecos, sin riesgo ni premios
+var sparring
 var waves  # modo Oleadas (solo en quien manda la partida)
 var horde := false
 var blessed := false  # empezó de cero: valieron las bendiciones
@@ -181,7 +185,7 @@ func _ready() -> void:
 		seed_text = saved["semilla"]
 	level = chronicle.level()
 	lore = chronicle.lore()
-	pacts = Pacts.clean(saved.get("pactos")) if saved else ([] if daily != "" else _chosen_pacts())
+	pacts = Pacts.clean(saved.get("pactos")) if saved else ([] if daily != "" or practice else _chosen_pacts())
 	# El reto diario es igual para todos: sin pactos y en la dificultad normal.
 	var factors: Array = Settings.DIFFICULTY["normal" if daily != "" else Settings.get_value("dificultad")]
 	var team := 1 + guests.size()  # con más amigos, la fortaleza se pone más brava
@@ -202,16 +206,18 @@ func _ready() -> void:
 			lifted.append(friend)
 	if saved:
 		_restore(saved)
-	blessed = not saved and daily == ""
+	blessed = not saved and daily == "" and not practice
 	if blessed:
 		_bless()
-	if horde:
+	if practice:
+		_start_practice()
+	elif horde:
 		_start_horde()
 	else:
 		_spawn_enemies()
 	if saved:
 		_restore_enemies(saved)
-	elif not horde:
+	elif not horde and not practice:
 		_stage_duels()
 	if saved:
 		events.restore(saved.get("eventos", {}))
@@ -223,7 +229,7 @@ func _ready() -> void:
 		net.send_world(_world())
 		sfx.relay = relay
 		hud.relay = relay
-	if not saved:
+	if not saved and not practice:
 		for p in players:  # Herencia (La Forja): se empieza con mejoras elegidas
 			p.pending += p.inheritance
 			_next_offer(p)
@@ -311,6 +317,10 @@ func _build() -> void:
 
 
 func _welcome() -> void:
+	if practice:
+		hud.message_local("Sala de práctica: aquí no se muere ni se gana nada.")
+		hud.message_local("Pausa (Esc) para elegir arma y activar el muñeco que pega.")
+		return
 	if horde:
 		hud.message_local("Oleadas: las rejas están echadas. Aguanten todo lo que puedan.")
 		return
@@ -391,6 +401,14 @@ func _arena_gates() -> void:
 	fortress.seal(map["boss"], true)
 
 
+func _start_practice() -> void:
+	sparring = Practice.new()
+	sparring.run = self
+	add_child(sparring)
+	_arena_gates()
+	sparring.build()
+
+
 func _start_horde() -> void:
 	waves = Waves.new()
 	waves.run = self
@@ -418,7 +436,7 @@ func _entry(f) -> Dictionary:
 
 
 func _new_foe(data: Dictionary, as_boss: bool):
-	if as_boss:
+	if as_boss or data.get("subjefe", false):
 		return Boss.new()
 	return JOBS.get(data.get("tipo", "soldado"), Enemy).new()
 
@@ -435,6 +453,8 @@ func _spawn_puppet(entry: Dictionary) -> void:
 	foe.dress()
 	if entry["jefe"]:
 		boss = foe
+	elif entry["datos"].get("subjefe", false):
+		lieutenant = foe
 
 
 func _restore(saved: Dictionary) -> void:
@@ -682,6 +702,19 @@ func _spawn_enemies() -> void:
 				var escort := _soldier("esc_%s_%d" % [e["id"], j], r, "escudero" if level >= 4 else "soldado")
 				_spawn(escort, cell, offset + Vector3(-1.8 + 3.6 * j, 0, 1.6))
 
+	var lair = null  # la sala del lugarteniente
+	if Levels.has_sub(level):
+		var spots: Array = map["path"].filter(func(c): return c in candidates and not c in placed.values())
+		if spots.is_empty():
+			spots = candidates.filter(func(c): return not c in placed.values())
+		if not spots.is_empty():
+			lair = spots[spots.size() * 2 / 3]
+			var data := EnemyGen.make(seed_text, "caza_sub_%d" % level, true, 0)
+			data["subjefe"] = true
+			var pool: Array = Boss.MINOR_ATTACKS.duplicate()
+			var pick := SeedUtil.rng(seed_text, "lugarteniente")
+			data["ataques"] = [pool.pop_at(pick.randi_range(0, pool.size() - 1)), pool.pop_at(pick.randi_range(0, pool.size() - 1))]
+			lieutenant = _spawn(data, lair, Vector3(0, 0, -2))
 	# El enemigo que se estrena en este nivel aparece seguro y pronto.
 	var newest := Foes.newest(level)
 	var showcase: Array = map["path"].filter(func(c): return c in candidates)
@@ -700,6 +733,8 @@ func _spawn_enemies() -> void:
 			amount += 2
 		if cell in placed.values():
 			amount -= 1
+		if cell == lair:
+			amount = maxi(amount - 2, 1)
 		var packs := 0  # una manada por sala (dos desde el nivel 12): que no te encierren
 		for i in mini(amount, SPOTS.size()):
 			var job := newest if i == 0 and not showcase.is_empty() and cell == showcase[0] else ""
@@ -833,10 +868,24 @@ func on_sure_hit(attacker, foe) -> void:
 	shockwave(foe.global_position, 2.2)
 	if attacker in players:
 		impact(attacker, 2)
+		_wound_prize(attacker, foe)
 		stat(attacker, "certeros")
 		attacker.abilities.gain(15.0 * attacker.fury_mult)
 		if attacker == player:
 			hitstop(120)
+
+
+## Cerrar una herida con el golpe certero tiene premio, una vez por enemigo.
+func _wound_prize(attacker, foe) -> void:
+	if client or foe.has_meta("premiado") or foe.data.get("invocado", false):
+		return
+	foe.set_meta("premiado", true)
+	var big: bool = is_champion(foe) or foe.data["capitan"]
+	_reward(8.0 if big else 3.0)
+	float_text(foe.global_position + Vector3(0, 3.6, 0), "+%d ceniza" % (8 if big else 3), Color(1.0, 0.68, 0.3))
+	attacker.abilities.gain((20.0 if big else 5.0) * attacker.fury_mult)
+	if big:
+		attacker.heal(attacker.max_hp * 0.1)
 
 
 ## Beber con compañeros al lado: el trago se comparte un poco.
@@ -1117,7 +1166,7 @@ func _notice_favorite(p, kind: String) -> void:
 
 ## Guarda lo visto de cada persona para la próxima vez.
 func _remember_people() -> void:
-	if client or not chronicle or daily != "":
+	if client or not chronicle or daily != "" or practice:
 		return
 	for p in players:
 		if personal.has(p.net_id):
@@ -1210,7 +1259,7 @@ func discover(foe, key: String, text: String) -> void:
 ## o alguien disputándole el mando al comandante.
 func _stage_duels() -> void:
 	var r := SeedUtil.rng(seed_text, "duelos")
-	var foes: Array = fighters.filter(func(f): return not f in players and f != boss)
+	var foes: Array = fighters.filter(func(f): return not f in players and f != boss and not f.data.get("subjefe", false))
 	var captains: Array = foes.filter(func(f): return f.data["capitan"])
 	var soldiers: Array = foes.filter(func(f): return not f.data["capitan"] and f.kind() in DUELLISTS)
 	if boss and r.randf() < 0.3:
@@ -2099,11 +2148,11 @@ func on_event(name: String, args: Array) -> void:
 				arena.start()
 			boss_fight.emit()
 		"marca":
-			if boss:
-				boss.make_mark(args[0], args[1], args[2])
+			if by_id.has(args[3]):
+				by_id[args[3]].make_mark(args[0], args[1], args[2])
 		"sin_marca":
-			if boss:
-				boss.clear_mark()
+			if by_id.has(args[0]):
+				by_id[args[0]].clear_mark()
 		"aparece":
 			if not by_id.has(args[0]["datos"]["id"]) or args[0]["jefe"]:
 				if by_id.has(args[0]["datos"]["id"]):
@@ -2452,6 +2501,11 @@ func _on_enemy_died(foe, killer) -> void:
 			p.max_hp += 10.0
 			p.heal(25.0)
 		hud.message("Cae el capitán %s. Te fortaleces (+10 de vida máxima)." % foe.display_name)
+		if foe.data.get("subjefe", false):
+			hud.message("Era un lugarteniente: eliges una mejora extra.")
+			for p in players:
+				p.pending += 1
+				_next_offer(p)
 	else:
 		for p in players:
 			p.heal(6.0)
@@ -2701,6 +2755,8 @@ func _physics_process(delta: float) -> void:
 	events.tick(delta)
 	arena.tick(delta)
 	_tick_combos(delta)
+	if sparring:
+		sparring.tick(delta)
 	if waves:
 		waves.tick(delta)
 	Reactions.tick(self, delta)
@@ -3034,8 +3090,12 @@ func _process(_delta: float) -> void:
 	if ash:
 		ash.position = player.global_position + Vector3(0, 6.0, 0)
 	var fight: bool = sealed and boss != null and is_instance_valid(boss) and boss.is_alive()
-	hud.show_boss("%s, %s" % [boss.display_name, BossForms.FORMS[boss.form()]["titulo"]] if fight else "", boss.hp / boss.max_hp if fight else 0.0,
-		Habits.brief(boss.lore()) if fight else "")
+	if not fight and lieutenant and is_instance_valid(lieutenant) and lieutenant.is_alive() \
+			and player.global_position.distance_to(lieutenant.global_position) < 13.0:
+		hud.show_boss("%s, lugarteniente" % lieutenant.display_name, lieutenant.hp / lieutenant.max_hp, "")
+	else:
+		hud.show_boss("%s, %s" % [boss.display_name, BossForms.FORMS[boss.form()]["titulo"]] if fight else "", boss.hp / boss.max_hp if fight else 0.0,
+			Habits.brief(boss.lore()) if fight else "")
 	var info: Dictionary = map["rooms"].get(room, {})
 	hud.minimap.chests = things.chest_cells()
 	hud.minimap.lair = events.lair_cell()

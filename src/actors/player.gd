@@ -254,6 +254,9 @@ func _dodge_blade() -> void:
 
 
 func _survive() -> bool:
+	if world.get("practice") == true:
+		hp = max_hp
+		return true
 	if rebirth <= 0:
 		return false
 	rebirth -= 1

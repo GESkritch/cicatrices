@@ -427,6 +427,9 @@ func _unflinching(amount: float) -> bool:
 
 ## "Tenaz" aguanta un golpe mortal una vez.
 func _survive() -> bool:
+	if data.has("muneco"):  # los muñecos de práctica no caen
+		hp = max_hp
+		return true
 	if not don("tenaz") or don_used:
 		return false
 	don_used = true

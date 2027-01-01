@@ -328,6 +328,11 @@ static func theme(level: int) -> Dictionary:
 	return THEMES[theme_index(level)]
 
 
+## Cada tres niveles hay un lugarteniente a mitad de la fortaleza.
+static func has_sub(level: int) -> bool:
+	return level >= 3 and level % 3 == 0
+
+
 static func boss_attacks(level: int, players := 1) -> Array:
 	var out: Array = BossForms.of(level)["ataques"].duplicate()
 	if players < 2 and out.size() > 1:
@@ -376,6 +381,10 @@ static func news(level: int) -> Array:
 	var out: Array = []
 	if level <= 1:
 		return out
+	if has_sub(level):
+		out.append("Un lugarteniente ronda la fortaleza")
+	if level == 2:
+		out.append("Herido, el comandante usa un ataque mayor")
 	if theme_index(level) != theme_index(level - 1):
 		out.append("Nueva zona: %s" % theme(level)["nombre"])
 	for id in Foes.DATA:

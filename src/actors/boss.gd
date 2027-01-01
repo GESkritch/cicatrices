@@ -19,14 +19,29 @@ const ATTACKS := {
 	"tormenta": {"aviso": 0.9, "dura": 2.2, "dano": 22.0, "nombre": "Tormenta de ceniza"},
 	"vortice": {"aviso": 0.8, "dura": 1.35, "dano": 36.0, "nombre": "Vórtice"},
 	"marca": {"aviso": 2.0, "dura": 0.45, "dano": 38.0, "nombre": "Marca de ceniza"},
+	"caida": {"aviso": 1.1, "dura": 1.0, "dano": 40.0, "nombre": "Caída del cielo"},
+	"cerco": {"aviso": 1.45, "dura": 0.4, "dano": 34.0, "nombre": "Cerco de ceniza"},
+	"triple": {"aviso": 0.8, "dura": 2.4, "dano": 28.0, "nombre": "Tres embestidas"},
 }
+## Los grandes: solo el comandante, desde el nivel 2 y por debajo de media vida.
+const GRAND := ["cerco", "caida", "triple"]
+const GRAND_EVERY := 18.0
+const FALL_RADIUS := 4.5
+const FALL_HEIGHT := 7.0
+const RING_IN := 3.5  # pegado a él estás a salvo
+const RING_OUT := 11.0
+const CHARGE_CYCLE := 0.8
+const CHARGE_AIM := 0.45
+## Los lugartenientes: dos ataques, sin transformarse ni leerte.
+const MINOR_ATTACKS := ["barrido", "salto", "embestida", "mazazos"]
+const MINOR_SKIN := 7  # visten el cuerpo de un comandante que aún no toca
 ## Dónde cae la lluvia respecto al jugador (solo por debajo de media vida).
 const RAIN := [Vector3.ZERO, Vector3(4.8, 0, 1.8), Vector3(-4.0, 0, 4.0), Vector3(-1.8, 0, -4.8)]
 const WAVE_REACH := 11.0
 const ANIMS := {"barrido": "2H_Melee_Attack_Spinning", "salto": "Jump_Full_Long", "embestida": "2H_Melee_Attack_Stab",
 	"lluvia": "Spellcast_Raise", "ola": "2H_Melee_Attack_Spin", "mazazos": "2H_Melee_Attack_Chop",
 	"cruz": "2H_Melee_Attack_Chop", "tormenta": "Spellcast_Long", "vortice": "2H_Melee_Attack_Spinning",
-	"marca": "Spellcast_Shoot"}
+	"marca": "Spellcast_Shoot", "caida": "Jump_Full_Long", "cerco": "Spellcast_Raise", "triple": "2H_Melee_Attack_Stab"}
 const CROSS_WIDTH := 2.4
 const CROSS_REACH := 10.0
 const CROSS_GAP := 0.85  # entre la cruz y el aspa
@@ -39,7 +54,7 @@ const VORTEX_RADIUS := 4.0
 const MARK_LOCK := 0.4  # la marca se queda quieta un instante antes de estallar
 const MARK_RADIUS := 3.5
 ## Estos ataques quitan su marca cuando les toca, no al primer golpe.
-const KEEPS_MARK := ["mazazos", "cruz", "vortice", "marca"]
+const KEEPS_MARK := ["mazazos", "cruz", "vortice", "marca", "caida", "triple"]
 
 var spot := Vector3.ZERO
 var charge := Vector3.ZERO
@@ -67,6 +82,9 @@ var sig_turn := 0
 var orbit: Node3D  # lo que gira a su alrededor ya transformado
 var follow_slot := -1  # puesto del jugador al que sigue la marca dibujada (-1: quieta)
 var last_attack := ""
+var minor := false  # lugarteniente: un jefe menor a mitad de la fortaleza
+var grand_cd := 4.0
+var grand_turn := 0
 ## Lo que lee de ti ahora.
 var reading := {"arma": "", "esquivador": false, "muralla": false, "lejos": false, "pesado": false, "bebedor": false,
 	"habilidad": ""}
@@ -80,9 +98,12 @@ var told := {}  # frases que ya ha dicho
 
 
 func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> void:
-	var kit: Dictionary = Forms.of(campaign)
+	minor = enemy_data.get("subjefe", false)
+	var kit: Dictionary = Forms.of(campaign + (MINOR_SKIN if minor else 0))
 	enemy_data["arma"] = kit["arma"]
 	super(enemy_data, enemy_tactics, campaign)
+	if minor:
+		kit = {"paso": 1.0, "manas": [], "vida": 3.0}
 	max_hp *= float(kit["vida"])
 	hp = max_hp
 	base_speed *= float(kit["paso"])
@@ -112,10 +133,10 @@ func dress() -> void:
 	super()
 	Costumes.dress(model, form())
 	var info: Dictionary = Forms.FORMS[form()]
-	model.scale *= 1.0 + (float(info["tamano"]) - 1.0) * 0.5
+	model.scale *= 1.12 if minor else 1.0 + (float(info["tamano"]) - 1.0) * 0.5
 	for tag in tags:
 		if tag is Label3D:
-			tag.text += "\n" + str(info["titulo"])
+			tag.text += "\n" + ("Lugarteniente" if minor else str(info["titulo"]))
 			tag.position.y = 4.9
 
 
@@ -187,7 +208,20 @@ func _remember(part: Dictionary) -> void:
 
 
 func form() -> int:
-	return Forms.index(stage)
+	return Forms.index(stage + (MINOR_SKIN if minor else 0))
+
+
+func title() -> String:
+	return "LUGARTENIENTE" if minor else super()
+
+
+func grand_attacks() -> Array:
+	if minor or stage < 2:
+		return []
+	var out: Array = [GRAND[form() % GRAND.size()]]
+	if stage >= 10:
+		out.append(GRAND[(form() + 1) % GRAND.size()])
+	return out
 
 
 func untouchable() -> bool:
@@ -299,19 +333,22 @@ func think(delta: float) -> void:
 	super(delta)
 	if brain_off or not awake or fleeing or dueling():
 		return
-	if phase == 1 and state == "libre" and hp <= max_hp * 0.5:
+	if not minor and phase == 1 and state == "libre" and hp <= max_hp * 0.5:
 		_transform()
 		return
-	if phase == 2 or stage >= 2:  # su ataque propio; transformado lo usa más seguido
-		_signature(delta)
-	_trait(delta)
+	if not minor:
+		if phase == 2 or stage >= 2:  # su ataque propio; transformado lo usa más seguido
+			_signature(delta)
+		_trait(delta)
+	grand_cd -= delta
 	# Contra varios no se toma respiros.
 	cooldown -= delta * 0.25 * (world.players.size() - 1)
 	punish_cd -= delta
-	_study(delta)
+	if not minor:
+		_study(delta)
 	if state != "libre":
 		return
-	if enraged() and not called_help:
+	if not minor and enraged() and not called_help:
 		called_help = true
 		world.summon_help(self)
 	if _punish_drink():
@@ -425,6 +462,14 @@ func _punish_drink() -> bool:
 
 
 func _choose() -> String:
+	if minor:
+		var own: Array = data.get("ataques", MINOR_ATTACKS)
+		return own[rng.randi_range(0, own.size() - 1)]
+	if enraged() and grand_cd <= 0.0 and not grand_attacks().is_empty():
+		var big: Array = grand_attacks()
+		grand_cd = GRAND_EVERY
+		grand_turn += 1
+		return big[(grand_turn - 1) % big.size()]
 	var known: Array = Levels.boss_attacks(stage, world.players.size())
 	var kit: Array = known.duplicate()
 	if world.players.filter(func(p): return p.is_alive()).size() < 2:
@@ -489,9 +534,9 @@ func _begin(id: String, who = null) -> void:
 	world.on_boss_attack(self, ATTACKS[id]["nombre"])
 	var at := global_position
 	var turn := rotation.y
-	if id == "salto":
+	if id in ["salto", "caida"]:
 		at = spot
-	elif id == "embestida":
+	elif id in ["embestida", "triple"]:
 		at = global_position + charge * 5.5
 	elif id == "mazazos":
 		at = global_position + charge * 2.6
@@ -507,7 +552,7 @@ func _begin(id: String, who = null) -> void:
 		world.tell(victim, "¡La marca te sigue! Aléjate de los tuyos.")
 	spot = at if id == "mazazos" else spot
 	make_mark(id, at, turn)
-	world.relay("marca", [id, at, turn])
+	world.relay("marca", [id, at, turn, net_id])
 
 
 func _disc(radius: float, at: Vector3, mat: Material) -> MeshInstance3D:
@@ -537,7 +582,7 @@ func make_mark(id: String, at: Vector3, turn: float) -> void:
 		"mazazos":
 			for point in slam_points(Vector3.ZERO, turn):
 				mark.add_child(_disc(2.0, point, mat))
-		"embestida":
+		"embestida", "triple":
 			var plane := BoxMesh.new()
 			plane.size = Vector3(2.2, 0.05, 11.0)
 			mark.mesh = plane
@@ -557,6 +602,18 @@ func make_mark(id: String, at: Vector3, turn: float) -> void:
 			mark.mesh = ring
 		"vortice":
 			mark.add_child(_disc(VORTEX_RADIUS, Vector3.ZERO, mat))
+		"caida":
+			mark.add_child(_disc(FALL_RADIUS, Vector3.ZERO, mat))
+		"cerco":  # la corona entera: solo se libra quien se pega a él o sale del todo
+			var crown := TorusMesh.new()
+			crown.inner_radius = RING_IN
+			crown.outer_radius = RING_OUT
+			crown.rings = 64
+			var flat := MeshInstance3D.new()
+			flat.mesh = crown
+			flat.material_override = mat
+			flat.scale.y = 0.01
+			mark.add_child(flat)
 		"marca":
 			mark.add_child(_disc(MARK_RADIUS, Vector3.ZERO, mat))
 		_:
@@ -565,7 +622,7 @@ func make_mark(id: String, at: Vector3, turn: float) -> void:
 	mark.top_level = true
 	add_child(mark)
 	mark.global_position = Vector3(at.x, 0.12, at.z)
-	if id in ["embestida", "cruz"]:
+	if id in ["embestida", "cruz", "triple"]:
 		mark.rotation.y = turn
 	if id == "marca" and turn >= 0.0:
 		follow_slot = int(turn)
@@ -582,7 +639,7 @@ func clear_mark() -> void:
 func _drop_mark() -> void:
 	if mark:
 		clear_mark()
-		world.relay("sin_marca", [])
+		world.relay("sin_marca", [net_id])
 
 
 func _special(delta: float) -> Vector3:
@@ -639,17 +696,68 @@ func _special(delta: float) -> Vector3:
 			_vortex(t, info["dano"])
 		"marca":
 			_seek(t, info["dano"])
+		"caida":
+			var over := spot - global_position
+			over.y = 0
+			if t < float(info["dura"]):
+				step = over / maxf(float(info["dura"]) - t, delta)
+			elif not special_done:
+				special_done = true
+				_blast(global_position, FALL_RADIUS, info["dano"], true)
+				_drop_mark()
+		"cerco":
+			if not special_done:
+				special_done = true
+				_ring_hit(info["dano"])
+		"triple":
+			step = _charges(t, info["dano"])
 	if special == "":  # algo lo cortó al golpear
 		return Vector3.ZERO
 	var duration := _duration(special)
 	if t >= duration + 0.5:
 		_end_special()
 		return Vector3.ZERO
-	if t >= duration and special == "embestida":
+	if t >= duration and special in ["embestida", "triple"]:
 		step = Vector3.ZERO
 	if mark and t > 0.15 and not special in KEEPS_MARK:
 		_drop_mark()
 	return step
+
+
+func _ring_hit(damage: float) -> void:
+	for p in world.players:
+		var flat: Vector3 = p.global_position - global_position
+		flat.y = 0
+		if p.is_alive() and flat.length() > RING_IN and flat.length() < RING_OUT:
+			_hurt(p, damage, true)
+	world.shockwave(global_position, 3.0)
+	for i in 14:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 14.0)
+		world.sparks(global_position + dir * 7.0 + Vector3(0, 0.4, 0), Color(1.0, 0.4, 0.1), 18, 5.0)
+
+
+## Tres embestidas seguidas: apunta, marca la línea y se lanza; vuelve a apuntar.
+func _charges(t: float, damage: float) -> Vector3:
+	var turn := int(t / CHARGE_CYCLE)
+	if turn > 2:
+		return Vector3.ZERO
+	if steps <= turn:
+		steps = turn + 1
+		wave_hit = {}
+		var to: Vector3 = world.nearest_player(global_position).global_position - global_position
+		to.y = 0
+		charge = to.normalized()
+		face(charge)
+		make_mark("triple", global_position + charge * 4.5, rotation.y)
+		world.relay("marca", ["triple", global_position + charge * 4.5, rotation.y, net_id])
+	if t - turn * CHARGE_CYCLE < CHARGE_AIM:
+		return Vector3.ZERO
+	_drop_mark()
+	for p in world.players:
+		if not wave_hit.has(p) and p.is_alive() and global_position.distance_to(p.global_position) < 1.8:
+			wave_hit[p] = true
+			_hurt(p, damage, false)
+	return charge * 18.0
 
 
 ## Cuatro franjas en +; en los niveles altos, a continuación otras cuatro en x.
@@ -659,7 +767,7 @@ func _cross(t: float, damage: float) -> void:
 		_cross_hit(cross_turn, damage)
 		if _double_cross():
 			make_mark("cruz", global_position, cross_turn + PI * 0.25)
-			world.relay("marca", ["cruz", global_position, cross_turn + PI * 0.25])
+			world.relay("marca", ["cruz", global_position, cross_turn + PI * 0.25, net_id])
 		else:
 			_drop_mark()
 	elif steps == 1 and _double_cross() and t >= CROSS_GAP:
@@ -720,7 +828,7 @@ func _seek(t: float, damage: float) -> void:
 		if is_instance_valid(marked) and marked.is_alive():
 			spot = marked.global_position
 		make_mark("marca", spot, -1.0)
-		world.relay("marca", ["marca", spot, -1.0])
+		world.relay("marca", ["marca", spot, -1.0, net_id])
 		world.sound("aviso")
 	elif not special_done and t >= MARK_LOCK:
 		special_done = true
@@ -729,7 +837,7 @@ func _seek(t: float, damage: float) -> void:
 
 
 func _amount(base: float) -> float:
-	return base * (1.0 + 0.05 * int(data["nivel"])) * float(tactics["dano"]) * world.damage_factor * Levels.damage(stage) * Levels.early_damage(stage) * Levels.boss_strength(stage) * float(Forms.of(stage)["dano"])
+	return base * (1.0 + 0.05 * int(data["nivel"])) * float(tactics["dano"]) * world.damage_factor * Levels.damage(stage) * Levels.early_damage(stage) * Levels.boss_strength(stage) * (0.65 if minor else float(Forms.of(stage)["dano"]))
 
 
 func _hurt(p, base: float, unblockable: bool) -> void:
@@ -761,6 +869,8 @@ func _animate(delta: float) -> void:
 		orbit.visible = state != "muerto"
 	if wave:
 		wave.visible = false
+	if model and not special in ["salto", "caida"] and model.position.y != 0.0:
+		model.position.y = 0.0
 	# La marca que persigue a alguien se mueve igual en todos los PC.
 	if mark and follow_slot >= 0:
 		for p in world.players:
@@ -784,6 +894,8 @@ func _animate_attack() -> void:
 		model.play("Cheer" if special != "salto" else "2H_Melee_Idle", 1.0)
 	else:
 		model.play(ANIMS[special], 1.0)
+	if special == "caida":  # sube hasta perderse y cae sobre la marca (igual en todos los PC)
+		model.position.y = sin(PI * clampf(t / float(ATTACKS["caida"]["dura"]), 0.0, 1.0)) * FALL_HEIGHT
 	var telegraph := t < 0.0
 	if special == "cruz" and _double_cross():
 		telegraph = t < 0.0 or (t > 0.2 and t < CROSS_GAP)

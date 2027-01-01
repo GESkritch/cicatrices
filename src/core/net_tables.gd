@@ -7,7 +7,8 @@ const SPECIALS := ["", "barrido", "salto", "embestida", "lluvia", "ola", "mazazo
 	"disparo", "escudazo", "acecho", "explosion", "carga", "golpazo", "hechizo", "parpadeo", "curar", "invocar",
 	"cruz", "tormenta", "vortice", "marca", "aullido", "brinco", "rugido", "zarpazo", "embiste", "telarana", "picado",
 	"latigazo", "estocada", "bomba", "cadena", "apunte", "escudar", "giro", "escarcha", "drenar", "pisoton", "roca",
-	"desvanecer", "robar", "estandarte"]
+	"desvanecer", "robar", "estandarte",
+	"caida", "cerco", "triple"]
 ## Estados que solo se ven: viajan como un número de banderas en la foto de cada combatiente.
 const FLAG_SHIELD := 1
 const FLAG_BUFF := 2

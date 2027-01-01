@@ -62,6 +62,7 @@ var music
 var updater
 var braziers: Array = []  # luces que titilan en el menú
 var clock := 0.0
+var practice := false
 
 
 func _ready() -> void:
@@ -372,7 +373,8 @@ Esc  pausa    M  música
 [b]Consejos[/b]
 El enemigo brilla en rojo antes de atacar. Si brilla en violeta, no se bloquea: esquiva.
 Las marcas rojas del suelo no se bloquean: sal o esquiva.
-Pegar mucho abre heridas. Junto a una herida, el golpe fuerte salta sobre ella: golpe certero.
+Pegar mucho abre heridas. Junto a una herida, el golpe fuerte salta sobre ella: golpe certero, con premio.
+Cada tres niveles ronda un lugarteniente. En Jugar tienes la sala de práctica.
 El que huye les cuenta a los demás cómo peleas: cambia de estilo o remátalo.
 El comandante también aprende de ti mientras peleas.
 Rompe jarrones y busca cofres en los callejones sin salida. Algunos cofres son mímicos.
@@ -445,6 +447,70 @@ func _menu_button(text: String, action: Callable) -> Button:
 	return button
 
 
+## Una pantalla de opciones grandes: título de cada una y, debajo, para qué sirve.
+func _page(screen_name: String, title: String, entries: Array, back: Callable) -> void:
+	screen = screen_name
+	_clear()
+	var shade := Style.shade()
+	ui.add_child(shade)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	ui.add_child(box)
+	box.set_anchors_preset(Control.PRESET_LEFT_WIDE)
+	box.offset_left = 64
+	box.offset_right = 520
+	box.offset_top = 16
+	box.offset_bottom = -34
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(Style.label(title, 44, Style.BONE, true))
+	box.add_child(Style.ornament(440))
+	for entry in entries:
+		var button := _menu_button(entry[0], entry[2])
+		button.custom_minimum_size = Vector2(440, 38)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		box.add_child(button)
+		var about := Style.label("      " + entry[1], 14, Style.DIM)
+		box.add_child(about)
+	box.add_child(Style.ornament(440))
+	var out := _main_button("Volver", back)
+	out.custom_minimum_size.x = 440
+	box.add_child(out)
+	Style.fade_in(box, 0.2)
+
+
+func show_play() -> void:
+	var entries: Array = [["Nuevo asalto", "La campaña: llega hasta el comandante y véncelo.", _new_run]]
+	if chronicle.level() > 1:
+		entries.append(["Volver a un nivel anterior", "Repite un nivel ya superado sin mover tu campaña.", show_replay.bind(chronicle.level() - 1)])
+	entries.append(["Reto diario", "El mismo mapa para todos, una vez al día.", show_daily])
+	entries.append(["Oleadas", "Aguanta tandas cada vez más duras.", show_horde])
+	entries.append(["Sala de práctica", "Prueba armas y combos con muñecos. No se muere.", func():
+		practice = true
+		start("", false)])
+	if chronicle.level() >= Pacts.UNLOCK:
+		var active: Array = Pacts.clean(profile.data.get("pactos", []))
+		entries.append(["Pactos de ceniza  ·  %d activos" % active.size(),
+			"Reglas más duras a cambio de +%d%% de ceniza." % roundi(Pacts.bonus(active) * 100.0), show_pacts.bind(show_play)])
+	_page("jugar", "Jugar", entries, show_main)
+
+
+func show_records() -> void:
+	_page("registro", "Registro", [
+		["Los capitanes", "Quién manda en la fortaleza y qué sabes de cada uno.", show_enemies.bind(show_records)],
+		["Logros", "Metas que pagan ceniza.", show_achievements.bind(show_records)],
+		["Historial", "Lo que ha pasado en tu campaña.", show_history.bind(show_records)]], show_main)
+
+
+func show_settings() -> void:
+	_page("ajustes", "Opciones y ayuda", [
+		["Opciones", "Sonido, pantalla, controles y dificultad.", show_options.bind(show_settings)],
+		["Cómo jugar", "Controles, combos y consejos.", func(): _panel("Cómo jugar", _help_text(), [["Repetir el tutorial en el próximo asalto", func():
+			Settings.put("tutorial_visto", false)
+			show_main()], ["Volver", show_settings]])],
+		["Buscar actualizaciones", "Versión %s." % Updater.current(), show_update]], show_main)
+
+
 func show_horde() -> void:
 	var best := int(profile.data.get("oleadas", 0))
 	_panel("Oleadas", "Rejas cerradas y tandas de enemigos, cada vez más duras. Cada quinta trae un campeón. Entre tanda y tanda se levanta a los caídos y se elige una mejora. Tu campaña no se mueve.\n\nTu marca: %d oleadas." % best,
@@ -458,6 +524,7 @@ func show_horde() -> void:
 
 func show_main() -> void:
 	horde = false
+	practice = false
 	replay_level = 0
 	screen = "menu"
 	_end_run()
@@ -486,33 +553,14 @@ func show_main() -> void:
 	if chronicle.data["asalto"]:
 		var saved_level: int = int(chronicle.data["asalto"].get("nivel", chronicle.level()))
 		box.add_child(_main_button("Continuar asalto (nivel %d)" % saved_level, func(): start("", true)))
-	box.add_child(_main_button("Nuevo asalto", _new_run))
-	if chronicle.level() > 1:
-		box.add_child(_main_button("Volver a un nivel anterior", func(): show_replay(chronicle.level() - 1)))
-	box.add_child(_main_button("Reto diario", show_daily))
-	box.add_child(_main_button("Oleadas", show_horde))
+	box.add_child(_main_button("Jugar", show_play))
 	box.add_child(_main_button("Jugar con amigos (hasta 4)", show_lobby))
+	box.add_child(Style.ornament(340))
 	box.add_child(_main_button("La Forja  ·  %d de ceniza" % profile.ash(), show_forge.bind(show_main)))
 	box.add_child(_main_button("Mi personaje", show_creator))
-	if chronicle.level() >= Pacts.UNLOCK:
-		var active_pacts: Array = Pacts.clean(profile.data.get("pactos", []))
-		box.add_child(_main_button("Pactos de ceniza  ·  %d activos  ·  +%d%% ceniza" %
-			[active_pacts.size(), roundi(Pacts.bonus(active_pacts) * 100.0)], show_pacts.bind(show_main)))
 	box.add_child(Style.ornament(340))
-	var pairs := GridContainer.new()
-	pairs.columns = 2
-	pairs.add_theme_constant_override("h_separation", 6)
-	pairs.add_theme_constant_override("v_separation", 5)
-	box.add_child(pairs)
-	for b in [["Los capitanes", show_enemies.bind(show_main)], ["Logros", show_achievements.bind(show_main)],
-			["Historial", show_history.bind(show_main)], ["Cómo jugar", func(): _panel("Cómo jugar", _help_text(), [["Repetir el tutorial en el próximo asalto", func():
-				Settings.put("tutorial_visto", false)
-				show_main()], ["Volver", show_main]])],
-			["Opciones", show_options.bind(show_main)]]:
-		var small := _menu_button(b[0], b[1])
-		small.custom_minimum_size = Vector2(167, 32)
-		pairs.add_child(small)
-	box.add_child(_main_button("Buscar actualizaciones" + (" (¡nueva!)" if updater.state == "hay_nueva" else ""), show_update))
+	box.add_child(_main_button("Registro", show_records))
+	box.add_child(_main_button("Opciones y ayuda" + ("  (¡nueva versión!)" if updater.state == "hay_nueva" else ""), show_settings))
 	box.add_child(_main_button("Salir", func(): get_tree().quit()))
 	_commander_card()
 
@@ -930,6 +978,12 @@ func start(seed_text: String, resume: bool, together := false, pvp := false, dai
 			run.chronicle.new_world("DIA " + daily)
 			run.chronicle.data["nivel"] = 3
 			seed_text = "DIA " + daily
+		elif practice and not resume:
+			run.practice = true
+			run.chronicle = chronicle.get_script().new()
+			run.chronicle.path = ""
+			run.chronicle.new_world(SeedUtil.random_seed_text())
+			run.chronicle.data["nivel"] = chronicle.level()
 		elif horde and not resume:
 			run.horde = true
 			run.chronicle = chronicle.get_script().new()
@@ -961,10 +1015,13 @@ func start(seed_text: String, resume: bool, together := false, pvp := false, dai
 	add_child(run)
 	if run.net:
 		net.run = run
-	if not resume and not pvp and daily == "" and not run.replay and not run.horde:
+	if not resume and not pvp and daily == "" and not run.replay and not run.horde and not run.practice:
 		chronicle.log_event("Asaltas %s." % chronicle.data["fortaleza"]["nombre"])
 		run.store()
-	if not pvp:
+	if run is Run and run.practice:
+		run.player.weapons = Weapons.ORDER.slice(0, 3)
+		run.player.equip(run.player.weapons[0])
+	elif not pvp:
 		_teach()
 	_capture()
 
@@ -1122,7 +1179,27 @@ func pause() -> void:
 			run.store()
 			show_main()],
 	]
+	if run is Run and run.practice:
+		buttons = [["Seguir", unpause], ["Elegir arma", show_weapons],
+			["Muñeco que pega: %s" % ("sí" if run.sparring.fighting else "no"), func():
+				run.sparring.toggle_fight()
+				pause()],
+			["Combos", show_combos.bind(pause)], ["Opciones", show_options.bind(pause)],
+			["Salir de la práctica", show_main]]
 	_panel("Menú (la partida sigue)" if run.net else "Pausa", "", buttons, true)
+
+
+## Solo en la sala de práctica: cualquier arma pasa a la tecla 1.
+func show_weapons() -> void:
+	screen = "armas"
+	var buttons: Array = []
+	for id in Weapons.ORDER:
+		buttons.append([Weapons.DATA[id]["nombre"], func():
+			run.player.weapons[0] = id
+			run.player.equip(id)
+			unpause()])
+	buttons.append(["Volver", pause])
+	_panel("Elegir arma", "", buttons, true)
 
 
 func show_combos(back: Callable) -> void:
@@ -1181,7 +1258,9 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event.physical_keycode == KEY_M and not get_viewport().gui_get_focus_owner() is LineEdit:
 		music.toggle()
 	elif event.physical_keycode == KEY_ESCAPE:
-		if screen == "juego" and run and not run.over:
+		if screen in ["jugar", "registro", "ajustes"]:
+			show_main()
+		elif screen == "juego" and run and not run.over:
 			pause()
 		elif screen == "pausa":
 			unpause()
