@@ -21,6 +21,8 @@ var torch_color := Color(1.0, 0.6, 0.25)
 var theme := 0  # aire de la zona (cada tres niveles)
 var fountains := {}  # celda -> dónde está el pilón
 var _mat_cache := {}  # materiales KayKit ajustados (rugosidad mate y filtro anisótropo)
+var _tiles: Dictionary = {}  # modelo -> sitios de la sala que se está armando
+var _tile_cache: Dictionary = {}
 
 
 static func center(cell: Vector2i) -> Vector3:
@@ -41,6 +43,7 @@ func build(map_data: Dictionary, seed_text: String, traits: Array = []) -> void:
 	for cell in map["rooms"]:
 		var info: Dictionary = map["rooms"][cell]
 		_room(cell, info, SeedUtil.rng(seed_text, "sala %d" % info["index"]), traits)
+		_batch_tiles(cell)
 		decor.room(cell, info, SeedUtil.rng(seed_text, "adorno %d" % info["index"]))
 	_trim(backdrop)
 
@@ -57,6 +60,8 @@ func _trim(first: int) -> void:
 			var detail_size := size
 			if shape is MultiMeshInstance3D and shape.multimesh and shape.multimesh.mesh:
 				detail_size = shape.multimesh.mesh.get_aabb().size
+			if shape.has_meta("tiles"):
+				continue  # los lotes de suelo y muro ya traen su sombra y distancia
 			if shape is MultiMeshInstance3D or size.y < 0.35 or size.length() < 0.8:
 				shape.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			# Detalles muy finos (telarañas, cadenas) desaparecen antes para evitar aliasing lejano.
@@ -125,6 +130,74 @@ func _piece(name: String, pos: Vector3, yaw := 0.0, scale := Vector3.ONE) -> Nod
 	return n
 
 
+## Suelos y muros: se apuntan aquí y al terminar la sala se dibujan juntos, un lote por modelo,
+## en vez de un dibujo por loseta.
+func _tile(name: String, pos: Vector3, yaw := 0.0, scale := Vector3.ONE) -> void:
+	if not _tiles.has(name):
+		_tiles[name] = []
+	_tiles[name].append(Transform3D(Basis(Vector3.UP, yaw) * Basis.from_scale(scale), pos))
+
+
+func _batch_tiles(cell: Vector2i) -> void:
+	var center := Vector3(cell.x * SIZE, 0, cell.y * SIZE)
+	# Un lote por modelo y cuarto de sala: uno de sala entera tocaría más antorchas de las que el
+	# motor admite por objeto y se vería más oscuro.
+	var groups: Dictionary = {}
+	for name in _tiles:
+		for place in _tiles[name]:
+			var off: Vector3 = (place as Transform3D).origin - center
+			var key := [name, -1 if off.x < 0.0 else 1, -1 if off.z < 0.0 else 1]
+			if not groups.has(key):
+				groups[key] = []
+			groups[key].append(place)
+	for key in groups:
+		var name: String = key[0]
+		var mid := center + Vector3(key[1], 0, key[2]) * SIZE / 4.0
+		for part in _tile_parts(name):
+			var multi := MultiMesh.new()
+			multi.transform_format = MultiMesh.TRANSFORM_3D
+			multi.mesh = part[0]
+			multi.instance_count = groups[key].size()
+			for i in multi.instance_count:
+				var place: Transform3D = groups[key][i] * (part[1] as Transform3D)
+				place.origin -= mid
+				multi.set_instance_transform(i, place)
+			var node := MultiMeshInstance3D.new()
+			node.multimesh = multi
+			node.position = mid
+			node.set_meta("tiles", true)
+			if name.begins_with("floor_"):
+				node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.visibility_range_end = FAR + SIZE * 0.35  # se mide desde el centro del lote
+			add_child(node)
+	_tiles.clear()
+
+
+## Las mallas de una pieza (ya pulidas) y su sitio dentro del modelo.
+func _tile_parts(name: String) -> Array:
+	if not _tile_cache.has(name):
+		var model: Node3D = load(PIECES + name + ".glb").instantiate()
+		_polish(model, name)
+		var meshes: Array = model.find_children("*", "MeshInstance3D", true, false)
+		if model is MeshInstance3D:
+			meshes.append(model)
+		var parts: Array = []
+		for found in meshes:
+			var mi := found as MeshInstance3D
+			var place := Transform3D.IDENTITY
+			var step: Node = mi
+			while step != model:
+				place = (step as Node3D).transform * place
+				step = step.get_parent()
+			var mesh := mi.mesh.duplicate() as Mesh
+			for surface in mesh.get_surface_count():
+				mesh.surface_set_material(surface, mi.get_active_material(surface))
+			parts.append([mesh, place])
+		model.free()
+		_tile_cache[name] = parts
+	return _tile_cache[name]
+
+
 ## La caja que envuelve un modelo, en sus propias medidas.
 static func _bounds(node: Node3D) -> AABB:
 	var meshes: Array = node.find_children("*", "MeshInstance3D", true, false)
@@ -166,10 +239,15 @@ func _torch(cell: Vector2i, pos: Vector3, yaw: float) -> void:
 
 
 func light_around(cell: Vector2i) -> void:
-	for group in [lights, effects]:
-		for c in group:
-			for node in group[c]:
-				node.visible = c.distance_to(cell) < 1.5
+	for c in effects:
+		for node in effects[c]:
+			node.visible = c.distance_to(cell) < 1.5
+	# El motor solo dibuja un número fijo de luces y descarta el resto al azar: las salas en diagonal,
+	# que apenas se ven, dejan encendida una sola antorcha.
+	for c in lights:
+		var far: float = c.distance_to(cell)
+		for i in lights[c].size():
+			lights[c][i].visible = far < 1.1 or (far < 1.5 and i == 0)
 
 
 func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: Array) -> void:
@@ -190,7 +268,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 			if piece == "floor_tile_large" and r.randf() < 0.12 and type != "entrada" and not on_carpet and not on_fountain:
 				piece = "floor_tile_large_rocks"
 			var yaw: float = (r.randi_range(0, 1) * PI) if piece == "floor_wood_large" else (r.randi_range(0, 3) * PI / 2)
-			_piece(piece, c + Vector3(x * 4 - 8, floor_y, z * 4 - 8), yaw)
+			_tile(piece, c + Vector3(x * 4 - 8, floor_y, z * 4 - 8), yaw)
 
 	for d in MapGen.DIRS:
 		var along := Vector3(absf(d.y), 0, absf(d.x))
@@ -216,7 +294,7 @@ func _room(cell: Vector2i, room: Dictionary, r: RandomNumberGenerator, traits: A
 				# Las paredes del sur exteriores son bajas para que la cámara vea bien. Las de los costados,
 				# un pelo más altas: en las esquinas se cruzan y, a la misma altura, parpadearían.
 				var height := 0.4 if (d.y == 1 and not shared) else (0.85 if d.x == 0 else 0.857)
-				_piece(piece, edge + along * (i * 4 - 8), yaw, Vector3(1, height, 0.6))
+				_tile(piece, edge + along * (i * 4 - 8), yaw, Vector3(1, height, 0.6))
 			var thick := Vector3(absf(d.x) * 0.6, 0, absf(d.y) * 0.6)
 			if door:
 				for s in [-1.0, 1.0]:

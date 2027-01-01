@@ -522,7 +522,7 @@ func _seek(t: float, damage: float) -> void:
 
 
 func _amount(base: float) -> float:
-	return base * (1.0 + 0.05 * int(data["nivel"])) * float(tactics["dano"]) * world.damage_factor * Levels.damage(stage) * Levels.boss_strength(stage)
+	return base * (1.0 + 0.05 * int(data["nivel"])) * float(tactics["dano"]) * world.damage_factor * Levels.damage(stage) * Levels.early_damage(stage) * Levels.boss_strength(stage)
 
 
 func _hurt(p, base: float, unblockable: bool) -> void:

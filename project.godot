@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Cicatrices"
-config/version="4.1.1"
+config/version="4.1.2"
 run/main_scene="res://main.tscn"
 config/icon="res://assets/icon.svg"
 
@@ -23,4 +23,5 @@ common/physics_jitter_fix=0.0
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+limits/opengl/max_renderable_lights=48
 anti_aliasing/quality/msaa_3d=1

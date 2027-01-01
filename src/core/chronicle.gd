@@ -386,8 +386,9 @@ func tactics(e: Dictionary) -> Dictionary:
 			t[lesson[0]] += float(lesson[1])
 		notes.append(lesson[2])
 	if int(e["victorias"]) > 0:
-		t["agresion"] += 0.3
-		t["dano"] += 0.1 * int(e["victorias"])
+		var nerve: float = lerpf(0.35, 1.0, Levels.settled(level()))  # al principio se crece menos
+		t["agresion"] += 0.3 * nerve
+		t["dano"] += 0.1 * mini(int(e["victorias"]), 3) * nerve
 		notes.append("confiado tras vencerte")
 	if int(e["huidas"]) > 0:
 		t["huye"] = 0.0

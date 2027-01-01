@@ -151,8 +151,8 @@ func _ready() -> void:
 	pacts = Pacts.clean(saved.get("pactos")) if saved else _chosen_pacts()
 	var factors: Array = Settings.DIFFICULTY[Settings.get_value("dificultad")]
 	var team := 1 + guests.size()  # con más amigos, la fortaleza se pone más brava
-	hp_factor = factors[0] * Levels.crowd_hp(team) * (1.35 if "hierro" in pacts else 1.0)
-	damage_factor = factors[1] * Levels.crowd_damage(team) * (1.25 if "furia" in pacts else 1.0)
+	hp_factor = factors[0] * Levels.crowd_hp(team, level) * (1.35 if "hierro" in pacts else 1.0)
+	damage_factor = factors[1] * Levels.crowd_damage(team, level) * (1.25 if "furia" in pacts else 1.0)
 	_build()
 	player = _add_player(hero, 0, true, _my_profile())
 	for guest in guests:
@@ -543,7 +543,7 @@ func _spawn_enemies() -> void:
 			amount += 1
 		if players.size() >= 3:
 			amount += 1
-		if players.size() >= 2 and rr.randf() < 0.5:
+		if players.size() >= 2 and rr.randf() < 0.5 and level >= 3:
 			amount += 1
 		if "horda" in pacts:
 			amount += 2

@@ -32,6 +32,20 @@ const HUNT_NAMES := {"oso": "El Viejo Oso", "jabali": "Colmillo de Hierro", "ara
 	"serpiente": "La Sierpe Ancestral", "cuervo": "El Cuervo de Ceniza"}
 
 
+## Los primeros niveles perdonan: 0 en el primero, 1 (sin ayuda) desde el sexto.
+static func settled(level: int) -> float:
+	return clampf((level - 1) / 5.0, 0.0, 1.0)
+
+
+## Descuento de vida y de golpes a los enemigos mientras se aprende.
+static func early_hp(level: int) -> float:
+	return lerpf(0.82, 1.0, settled(level))
+
+
+static func early_damage(level: int) -> float:
+	return lerpf(0.72, 1.0, settled(level))
+
+
 static func hp(level: int) -> float:
 	return 1.0 + 0.11 * minf(level - 1, 9) + 0.06 * maxf(level - 10, 0)
 
@@ -55,6 +69,8 @@ static func warning(level: int) -> float:
 
 ## Cuántos enemigos pueden atacar a la vez, además de uno por jugador.
 static func attackers(level: int) -> int:
+	if level < 3:
+		return 0
 	if level < 6:
 		return 1
 	return 2 if level < 14 else 3
@@ -70,7 +86,7 @@ static func guards(level: int) -> Array:
 
 
 static func captains(level: int, players := 1) -> int:
-	return clampi(2 + level / 4, 2, 7) + [0, 0, 1, 1, 2][clampi(players, 1, 4)]
+	return clampi(1 + level / 3, 1, 7) + [0, 0, 1, 1, 2][clampi(players, 1, 4)]
 
 
 ## Cuántos capitanes vivos guarda la crónica.
@@ -138,12 +154,12 @@ static func boss_pause(level: int, players := 1) -> float:
 
 
 ## Con compañeros, la fortaleza se pone más brava: vida y daño de todos.
-static func crowd_hp(players: int) -> float:
-	return 1.0 + 0.65 * (players - 1)
+static func crowd_hp(players: int, level := FINAL) -> float:
+	return 1.0 + lerpf(0.35, 0.65, settled(level)) * (players - 1)
 
 
-static func crowd_damage(players: int) -> float:
-	return 1.0 + 0.08 * (players - 1)
+static func crowd_damage(players: int, level := FINAL) -> float:
+	return 1.0 + 0.08 * (players - 1) * settled(level)
 
 
 ## La bestia legendaria de este nivel ("" si no hay): fija cada cinco niveles y,

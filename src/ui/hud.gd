@@ -47,6 +47,8 @@ var speech_t := 0.0
 var relay: Callable
 var offer_box: Control
 var offer_title: Label
+var offer_mini: Label  # en plena pelea: una sola línea, sin tapar la vista
+var _calm_at := 0
 var offer_cards: Array = []
 var shown_offer: Array = []
 var hint_label: Label
@@ -282,6 +284,11 @@ func _build_center() -> void:
 		offer_cards.append([item, text])
 	offer_box.visible = false
 
+	offer_mini = Style.label("", 14, Style.GOLD, true)
+	_place(offer_mini, Control.PRESET_CENTER_TOP, Rect2(-344, 14, 688, 22))
+	offer_mini.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	offer_mini.visible = false
+
 	toast_box = PanelContainer.new()
 	toast_box.custom_minimum_size = Vector2(420, 62)
 	var t_style := StyleBoxFlat.new()
@@ -485,14 +492,29 @@ func _offer(run, player) -> void:
 	var fresh := offer != shown_offer
 	if fresh:
 		shown_offer = offer.duplicate()
-		offer_box.visible = not offer.is_empty()
 	if offer.is_empty():
+		offer_box.visible = false
+		offer_mini.visible = false
 		return
 	var is_shop := false
 	for raw in offer:
 		if str(raw).begins_with(Shop.PREFIX):
 			is_shop = true
 			break
+	# En plena pelea las tarjetas se guardan y queda una línea; las teclas siguen sirviendo.
+	if _fighting(run, player):
+		_calm_at = Time.get_ticks_msec() + 1500
+	var compact := not is_shop and Time.get_ticks_msec() < _calm_at
+	offer_box.visible = not compact
+	offer_mini.visible = compact
+	if compact:
+		var parts: Array = []
+		for i in offer.size():
+			var id := str(offer[i])
+			parts.append("[%s] %s" % [Keys.label("mejora%d" % (i + 1)), Boons.DATA[id][0] if Boons.DATA.has(id) else id])
+		offer_mini.text = "Mejora lista:  " + "   ".join(parts)
+		offer_mini.offset_top = 132.0 if boss_box.visible or card.visible else 14.0
+		offer_mini.offset_bottom = offer_mini.offset_top + 22.0
 	offer_title.text = "MERCADER · ELIGE UN ARTÍCULO" if is_shop else "ELIGE UNA MEJORA"
 	for i in offer_cards.size():
 		var item: BoonCard = offer_cards[i][0]
@@ -531,6 +553,17 @@ func _offer(run, player) -> void:
 			var tween := item.create_tween().set_parallel()
 			tween.tween_property(item, "modulate:a", 1.0, 0.25).set_delay(i * 0.08)
 			tween.tween_property(item, "position:y", 0.0, 0.3).set_delay(i * 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+## Hay un enemigo despierto cerca.
+func _fighting(run, player) -> bool:
+	# El invitado solo tiene marionetas, que no saben si están despiertas: le basta con tenerlas encima.
+	var reach := 10.0 if run.client else 14.0
+	for f in run.fighters:
+		if f.team != 0 and f.is_alive() and (run.client or f.get("awake") == true) \
+				and f.global_position.distance_to(player.global_position) < reach:
+			return true
+	return false
 
 
 func _vignette(player) -> void:

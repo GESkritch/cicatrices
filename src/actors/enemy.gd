@@ -94,16 +94,17 @@ func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> 
 	display_name = data["nombre"]
 	weapon_id = data["arma"]
 	weapon = Weapons.get_data(weapon_id)
-	var level := int(data["nivel"])
+	# Un capitán no puede llegar a un nivel bajo ya crecido del todo por haberte matado.
+	var level := mini(int(data["nivel"]), stage + 1)
 	var job: Dictionary = Foes.DATA.get(kind(), Foes.DATA["soldado"])
 	var base: float = {"soldado": 42.0, "capitan": 100.0, "comandante": 390.0}[rank()]
 	base *= {"enjuto": 0.85, "fornido": 1.0, "mole": 1.3}[data["cuerpo"]]
-	max_hp = base * minf(1.0 + 0.12 * level, 1.7) * float(tactics["vida"]) * float(job["vida"]) * Levels.hp(stage)
+	max_hp = base * minf(1.0 + 0.12 * level, 1.7) * float(tactics["vida"]) * float(job["vida"]) * Levels.hp(stage) * Levels.early_hp(stage)
 	max_st = 100.0
 	st = max_st
 	st_regen = 24.0
 	damage_mult = {"soldado": 0.55, "capitan": 0.75, "comandante": 1.05}[rank()] * minf(1.0 + 0.05 * level, 1.3) \
-		* float(tactics["dano"]) * float(job["dano"]) * Levels.damage(stage)
+		* float(tactics["dano"]) * float(job["dano"]) * Levels.damage(stage) * Levels.early_damage(stage)
 	base_speed = {"enjuto": 4.8, "fornido": 4.2, "mole": 3.5}[data["cuerpo"]] * float(tactics["velocidad"]) \
 		* float(job["vel"]) * Levels.speed(stage)
 	if affix("acorazado"):
