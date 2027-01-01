@@ -207,6 +207,7 @@ func dress() -> void:
 		look["tinte"] = TINTS[job]
 	if Foes.is_beast(job) and rank() != "comandante":
 		look["bestia"] = Foes.DATA[job]["bestia"]
+	_costume(look)
 	set_look(look)
 	if affix("gigante"):
 		model.scale = Vector3.ONE * 1.3
@@ -242,6 +243,11 @@ func dress() -> void:
 		health = HealthBar.new()
 		health.position.y = label.position.y - 0.32
 		add_child(health)
+
+
+## Los jefes cambian aquí de cuerpo y color.
+func _costume(_look: Dictionary) -> void:
+	pass
 
 
 ## Lo que saben de tu forma de pelear.
@@ -782,6 +788,11 @@ func _react(t, dist: float) -> void:
 	dodge += float(guard[0]) * 0.75
 	block += float(guard[1]) * 0.75
 	var style := _style_of(t)
+	if style.get("actitud", "") == "agresivo":
+		block += 0.25 * float(style["k"])
+		dodge += 0.1 * float(style["k"])
+	if knows_weapon(t) and str(t.weapon_id) in ["ballesta", "baculo"] and dist > 4.0:
+		block += 0.35
 	if style["combo"] == "entero" and t.combo_step >= 1:
 		dodge += 0.35 * float(style["k"])  # esperan a que cierres el combo y se apartan
 	if style["rango"] == "cerca":
@@ -800,7 +811,7 @@ func _react(t, dist: float) -> void:
 func _style_of(t) -> Dictionary:
 	if t and t.team == 0 and world and world.has_method("style_of"):
 		return world.style_of(t)
-	return {"lado": "", "combo": "", "rango": "", "debil_rodando": false, "debil_cansado": false, "debil_espalda": false, "arma": "", "habilidad": "", "k": 0.0}
+	return {"lado": "", "combo": "", "rango": "", "debil_rodando": false, "debil_cansado": false, "debil_espalda": false, "arma": "", "habilidad": "", "actitud": "", "curandero": false, "k": 0.0}
 
 
 ## Si ya conocen el arma que lleva en la mano (por la crónica o por lo visto en este asalto).
@@ -883,6 +894,29 @@ func _decide(to: Vector3, dist: float, delta: float) -> void:
 		aggression *= 1.0 + 0.3 * float(habit["k"])  # si picas y sales, te persiguen
 	var winded := false
 	var flank := Vector3.ZERO
+	var weave := 0.0
+	if prey and prey.team == 0:
+		var habit_you := _style_of(prey)
+		var sure: float = float(habit_you["k"])
+		if habit_you.get("actitud", "") == "defensivo":
+			aggression *= 1.0 + 0.4 * sure
+		elif habit_you.get("actitud", "") == "agresivo" and prey.state == "ataque":
+			ideal *= 1.0 + 0.3 * sure  # dejan que falle
+		if habit_you.get("curandero", false) and prey.state == "especial" and prey.abilities.current == "frasco":
+			aggression *= 2.0
+			cooldown = minf(cooldown, 0.15)
+			ideal = reach * 0.5
+		if knows_weapon(prey):
+			match str(prey.weapon_id):
+				"ballesta", "baculo":
+					ideal = reach * 0.6
+					weave = 0.9  # avanzan en zigzag
+				"dagas", "guanteletes":
+					ideal = maxf(ideal, reach * 1.15)  # pelean desde la punta de su arma
+				"lanza", "alabarda":
+					ideal = reach * 0.45  # se meten por dentro
+				"mandoble", "martillo", "hacha":
+					weave = 0.4  # rodean un arma lenta
 	if prey and prey.team == 0:
 		var known_you := _style_of(prey)
 		winded = known_you.get("debil_cansado", false) and prey.st < prey.max_st * 0.35
@@ -921,6 +955,8 @@ func _decide(to: Vector3, dist: float, delta: float) -> void:
 		wish = -dir * 0.6 + side * 0.4
 	else:
 		wish = side * 0.45
+	if weave > 0.0 and dist > reach:
+		wish = (wish + side * weave * sin(float(world.time) * 5.0 + float(data["azar"]))).limit_length(1.0)
 	if flank != Vector3.ZERO and cooldown > 0.25:
 		wish = flank * 0.9  # mientras recuperan, buscan tu espalda
 	# Si choca con un obstáculo, rodea por un lado.

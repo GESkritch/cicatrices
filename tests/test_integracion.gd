@@ -200,12 +200,12 @@ func _test_world_apis(run) -> void:
 
 func _level_twelve() -> void:
 	var profile := _profile(PROFILE_PATH, ["furia", "hierro", "caza"])
-	var run = await _start("INTEGRACION-12", 12, profile)
+	var run = await _start("INTEGRACION-12", 20, profile)
 	if run == null:
 		return
 	var p = run.player
 	var boss = run.boss
-	_check(run.level == 12 and run.pacts.size() >= 3, "el asalto 12 no arranca con pactos")
+	_check(run.level == 20 and run.pacts.size() >= 3, "el asalto 20 no arranca con pactos")
 	p.max_hp = 1000000.0
 	p.hp = p.max_hp
 	p.global_position = Fortress.center(run.map["boss"])

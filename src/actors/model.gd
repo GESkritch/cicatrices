@@ -38,6 +38,8 @@ const BODIES := {
 	"espectro": {"modelo": "Skeleton_Rogue.glb", "escala": 0.95},
 	"alimana": {"modelo": "Skeleton_Minion.glb", "escala": 0.7},
 	"mercader": {"modelo": "Knight.glb", "escala": 0.9},
+	"mago": {"modelo": "Mage.glb", "escala": 1.0},
+	"picaro": {"modelo": "Rogue.glb", "escala": 0.98},
 }
 const HIDE := ["Sword", "Shield", "Axe", "Knife", "Crossbow", "Mug", "Throwable", "Spellbook", "Staff", "Wand"]
 ## Estos llevan el arma que ya trae el modelo, no una de mano.
@@ -206,7 +208,7 @@ func setup(look: Dictionary) -> void:
 				m.material_override = tinted
 				if body_id == "arquero" and n == native:
 					tinted.albedo_color = Color(0.16, 0.15, 0.18)
-	if look.get("comandante", false):
+	if look.get("comandante", false) and not look.get("sin_corona", false):
 		_crown()
 	_scars(look.get("cicatrices", []))
 	_gear(look.get("cuerpo", ""))

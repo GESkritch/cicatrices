@@ -3,6 +3,7 @@ extends Node3D
 
 const Fortress = preload("res://src/world/fortress.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
+const BossForms = preload("res://src/actors/boss_forms.gd")
 const Levels = preload("res://src/core/levels.gd")
 const Body = preload("res://src/actors/body.gd")
 
@@ -161,17 +162,15 @@ func _build_lessons() -> void:
 		})
 
 
+## Las mecánicas de mapa que usa el comandante de este nivel.
+func uses(id: String) -> bool:
+	return BossForms.of(run.level)["mapa"].has(id)
+
+
 func _available_lessons() -> Array[String]:
 	var out: Array[String] = []
 	out.assign(Levels.boss_attacks(run.level, run.players.size()))  # solo lo que este jefe sabe hacer
-	if run.level >= 3:
-		out.append("cataclismo")
-	if run.level >= 5:
-		out.append("sellos")
-	if run.level >= 9:
-		out.append("ceniza")
-	if run.level >= 12:
-		out.append("cadena")
+	out.append_array(BossForms.of(run.level)["mapa"])
 	return out
 
 
@@ -273,20 +272,21 @@ func tick(delta: float) -> void:
 		_tick_cataclysm(delta, boss)
 		if cataclysm_active:
 			return
-	elif run.level >= 3 and (boss.hp <= boss.max_hp * 0.7 if cataclysm_count == 0 else boss.hp <= boss.max_hp * 0.4):
+	elif uses("cataclismo") and (boss.hp <= boss.max_hp * 0.7 if cataclysm_count == 0 else boss.hp <= boss.max_hp * 0.4):
 		_tick_cataclysm(delta, boss)
 		if cataclysm_active:
 			return
-	if boss.hp <= boss.max_hp * 0.5 and run.level >= 5 and not seal_started:
+	if boss.hp <= boss.max_hp * 0.5 and uses("sellos") and not seal_started:
 		_begin_seals(boss)
 	if seal_active:
 		_tick_seals(delta, boss)
 		if seal_active:
 			return
-	if run.level >= 9:
-		_tick_ash_floor(delta, boss)
-	if run.level >= 12:
-		_tick_chain(delta, boss)
+	var haste := 1.6 if BossForms.of(run.level)["planta"] else 1.0  # los de planta no dan respiro
+	if uses("ceniza"):
+		_tick_ash_floor(delta * haste, boss)
+	if uses("cadena"):
+		_tick_chain(delta * haste, boss)
 	_bar_update()
 
 

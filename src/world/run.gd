@@ -18,6 +18,7 @@ const Bolt = preload("res://src/world/bolt.gd")
 const MapGen = preload("res://src/core/map_gen.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
+const BossForms = preload("res://src/actors/boss_forms.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
 const Weapons = preload("res://src/core/weapons.gd")
@@ -306,6 +307,10 @@ func _add_player(look: Dictionary, slot: int, is_local: bool, loadout: Dictionar
 	p.net_id = "p%d" % slot
 	_add(p, Fortress.center(map["start"]) + Vector3([0.0, 2.0, -2.0, 4.0][slot % 4], 0, 4))
 	Profile.apply(p, loadout)
+	if not client and chronicle:
+		var past: Dictionary = chronicle.recall(p.display_name)
+		if Habits.COUNTS.any(func(key): return past[key] > 0.0):
+			personal[p.net_id] = past
 	p.st_regen *= float(Levels.theme(level)["aliento"])
 	p.base_speed *= float(Levels.theme(level)["paso"])
 	if "sequia" in pacts:
@@ -870,6 +875,7 @@ func _on_enemy_escaped(foe) -> void:
 
 ## La fortaleza aprende lo visto en este asalto.
 func _report() -> void:
+	_remember_people()
 	chronicle.learn(habits)
 	lore = chronicle.lore()
 	chronicle.save()
@@ -929,6 +935,13 @@ func _watch_style(delta: float) -> void:
 					observe(p, "combo_entero" if before["paso"] >= int(p.weapon["combo"]) - 1 else "combo_corto")
 			if sample and to.length() < 10.0:
 				observe(p, "cerca" if to.length() < 3.2 else "lejos")
+		if foe and sample:  # dos muestras por segundo mientras hay pelea
+			if state == "ataque" or state == "carga" or state == "especial":
+				observe(p, "ataca")
+			elif p.blocking or foe.global_position.distance_to(p.global_position) > 5.0:
+				observe(p, "guarda")
+		if foe and state == "especial" and p.abilities.current == "frasco" and before["estado"] != "especial":
+			observe(p, "bebe")
 		var rolled: float = time if state == "esquiva" else float(before.get("rodo", -9.0))
 		watched[p.net_id] = {"estado": state, "paso": step, "rodo": rolled}
 
@@ -1013,6 +1026,15 @@ func _notice_favorite(p, kind: String) -> void:
 		tell(p, "Los enemigos lo notan: ya saben defenderse de tu %s." % str(data[found]["nombre"]).to_lower())
 
 
+## Guarda lo visto de cada persona para la próxima vez.
+func _remember_people() -> void:
+	if client or not chronicle or daily != "":
+		return
+	for p in players:
+		if personal.has(p.net_id):
+			chronicle.keep_person(p.display_name, personal[p.net_id])
+
+
 func observe(p, kind: String) -> void:
 	if not personal.has(p.net_id):
 		personal[p.net_id] = Habits.empty()
@@ -1025,6 +1047,17 @@ func observe(p, kind: String) -> void:
 		if found != "" and not noticed.has(mark):
 			noticed[mark] = true
 			tell(p, "Los enemigos lo notan: %s." % Habits.STYLE_TEXT[key][found])
+	var mood: Dictionary = Habits.attitude(personal[p.net_id])
+	var lines := {}
+	if mood["actitud"] != "":
+		lines[mood["actitud"]] = Habits.MOOD_TEXT[mood["actitud"]]
+	if mood["curandero"]:
+		lines["curandero"] = "te curas a menudo: irán por ti cuando bebas"
+	for id in lines:
+		var mark := "%s %s" % [p.net_id, id]
+		if not noticed.has(mark):
+			noticed[mark] = true
+			tell(p, "Los enemigos lo notan: %s." % lines[id])
 	var weak: Dictionary = Habits.weaknesses(personal[p.net_id])
 	for key in weak:
 		var mark := "%s %s" % [p.net_id, key]
@@ -1052,6 +1085,11 @@ func style_of(p) -> Dictionary:
 			k = maxf(k, 0.75)
 	if feinted.has(p.net_id):
 		out["debil_rodando"] = true
+		k = maxf(k, 0.75)
+	var mood: Dictionary = Habits.attitude(seen)
+	out["actitud"] = mood["actitud"] if mood["actitud"] != "" or p != player else str(lore.get("actitud", ""))
+	out["curandero"] = mood["curandero"] or (p == player and bool(lore.get("curandero", false)))
+	if out["actitud"] != "" or out["curandero"]:
 		k = maxf(k, 0.75)
 	var liked := favorites(p)
 	for key in liked:
@@ -2325,6 +2363,7 @@ func _victory() -> void:
 			stat(p, "victorias_pacto")
 		if players.size() > 1:
 			stat(p, "victorias_amigos")
+	_remember_people()
 	chronicle.learn(habits)
 	summary = chronicle.victory()
 	var news: Array = Levels.news(chronicle.level())
@@ -2414,6 +2453,7 @@ func _defeat() -> void:
 	chronicle.data["brasa_caida"] = _depth()
 	hud.banner("HAS CAÍDO", Color(0.72, 0.1, 0.08))
 	if not last_killer.is_empty():
+		_remember_people()
 		chronicle.learn(habits)  # quien te mató lo cuenta
 		if last_killer.get("invocado", false):
 			last_killer = {}
@@ -2545,6 +2585,9 @@ func _finish(show := true) -> void:
 
 
 func settle() -> void:
+	_remember_people()
+	if not client and chronicle and daily == "":
+		chronicle.save()
 	if (won or over) and not client:  # también si se cierra el juego justo al caer
 		_finish(false)
 	elif won:
@@ -2748,7 +2791,7 @@ func _process(_delta: float) -> void:
 	if ash:
 		ash.position = player.global_position + Vector3(0, 6.0, 0)
 	var fight: bool = sealed and boss != null and is_instance_valid(boss) and boss.is_alive()
-	hud.show_boss(boss.display_name if fight else "", boss.hp / boss.max_hp if fight else 0.0,
+	hud.show_boss("%s, %s" % [boss.display_name, BossForms.FORMS[boss.form()]["titulo"]] if fight else "", boss.hp / boss.max_hp if fight else 0.0,
 		Habits.describe(boss.lore()) if fight else [])
 	var info: Dictionary = map["rooms"].get(room, {})
 	hud.minimap.chests = things.chest_cells()

@@ -92,6 +92,25 @@ func learn(seen: Dictionary) -> void:
 	data["saber"] = {"habitos": Habits.merge(known["habitos"], seen), "informes": minf(known["informes"] + 1.0, Habits.FULL + 1.0)}
 
 
+## Lo que sabe de cada persona que ha peleado aquí, por el nombre de su personaje. Lo viejo se va
+## olvidando al volver, así que cambiar de estilo los descoloca.
+func recall(who: String) -> Dictionary:
+	var people = data.get("personas")
+	if not (people is Dictionary and people.get(who) is Dictionary):
+		return Habits.empty()
+	return Habits.merge(people[who], Habits.empty())
+
+
+func keep_person(who: String, seen: Dictionary) -> void:
+	if who == "":
+		return
+	if not data.get("personas") is Dictionary:
+		data["personas"] = {}
+	data["personas"][who] = Habits.clean(seen)
+	while data["personas"].size() > 12:  # solo los últimos que vinieron
+		data["personas"].erase(data["personas"].keys()[0])
+
+
 ## Lo que la fortaleza sabe de ti.
 func lore() -> Dictionary:
 	var known := _knowledge()

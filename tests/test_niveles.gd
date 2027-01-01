@@ -17,7 +17,7 @@ func _initialize() -> void:
 
 func _go() -> void:
 	var boss_hp := 0.0
-	for level in [1, 4, 7, 10]:
+	for level in [1, 5, 10]:
 		var run = await _start(level, "CAMPAÑA")  # misma semilla: mismo comandante
 		var foes: Array = run.fighters.filter(func(f): return f != run.player and f != run.boss)
 		for f in foes:

@@ -4,6 +4,7 @@ extends "res://src/actors/enemy.gd"
 
 const Habits = preload("res://src/core/habits.gd")
 const Forms = preload("res://src/actors/boss_forms.gd")
+const Costumes = preload("res://src/actors/boss_costumes.gd")
 const MORPH_TIME := 2.2
 
 ## radio/dano en el momento del golpe; todos se evitan esquivando o saliendo de la marca.
@@ -55,6 +56,11 @@ var trait_t := 0.0
 var calm_t := 0.0
 var hurt_hp := 0.0
 var opened := 0.0
+var base_armor := 1.0
+var base_pace := 1.0
+var blink_hp := 0.0
+var snared := 0.0
+var clock := 0
 var morph_t := 0.0  # transformándose: ni pega ni se le puede tocar
 var sig_t := 0.0  # para el ataque propio de su forma
 var sig_turn := 0
@@ -80,13 +86,37 @@ func setup(enemy_data: Dictionary, enemy_tactics: Dictionary, campaign := 1) -> 
 	max_hp *= float(kit["vida"])
 	hp = max_hp
 	base_speed *= float(kit["paso"])
-	if form() == 4:
+	if "esquivo" in kit["manas"]:
 		tactics = tactics.duplicate()
-		tactics["esquiva"] = float(tactics["esquiva"]) + 0.35
-	elif form() == 5:
-		armor *= 0.7
+		tactics["esquiva"] = float(tactics["esquiva"]) + 0.3
+	if "coraza" in kit["manas"]:
+		armor *= 0.75
 		sturdy = true
+	base_armor = armor
+	base_pace = base_speed
+	blink_hp = max_hp
+	hit_landed.connect(func(_a, _v, result, _amount):
+		if "vampiro" in kit["manas"] and result in ["golpe", "roto"]:
+			hp = minf(max_hp, hp + max_hp * 0.02))
 	special_cd = 4.0
+
+
+## Cada jefe tiene su cuerpo, su color y sus piezas, y su título bajo el nombre.
+func _costume(look: Dictionary) -> void:
+	look["cuerpo"] = Costumes.LOOKS[form()][0]
+	look["tinte"] = Costumes.LOOKS[form()][1]
+	look["sin_corona"] = true
+
+
+func dress() -> void:
+	super()
+	Costumes.dress(model, form())
+	var info: Dictionary = Forms.FORMS[form()]
+	model.scale *= 1.0 + (float(info["tamano"]) - 1.0) * 0.5
+	for tag in tags:
+		if tag is Label3D:
+			tag.text += "\n" + str(info["titulo"])
+			tag.position.y = 4.9
 
 
 ## Lo que sabe la fortaleza, más lo que él va viendo durante la pelea.
@@ -182,6 +212,8 @@ func _transform() -> void:
 	world.sound("golpazo")
 	world.hud.banner("%s, %s" % [display_name.to_upper(), str(info["titulo"]).to_upper()], info["color"])
 	world.hud.message(info["aviso"])
+	if info["planta"]:
+		world.hud.message("JEFE DE PLANTA: manda en este piso y usa toda la sala.")
 	world.relay("fase", [form()])
 	show_phase(form())
 
@@ -224,6 +256,11 @@ func _signature(delta: float) -> void:
 		return
 	sig_t = (7.0 if phase == 2 else 11.0) * float(Forms.of(stage)["calma"]) * Levels.boss_pause(stage, world.players.size())
 	Forms.signature(self, form(), sig_turn)  # solo el suyo: ningún jefe copia a otro
+	# Un jefe de planta, herido a fondo, lo encadena dos veces seguidas.
+	if Forms.of(stage)["planta"] and hp < max_hp * 0.35:
+		get_tree().create_timer(1.6, false).timeout.connect(func():
+			if is_alive() and not world.over:
+				Forms.signature(self, form(), sig_turn + 1))
 	sig_turn += 1
 	cooldown = maxf(cooldown, 0.9)
 
@@ -265,7 +302,7 @@ func think(delta: float) -> void:
 	if phase == 1 and state == "libre" and hp <= max_hp * 0.5:
 		_transform()
 		return
-	if phase == 2 or stage >= 3:  # su ataque propio; transformado lo usa más seguido
+	if phase == 2 or stage >= 2:  # su ataque propio; transformado lo usa más seguido
 		_signature(delta)
 	_trait(delta)
 	# Contra varios no se toma respiros.
@@ -283,36 +320,69 @@ func think(delta: float) -> void:
 		_begin(_choose())
 
 
-## La maña que solo tiene este comandante.
+## Las mañas de este comandante; varias usan el mapa.
 func _trait(delta: float) -> void:
 	trait_t -= delta
-	match form():
-		0:  # deja fuego por donde camina
-			if trait_t <= 0.0 and wish.length() > 0.2:
-				trait_t = 1.4
-				world.patch(global_position, 1.3, 3.5, _amount(5.0), "fuego", 0)
-		1:  # su escarcha frena a quien se le pega
-			for p in world.players:
-				if p.is_alive() and global_position.distance_to(p.global_position) < 3.6:
-					p.slow_t = maxf(p.slow_t, 0.35)
-		2:  # escudo de estática que hay que romper
-			if trait_t <= 0.0:
-				trait_t = 13.0
-				shield = max_hp * 0.07
-				shield_t = 12.0
-		3:  # se cura si lo dejan en paz
-			if hp < hurt_hp:
-				calm_t = 0.0
-			calm_t += delta
-			if calm_t > 3.0 and hp < max_hp:
-				hp = minf(max_hp, hp + max_hp * 0.012 * delta)
-			hurt_hp = hp
-		5:  # tras atacar queda un instante al descubierto
-			if special != "":
-				opened = 1.6
-			else:
-				opened -= delta
-			armor = 1.0 if opened > 0.0 else 0.7
+	var manas: Array = Forms.of(stage)["manas"]
+	var step := trait_t <= 0.0
+	if step:
+		trait_t = 1.0
+		clock += 1
+	opened = opened - delta if special == "" else 1.6
+	var guard := base_armor
+	if "coraza" in manas and opened > 0.0:
+		guard = 1.0  # tras atacar queda al descubierto
+	if "brasero" in manas:  # solo le entra el elemento que teme la zona
+		var feared: String = Levels.theme(stage)["teme"]
+		var lit: bool = feared == "" or world.players.any(func(p): return p.is_alive() and p.element == feared)
+		guard *= 1.1 if lit else 0.5
+	if "columnas" in manas:  # su coraza cede junto a una columna
+		var near := false
+		for i in world.arena.pillar_positions.size():
+			if not world.arena.pillar_broken[i] and global_position.distance_to(world.arena.pillar_positions[i]) < 3.4:
+				near = true
+		guard *= 1.15 if near else 0.55
+	if "trampa" in manas and snared > 0.0:
+		snared -= delta
+		guard = 1.4
+	armor = guard
+	if "estela" in manas and step and wish.length() > 0.2:
+		world.patch(global_position, 1.3, 3.5, _amount(5.0), "fuego", 0 if team == 0 else 1)
+	if "escarcha" in manas:
+		for p in world.players:
+			if p.is_alive() and global_position.distance_to(p.global_position) < 3.6:
+				p.slow_t = maxf(p.slow_t, 0.35)
+	if "escudo" in manas and step and clock % 14 == 1:
+		shield = max_hp * 0.07
+		shield_t = 12.0
+	if "regen" in manas:
+		if hp < hurt_hp:
+			calm_t = 0.0
+		calm_t += delta
+		if calm_t > 3.0 and hp < max_hp:
+			hp = minf(max_hp, hp + max_hp * 0.012 * delta)
+		hurt_hp = hp
+	if "furia" in manas:
+		base_speed = base_pace * (1.0 + 0.5 * (1.0 - hp / max_hp))
+	if "escolta" in manas and step and clock % 22 == 0 and clock <= 66:
+		world.summon_help(self)
+	if "parpadeo" in manas and state == "libre" and blink_hp - hp > max_hp * 0.12:
+		blink_hp = hp
+		var t = target_fighter()
+		if t:
+			world.sparks(global_position + Vector3(0, 0.8, 0), Forms.of(stage)["color"], 30, 5.0)
+			global_position = world.safe_point(t.global_position, t.global_position + Vector3(7.0, 0, 0).rotated(Vector3.UP, rng.randf() * TAU))
+			reset_physics_interpolation()
+	if "peligro" in manas:
+		world.danger_t -= delta * 1.5  # el peligro de la zona cae mucho más seguido
+
+
+## Sus propias trampas (y las de la zona) le abren la coraza.
+func take_hit(attacker, amount: float, opts := {}) -> String:
+	if attacker == null and "trampa" in Forms.of(stage)["manas"]:
+		snared = 4.0
+		amount = maxf(amount, max_hp * 0.012)
+	return super(attacker, amount, opts)
 
 
 ## Si ya ha visto tus golpes fuertes, se aparta justo cuando vas a descargarlos.

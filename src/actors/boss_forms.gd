@@ -1,28 +1,134 @@
-## Las seis formas de un comandante. Cada nivel trae la siguiente: a media vida se transforma
-## y usa más seguido su ataque propio. Desde el nivel 7 vuelven las mismas seis, más fuertes.
+## Treinta comandantes, uno por nivel. Cada uno tiene su ataque propio ("firma") que nadie más usa, su mezcla
+## de ataques, arma, vida, daño, velocidad y mañas. Algunos se sirven del mapa (columnas, braseros, el peligro
+## de la zona o sus propias trampas). Cada cinco niveles hay un jefe de planta, más duro.
 extends RefCounted
 
-## Cada comandante es distinto: sus propios ataques (ninguno se repite), su arma, su vida, su daño,
-## su velocidad, cuánto avisa y una maña que solo tiene él.
+const Fortress = preload("res://src/world/fortress.gd")
+const Levels = preload("res://src/core/levels.gd")
+
+const PLANTA := 5
+
 const FORMS := [
-	{"titulo": "Señor de las Brasas", "color": Color(1.0, 0.42, 0.08), "tamano": 1.15, "velocidad": 1.1,
-		"ataques": ["barrido", "cruz"], "arma": "mandoble", "vida": 1.0, "dano": 1.0, "paso": 1.0, "calma": 1.0,
-		"aviso": "Arde el suelo a su alrededor y deja fuego por donde pisa."},
-	{"titulo": "Heraldo del Hielo", "color": Color(0.45, 0.75, 1.0), "tamano": 1.15, "velocidad": 1.05,
-		"ataques": ["ola", "marca"], "arma": "lanza", "vida": 1.2, "dano": 0.9, "paso": 0.82, "calma": 1.1,
+	{"titulo": "Señor de las Murallas", "color": Color(1.00, 0.48, 0.10), "tamano": 1.15, "velocidad": 1.08,
+		"ataques": ["barrido", "salto"], "arma": "espada", "vida": 1.0, "dano": 1.0, "paso": 1.0, "calma": 1.0,
+		"firma": "anillo", "manas": [], "mapa": [], "planta": false,
+		"aviso": "Marca un anillo de fuego y una llamarada bajo tus pies."},
+	{"titulo": "el Rey de las Dunas", "color": Color(1.00, 0.70, 0.10), "tamano": 1.15, "velocidad": 1.08,
+		"ataques": ["embestida", "salto"], "arma": "sable", "vida": 0.95, "dano": 1.0, "paso": 1.1, "calma": 1.0,
+		"firma": "arenas", "manas": ["parpadeo"], "mapa": [], "planta": false,
+		"aviso": "La arena te atrapa, y cuando lo hieres mucho desaparece."},
+	{"titulo": "la Madre del Bosque", "color": Color(0.53, 1.00, 0.30), "tamano": 1.25, "velocidad": 1.08,
+		"ataques": ["barrido", "embestida"], "arma": "hacha", "vida": 1.15, "dano": 0.95, "paso": 0.95, "calma": 1.0,
+		"firma": "tablero", "manas": ["regen"], "mapa": ["cataclismo"], "planta": false,
+		"aviso": "Las raíces brotan por casillas. Se cura si lo dejas en paz."},
+	{"titulo": "Heraldo del Hielo", "color": Color(0.50, 0.75, 1.00), "tamano": 1.15, "velocidad": 1.08,
+		"ataques": ["ola", "barrido"], "arma": "lanza", "vida": 1.2, "dano": 0.9, "paso": 0.85, "calma": 1.0,
+		"firma": "hileras", "manas": ["escarcha"], "mapa": [], "planta": false,
 		"aviso": "Su escarcha te frena si te acercas: entra, pega y sal."},
-	{"titulo": "Voz de la Tormenta", "color": Color(0.75, 0.6, 1.0), "tamano": 1.12, "velocidad": 1.2,
-		"ataques": ["tormenta"], "arma": "estoque", "vida": 0.8, "dano": 0.9, "paso": 1.32, "calma": 0.9,
-		"aviso": "Se envuelve en estática: rompe el escudo antes de poder herirlo."},
-	{"titulo": "el Portapeste", "color": Color(0.45, 0.95, 0.25), "tamano": 1.2, "velocidad": 1.05,
-		"ataques": ["lluvia", "vortice"], "arma": "mayal", "vida": 1.3, "dano": 0.85, "paso": 0.9, "calma": 1.05,
-		"aviso": "Se cura mientras no lo golpeas: no le des tregua."},
-	{"titulo": "la Sombra", "color": Color(0.65, 0.2, 0.9), "tamano": 1.05, "velocidad": 1.3,
-		"ataques": ["embestida", "salto"], "arma": "sable", "vida": 0.72, "dano": 1.25, "paso": 1.45, "calma": 0.85,
-		"aviso": "Frágil y veloz: esquiva tus golpes, espera a que falle el suyo."},
-	{"titulo": "el Coloso", "color": Color(0.95, 0.75, 0.3), "tamano": 1.45, "velocidad": 0.92,
-		"ataques": ["mazazos"], "arma": "martillo", "vida": 1.6, "dano": 1.3, "paso": 0.7, "calma": 1.25,
-		"aviso": "Su coraza frena los golpes: castígalo justo después de que ataque."},
+	{"titulo": "el Portapeste", "color": Color(0.53, 1.00, 0.20), "tamano": 1.25, "velocidad": 1.08,
+		"ataques": ["lluvia", "vortice"], "arma": "mayal", "vida": 2.44, "dano": 1.11, "paso": 0.9, "calma": 0.75,
+		"firma": "charcos", "manas": ["regen", "escolta", "peligro"], "mapa": ["sellos", "cataclismo"], "planta": true,
+		"aviso": "Aviva los venenos del pantano, llama ayuda y se cura solo."},
+	{"titulo": "el Capitán Desertor", "color": Color(1.00, 0.73, 0.60), "tamano": 1.1, "velocidad": 1.08,
+		"ataques": ["embestida", "barrido"], "arma": "alabarda", "vida": 1.1, "dano": 1.05, "paso": 1.05, "calma": 1.0,
+		"firma": "paredes", "manas": ["escolta"], "mapa": ["ceniza"], "planta": false,
+		"aviso": "Lanza dos líneas que cruzan la sala y llama a sus soldados."},
+	{"titulo": "el Guardián Ahogado", "color": Color(0.20, 0.80, 1.00), "tamano": 1.25, "velocidad": 1.08,
+		"ataques": ["vortice", "ola"], "arma": "guadana", "vida": 1.25, "dano": 0.95, "paso": 0.85, "calma": 1.0,
+		"firma": "mareas", "manas": ["columnas"], "mapa": [], "planta": false,
+		"aviso": "Su coraza solo cede junto a una columna: llévalo hasta ellas."},
+	{"titulo": "el Maestro Herrero", "color": Color(1.00, 0.32, 0.10), "tamano": 1.35, "velocidad": 1.08,
+		"ataques": ["mazazos", "cruz"], "arma": "martillo", "vida": 1.4, "dano": 1.15, "paso": 0.75, "calma": 1.0,
+		"firma": "fraguas", "manas": ["coraza"], "mapa": ["cataclismo"], "planta": false,
+		"aviso": "Coraza de hierro: pégale justo después de que ataque."},
+	{"titulo": "la Rosa Sangrienta", "color": Color(1.00, 0.20, 0.40), "tamano": 1.1, "velocidad": 1.2,
+		"ataques": ["embestida", "cruz"], "arma": "estoque", "vida": 0.85, "dano": 1.15, "paso": 1.35, "calma": 1.0,
+		"firma": "petalos", "manas": ["vampiro"], "mapa": ["ceniza"], "planta": false,
+		"aviso": "Cada golpe que te da lo cura: no cambies golpes."},
+	{"titulo": "el Señor de los Huesos", "color": Color(0.40, 1.00, 0.60), "tamano": 1.3, "velocidad": 1.08,
+		"ataques": ["mazazos", "lluvia"], "arma": "guadana", "vida": 2.44, "dano": 1.24, "paso": 0.9, "calma": 0.75,
+		"firma": "cercos", "manas": ["escolta", "coraza", "trampa"], "mapa": ["sellos", "cataclismo", "ceniza"], "planta": true,
+		"aviso": "Te encierra en cercos. Sus propios cercos lo hieren: arrástralo dentro."},
+	{"titulo": "la Araña de Cristal", "color": Color(0.85, 0.40, 1.00), "tamano": 1.15, "velocidad": 1.2,
+		"ataques": ["salto", "lluvia"], "arma": "dagas", "vida": 0.8, "dano": 1.1, "paso": 1.35, "calma": 1.0,
+		"firma": "estrella", "manas": ["esquivo"], "mapa": ["sellos"], "planta": false,
+		"aviso": "Muy escurridiza: pega cuando esté recuperándose."},
+	{"titulo": "la Voz de la Tormenta", "color": Color(0.70, 0.60, 1.00), "tamano": 1.12, "velocidad": 1.2,
+		"ataques": ["tormenta", "salto"], "arma": "estoque", "vida": 0.8, "dano": 0.95, "paso": 1.3, "calma": 1.0,
+		"firma": "rayos", "manas": ["escudo", "peligro"], "mapa": ["cadena"], "planta": false,
+		"aviso": "Rompe su escudo de estática. La tormenta cae más seguido."},
+	{"titulo": "el Gran Hongo", "color": Color(1.00, 0.40, 1.00), "tamano": 1.4, "velocidad": 1.08,
+		"ataques": ["lluvia", "ola"], "arma": "martillo", "vida": 1.55, "dano": 0.9, "paso": 0.65, "calma": 1.0,
+		"firma": "esporas", "manas": ["regen"], "mapa": [], "planta": false,
+		"aviso": "Llena la sala de esporas y se cura: no te alejes mucho."},
+	{"titulo": "la Sierpe del Oasis", "color": Color(0.87, 1.00, 0.20), "tamano": 1.15, "velocidad": 1.2,
+		"ataques": ["embestida", "lluvia"], "arma": "lanza", "vida": 1.0, "dano": 1.05, "paso": 1.2, "calma": 1.0,
+		"firma": "serpiente", "manas": ["estela"], "mapa": ["cadena"], "planta": false,
+		"aviso": "Deja veneno por donde pasa y te persigue con estallidos."},
+	{"titulo": "el Enterrador", "color": Color(0.80, 0.93, 1.00), "tamano": 1.4, "velocidad": 1.08,
+		"ataques": ["mazazos", "vortice"], "arma": "hacha", "vida": 2.62, "dano": 1.36, "paso": 0.8, "calma": 0.75,
+		"firma": "tumbas", "manas": ["brasero", "escolta", "vampiro"], "mapa": ["cataclismo", "ceniza", "sellos"], "planta": true,
+		"aviso": "Solo el fuego atraviesa su hielo: enciende tu arma en un brasero."},
+	{"titulo": "el Rey de los Ladrones", "color": Color(1.00, 0.67, 0.20), "tamano": 1.05, "velocidad": 1.2,
+		"ataques": ["salto", "cruz"], "arma": "dagas", "vida": 0.75, "dano": 1.2, "paso": 1.45, "calma": 1.0,
+		"firma": "meteoro", "manas": ["parpadeo", "esquivo"], "mapa": ["sellos"], "planta": false,
+		"aviso": "Veloz y resbaladizo: esquiva tus golpes y cambia de sitio."},
+	{"titulo": "el Corazón de la Caldera", "color": Color(1.00, 0.13, 0.00), "tamano": 1.35, "velocidad": 1.08,
+		"ataques": ["ola", "cruz"], "arma": "baculo", "vida": 1.2, "dano": 1.1, "paso": 0.85, "calma": 1.0,
+		"firma": "bordes", "manas": ["estela", "furia"], "mapa": [], "planta": false,
+		"aviso": "Arden las orillas: pelea en el centro. Cuanto menos vida, más rápido."},
+	{"titulo": "el Bibliotecario Hundido", "color": Color(0.30, 0.94, 1.00), "tamano": 1.1, "velocidad": 1.08,
+		"ataques": ["tormenta", "marca"], "arma": "baculo", "vida": 0.9, "dano": 1.0, "paso": 1.0, "calma": 1.0,
+		"firma": "cuadrantes", "manas": ["brasero"], "mapa": ["ceniza"], "planta": false,
+		"aviso": "Solo el rayo atraviesa su sello: busca el brasero."},
+	{"titulo": "la Reina de la Colmena", "color": Color(1.00, 0.76, 0.05), "tamano": 1.2, "velocidad": 1.2,
+		"ataques": ["embestida", "vortice"], "arma": "estoque", "vida": 1.0, "dano": 1.0, "paso": 1.25, "calma": 1.0,
+		"firma": "enjambre", "manas": ["escolta", "furia"], "mapa": ["cataclismo"], "planta": false,
+		"aviso": "Nunca está sola y se enfurece al perder vida."},
+	{"titulo": "el Arcángel Caído", "color": Color(1.00, 0.96, 0.80), "tamano": 1.4, "velocidad": 1.08,
+		"ataques": ["cruz", "salto"], "arma": "mandoble", "vida": 2.54, "dano": 1.36, "paso": 1.0, "calma": 0.75,
+		"firma": "refugio", "manas": ["escudo", "coraza", "columnas"], "mapa": ["sellos", "cataclismo", "ceniza", "cadena"], "planta": true,
+		"aviso": "Todo estalla menos un círculo: entra en él. Solo cede junto a las columnas."},
+	{"titulo": "el Titán del Glaciar", "color": Color(0.30, 0.88, 1.00), "tamano": 1.5, "velocidad": 1.08,
+		"ataques": ["mazazos", "salto"], "arma": "martillo", "vida": 1.6, "dano": 1.2, "paso": 0.7, "calma": 1.0,
+		"firma": "temblor", "manas": ["escarcha", "coraza"], "mapa": ["cadena"], "planta": false,
+		"aviso": "Hace temblar la tierra en anillos: esquiva hacia él."},
+	{"titulo": "el Topo de Hierro", "color": Color(1.00, 0.70, 0.40), "tamano": 1.3, "velocidad": 1.08,
+		"ataques": ["embestida", "mazazos"], "arma": "guanteletes", "vida": 1.25, "dano": 1.1, "paso": 0.9, "calma": 1.0,
+		"firma": "derrumbe", "manas": ["trampa", "coraza"], "mapa": [], "planta": false,
+		"aviso": "Sus derrumbes también lo aplastan: mételo debajo."},
+	{"titulo": "el Campeón del Coliseo", "color": Color(1.00, 0.67, 0.20), "tamano": 1.15, "velocidad": 1.2,
+		"ataques": ["barrido", "cruz"], "arma": "espada", "vida": 1.1, "dano": 1.2, "paso": 1.2, "calma": 1.0,
+		"firma": "duelo", "manas": ["furia", "esquivo"], "mapa": ["cataclismo"], "planta": false,
+		"aviso": "Un duelista: cuanto más herido, más rápido."},
+	{"titulo": "el Árbol Viejo", "color": Color(0.30, 1.00, 0.42), "tamano": 1.45, "velocidad": 1.08,
+		"ataques": ["ola", "salto"], "arma": "mayal", "vida": 1.55, "dano": 1.0, "paso": 0.7, "calma": 1.0,
+		"firma": "raices", "manas": ["regen", "columnas"], "mapa": [], "planta": false,
+		"aviso": "Se cura y su corteza solo cede junto a las columnas."},
+	{"titulo": "el Señor del Rayo", "color": Color(0.20, 0.20, 1.00), "tamano": 1.25, "velocidad": 1.2,
+		"ataques": ["tormenta", "cruz"], "arma": "alabarda", "vida": 2.15, "dano": 1.49, "paso": 1.15, "calma": 0.75,
+		"firma": "reloj", "manas": ["escudo", "peligro", "trampa"], "mapa": ["sellos", "cataclismo", "ceniza", "cadena"], "planta": true,
+		"aviso": "Un haz de rayos gira por la sala y también lo hiere a él."},
+	{"titulo": "el Segador de Sal", "color": Color(0.90, 1.00, 1.00), "tamano": 1.15, "velocidad": 1.08,
+		"ataques": ["barrido", "vortice"], "arma": "guadana", "vida": 1.0, "dano": 1.2, "paso": 1.05, "calma": 1.0,
+		"firma": "equis", "manas": ["vampiro", "brasero"], "mapa": [], "planta": false,
+		"aviso": "Solo el fuego rompe su costra de sal."},
+	{"titulo": "el Carnicero", "color": Color(1.00, 0.05, 0.05), "tamano": 1.4, "velocidad": 1.08,
+		"ataques": ["mazazos", "barrido"], "arma": "hacha", "vida": 1.5, "dano": 1.25, "paso": 0.85, "calma": 1.0,
+		"firma": "cadenas", "manas": ["vampiro", "furia"], "mapa": ["ceniza"], "planta": false,
+		"aviso": "Cada golpe lo alimenta: esquiva y castiga."},
+	{"titulo": "la Sombra", "color": Color(0.60, 0.20, 1.00), "tamano": 1.05, "velocidad": 1.2,
+		"ataques": ["embestida", "marca"], "arma": "sable", "vida": 0.72, "dano": 1.25, "paso": 1.45, "calma": 1.0,
+		"firma": "sombra", "manas": ["parpadeo", "esquivo"], "mapa": [], "planta": false,
+		"aviso": "Desaparece y sale a tu espalda."},
+	{"titulo": "el General en Llamas", "color": Color(1.00, 0.37, 0.05), "tamano": 1.3, "velocidad": 1.08,
+		"ataques": ["cruz", "lluvia"], "arma": "mandoble", "vida": 1.3, "dano": 1.2, "paso": 1.0, "calma": 1.0,
+		"firma": "carga", "manas": ["estela", "escolta"], "mapa": ["cadena"], "planta": false,
+		"aviso": "Carga dejando fuego y manda a sus guardias."},
+	{"titulo": "el Soberano de Ceniza", "color": Color(0.62, 0.40, 1.00), "tamano": 1.5, "velocidad": 1.08,
+		"ataques": ["tormenta", "vortice"], "arma": "mandoble", "vida": 2.81, "dano": 1.49, "paso": 1.05, "calma": 0.75,
+		"firma": "sentencia", "manas": ["escudo", "furia", "trampa"], "mapa": ["sellos", "cataclismo", "ceniza", "cadena"], "planta": true,
+		"aviso": "El último: sus sentencias caen en cadena y también lo hieren."},
 ]
 
 
@@ -34,45 +140,169 @@ static func index(level: int) -> int:
 	return posmod(level - 1, FORMS.size())
 
 
-## El ataque propio de la forma `form`. `turn` cuenta las veces que ya lo ha usado.
+## El ataque propio del comandante `form`. `turn` cuenta las veces que ya lo ha usado.
 static func signature(boss, form: int, turn: int) -> void:
 	var world = boss.world
 	var alive: Array = world.players.filter(func(p): return p.is_alive())
 	if alive.is_empty():
 		return
-	var warn: float = preload("res://src/core/levels.gd").warning(boss.stage)
+	var info: Dictionary = FORMS[form]
+	var warn: float = Levels.warning(boss.stage)
 	var here: Vector3 = boss.global_position
-	var color: Color = FORMS[form]["color"]
+	var mid := Fortress.center(world.map["boss"])
+	var color: Color = info["color"]
+	var trap: bool = "trampa" in info["manas"]
 	world.sound("aviso")
 	world.sparks(here + Vector3(0, 1.6, 0), color, 34, 6.0)
-	match form:
-		0:  # anillo de fuego y una llamarada a los pies de cada uno
+	# Un aviso en rojo que estalla. Las trampas dañan también al propio comandante.
+	var hit := func(at: Vector3, radius: float, delay: float, damage: float, effect := "") -> void:
+		world.zone(at, radius, delay, boss._amount(damage), trap, "" if trap else boss.net_id, effect)
+	var turned := turn * 0.4
+	var aim := func(p) -> Vector3:
+		var dir: Vector3 = p.global_position - here
+		dir.y = 0
+		return dir.normalized() if dir.length() > 0.5 else boss.forward()
+	var around := func(from: Vector3, reach: float, count: int, i: int, spin := 0.0) -> Vector3:
+		return from + Vector3(reach, 0, 0).rotated(Vector3.UP, TAU * i / count + spin)
+	match info["firma"]:
+		"anillo":
 			for i in 8:
-				world.zone(here + Vector3(5.0, 0, 0).rotated(Vector3.UP, TAU * i / 8.0 + turn * 0.4), 1.7, warn + 0.35,
-					boss._amount(18.0), false, boss.net_id, "fuego")
+				hit.call(around.call(here, 5.0, 8, i, turned), 1.7, warn + 0.35, 18.0, "fuego")
 			for p in alive:
-				world.zone(p.global_position, 2.2, warn + 0.1, boss._amount(20.0), false, boss.net_id, "fuego")
-		1:  # hileras de escarcha que avanzan hacia cada jugador
+				hit.call(p.global_position, 2.2, warn + 0.1, 20.0, "fuego")
+		"arenas":  # pozos que frenan y luego revientan
 			for p in alive:
-				var dir: Vector3 = p.global_position - here
-				dir.y = 0
-				dir = dir.normalized() if dir.length() > 0.5 else boss.forward()
+				world.patch(p.global_position, 2.6, 5.0, boss._amount(3.0), "lento", 1)
+				hit.call(p.global_position, 2.0, warn + 0.7, 26.0)
+		"tablero":  # casillas alternas, luego las otras
+			for x in range(-3, 4):
+				for z in range(-3, 4):
+					hit.call(mid + Vector3(x * 2.6, 0, z * 2.6), 1.15, warn + (0.2 if posmod(x + z + turn, 2) == 0 else 1.3), 20.0)
+		"hileras":
+			for p in alive:
+				for i in 5:
+					hit.call(here + aim.call(p) * (2.4 + i * 2.3), 1.6, warn * 0.6 + i * 0.2, 20.0, "lento")
+		"charcos":
+			for i in 5:
+				world.patch(around.call(here, 4.0, 5, i, boss.rng.randf()), 2.0, 8.0, boss._amount(6.0), "veneno", 1)
+			for p in alive:
+				hit.call(p.global_position, 2.2, warn + 0.2, 16.0, "veneno")
+		"paredes":  # dos líneas que avanzan desde lados opuestos
+			for step in 6:
+				for z in range(-3, 4):
+					if z == posmod(turn, 5) - 2:
+						continue  # el hueco por donde pasar
+					hit.call(mid + Vector3(-8.0 + step * 2.4, 0, z * 2.4), 1.3, warn + step * 0.4, 20.0)
+		"mareas":  # media sala se inunda y revienta, y después la otra media
+			var side := 1.0 if turn % 2 == 0 else -1.0
+			for half in [[side, 0.3], [-side, 1.7]]:
+				for x in 2:
+					for z in range(-2, 3):
+						hit.call(mid + Vector3(half[0] * (2.5 + x * 3.8), 0, z * 3.6), 2.1, warn + half[1], 22.0, "lento")
+		"fraguas":  # las cuatro fraguas de las esquinas y quien esté junto a él
+			for corner in [Vector3(-5, 0, -5), Vector3(5, 0, -5), Vector3(-5, 0, 5), Vector3(5, 0, 5)]:
+				hit.call(mid + corner, 4.0, warn + 0.8, 26.0, "fuego")
+			hit.call(here, 3.2, warn + 0.4, 30.0)
+		"petalos":  # una flor que se abre
+			for ring in 3:
+				for i in 6:
+					hit.call(around.call(here, 2.4 + ring * 2.2, 6, i, turned + ring * 0.5), 1.3, warn + ring * 0.4, 18.0)
+		"cercos":  # un cerco alrededor de cada uno, con una sola salida
+			for p in alive:
+				var gap: int = boss.rng.randi_range(0, 9)
+				for i in 10:
+					if i != gap and i != (gap + 1) % 10:
+						hit.call(around.call(p.global_position, 3.2, 10, i), 1.1, warn + 0.5, 20.0)
+				hit.call(p.global_position, 1.8, warn + 1.3, 24.0)
+		"estrella":
+			for arm in 5:
 				for i in 4:
-					world.zone(here + dir * (2.6 + i * 2.6), 1.6, warn * 0.6 + i * 0.22, boss._amount(20.0), false, boss.net_id, "lento")
-		2:  # rayos uno detrás de otro
+					hit.call(around.call(here, 2.2 + i * 2.2, 5, arm, turned), 1.3, warn * 0.8 + i * 0.16, 20.0)
+		"rayos":
 			for i in 7:
 				var p = alive[i % alive.size()]
 				var at: Vector3 = p.global_position
 				if i >= alive.size():
 					at += Vector3(boss.rng.randf_range(1.5, 4.0), 0, 0).rotated(Vector3.UP, boss.rng.randf() * TAU)
-				world.zone(at, 1.6, warn * 0.8 + i * 0.2, boss._amount(16.0), false, boss.net_id, "rayo")
-		3:  # charcos que se quedan y un estallido tóxico bajo cada uno
-			for i in 3:
-				var at := here + Vector3(boss.rng.randf_range(2.5, 6.0), 0, 0).rotated(Vector3.UP, TAU * i / 3.0 + boss.rng.randf())
-				world.patch(at, 2.0, 7.0, boss._amount(6.0), "veneno", 1)
+				hit.call(at, 1.6, warn * 0.8 + i * 0.2, 16.0, "rayo")
+		"esporas":  # muchas esporas pequeñas por toda la sala
+			for i in 22:
+				var at := mid + Vector3(boss.rng.randf_range(-8, 8), 0, boss.rng.randf_range(-8, 8))
+				hit.call(at, 1.3, warn + boss.rng.randf() * 1.4, 14.0, "veneno")
+		"serpiente":  # estallidos que serpentean hacia cada uno
 			for p in alive:
-				world.zone(p.global_position, 2.2, warn + 0.2, boss._amount(16.0), false, boss.net_id, "veneno")
-		4:  # salta a la espalda de alguien
+				var dir: Vector3 = aim.call(p)
+				for i in 7:
+					hit.call(here + dir * (1.5 + i * 1.7) + dir.cross(Vector3.UP) * sin(i * 1.4) * 2.0, 1.2, warn * 0.6 + i * 0.16, 18.0, "veneno")
+		"tumbas":  # manos que salen bajo tus pies una y otra vez
+			for p in alive:
+				var back: Vector3 = p.global_position
+				for i in 4:
+					hit.call(back - p.forward() * 1.6 * i, 1.5, warn * 0.7 + i * 0.35, 19.0, "lento")
+		"meteoro":  # una sola bomba enorme
+			var prey = alive[boss.rng.randi_range(0, alive.size() - 1)]
+			hit.call(prey.global_position, 5.5, warn + 1.1, 36.0, "fuego")
+		"bordes":  # arden las orillas: hay que ir al centro
+			for i in range(-3, 4):
+				for edge in [Vector3(i * 2.6, 0, -7.4), Vector3(i * 2.6, 0, 7.4), Vector3(-7.4, 0, i * 2.6), Vector3(7.4, 0, i * 2.6)]:
+					hit.call(mid + edge, 2.1, warn + 0.8, 24.0, "fuego")
+		"cuadrantes":  # los cuatro cuartos de la sala, uno detrás de otro
+			var order := [Vector3(-4, 0, -4), Vector3(4, 0, -4), Vector3(4, 0, 4), Vector3(-4, 0, 4)]
+			for i in 4:
+				hit.call(mid + order[(i + turn) % 4], 4.6, warn + i * 0.75, 24.0, "rayo")
+		"enjambre":  # picotazos seguidos y guardias
+			for i in 10:
+				var p = alive[i % alive.size()]
+				hit.call(p.global_position + Vector3(boss.rng.randf_range(-2, 2), 0, boss.rng.randf_range(-2, 2)), 1.0, warn * 0.5 + i * 0.12, 11.0)
+			if turn % 3 == 2:
+				world.summon_help(boss)
+		"refugio":  # todo estalla menos un círculo
+			var safe: Vector3 = around.call(mid, 5.0, 4, turn)
+			world.patch(safe, 2.4, warn + 1.9, 0.0, "lento", 0)
+			for x in range(-3, 4):
+				for z in range(-3, 4):
+					var at := mid + Vector3(x * 2.6, 0, z * 2.6)
+					if at.distance_to(safe) > 3.6:
+						hit.call(at, 1.75, warn + 1.6, 30.0)
+		"temblor":
+			for ring in [[4.0, 7, 0.0], [7.6, 12, 0.55]]:
+				for i in ring[1]:
+					hit.call(around.call(here, ring[0], ring[1], i), 1.5, warn + ring[2], 20.0)
+		"derrumbe":  # piedras sobre cada uno y sobre él mismo
+			for p in alive:
+				hit.call(p.global_position, 2.4, warn + 0.5, 24.0)
+			for i in 3:
+				hit.call(around.call(here, 2.0, 3, i, turned), 2.6, warn + 1.0, 24.0)
+		"duelo":  # tres estocadas rectas, una tras otra
+			var p = alive[boss.rng.randi_range(0, alive.size() - 1)]
+			for lunge in 3:
+				var dir: Vector3 = aim.call(p).rotated(Vector3.UP, (lunge - 1) * 0.35)
+				for i in 4:
+					hit.call(here + dir * (2.0 + i * 1.9), 1.1, warn * 0.6 + lunge * 0.4 + i * 0.05, 22.0)
+		"raices":  # raíces desde cada columna
+			for pillar in world.arena.pillar_positions:
+				var dir: Vector3 = (mid - pillar).normalized()
+				for i in 3:
+					hit.call(pillar + dir * (1.8 + i * 1.8), 1.5, warn + i * 0.3, 20.0, "lento")
+		"reloj":  # un haz que gira como una aguja
+			for tick in 12:
+				var dir := Vector3.RIGHT.rotated(Vector3.UP, tick * TAU / 12.0 + turned)
+				for i in 4:
+					hit.call(mid + dir * (1.6 + i * 2.2), 1.2, warn * 0.6 + tick * 0.22, 18.0, "rayo")
+		"equis":
+			for p in alive:
+				for i in range(-3, 4):
+					hit.call(p.global_position + Vector3(i * 1.6, 0, i * 1.6), 1.1, warn + 0.4, 22.0)
+					if i != 0:
+						hit.call(p.global_position + Vector3(i * 1.6, 0, -i * 1.6), 1.1, warn + 0.4, 22.0)
+		"cadenas":  # tira de todos hacia él y golpea a su alrededor
+			for p in alive:
+				var pull: Vector3 = here - p.global_position
+				pull.y = 0
+				world.beam(here + Vector3(0, 1.2, 0), p.global_position + Vector3(0, 1.0, 0), color)
+				p.knock = pull.limit_length(1.0) * 11.0
+			hit.call(here, 4.2, warn + 0.6, 30.0)
+		"sombra":  # salta a la espalda de alguien
 			var prey = alive[boss.rng.randi_range(0, alive.size() - 1)]
 			var behind: Vector3 = world.safe_point(prey.global_position, prey.global_position - prey.forward() * 2.8)
 			world.sparks(here + Vector3(0, 0.6, 0), color, 40, 5.0)
@@ -80,9 +310,17 @@ static func signature(boss, form: int, turn: int) -> void:
 			boss.reset_physics_interpolation()
 			boss.face(prey.global_position - behind)
 			world.sparks(behind + Vector3(0, 0.6, 0), color, 40, 5.0)
-			world.zone(behind, 2.8, warn * 0.75, boss._amount(28.0), false, boss.net_id)
-		5:  # dos anillos de temblor, uno tras otro
-			for ring in [[4.0, 7, 0.0], [7.6, 12, 0.55]]:
-				for i in ring[1]:
-					world.zone(here + Vector3(ring[0], 0, 0).rotated(Vector3.UP, TAU * i / ring[1]), 1.5, warn + ring[2],
-						boss._amount(20.0), false, boss.net_id)
+			hit.call(behind, 2.8, warn * 0.75, 28.0)
+		"carga":  # una franja de fuego hasta cada jugador, que se queda ardiendo
+			for p in alive:
+				var dir: Vector3 = aim.call(p)
+				for i in 5:
+					var at := here + dir * (2.0 + i * 2.2)
+					hit.call(at, 1.4, warn * 0.8, 22.0, "fuego")
+					world.patch(at, 1.2, 4.5, boss._amount(5.0), "fuego", 1)
+		"sentencia":  # círculos en cadena sobre cada uno y un anillo final
+			for p in alive:
+				for i in 3:
+					hit.call(p.global_position, 1.8 + i * 0.7, warn + i * 0.65, 20.0, "rayo")
+			for i in 14:
+				hit.call(around.call(mid, 7.2, 14, i, turned), 1.7, warn + 2.2, 22.0, "fuego")

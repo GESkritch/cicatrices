@@ -38,6 +38,17 @@ func _initialize() -> void:
 			_check(Boons.fits(id, ["onda", "saeta", "manto", "meteoro"]), "mejora de habilidad no equipada: " + id)
 			_check(id not in ["remate_fuego", "carga_doble", "grito_vital", "hab_rayo_poder"], "se coló " + id)
 	var Habits = load("res://src/core/habits.gd")
+	var wild: Dictionary = Habits.empty()
+	for i in 30:
+		Habits.note(wild, "ataca")
+	for i in 4:
+		Habits.note(wild, "bebe")
+	_check(Habits.attitude(wild) == {"actitud": "agresivo", "curandero": true}, "no lee tu actitud: %s" % str(Habits.attitude(wild)))
+	var book = load("res://src/core/chronicle.gd").new()
+	book.path = ""
+	book.data = {}
+	book.keep_person("Ana", wild)
+	_check(book.recall("Ana")["ataca"] > 0.0 and book.recall("Beto")["ataca"] == 0.0, "no recuerda a cada persona")
 	var tools: Dictionary = Habits.empty()
 	for i in 20:
 		Habits.note(tools, "arma", "dagas")

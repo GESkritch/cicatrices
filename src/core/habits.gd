@@ -13,7 +13,9 @@ const COUNTS := ["esquiva", "bloqueo", "desvio", "fuerte", "golpe", "frasco",
 	# tu manera de pelear, lleves el arma que lleves
 	"rueda_izq", "rueda_der", "rueda_atras", "rueda_encima", "combo_entero", "combo_corto", "lejos", "cerca",
 	# dónde te pillan: lo que te hacen cuando de verdad te dan
-	"herido", "cae_rodando", "cae_cansado", "cae_espalda"]
+	"herido", "cae_rodando", "cae_cansado", "cae_espalda",
+	# tu actitud: cuánto atacas, cuánto te guardas y si bebes en plena pelea
+	"ataca", "guarda", "bebe"]
 
 
 static func empty() -> Dictionary:
@@ -91,6 +93,17 @@ static func style(habits: Dictionary) -> Dictionary:
 	return {"lado": favorite(rolls, 0.45, 6.0), "combo": favorite(combos, 0.65, 8.0), "rango": favorite(range_kept, 0.65, 16.0)}
 
 
+## Tu actitud: agresivo o defensivo, y si te curas mucho.
+static func attitude(habits: Dictionary) -> Dictionary:
+	var h := clean(habits)
+	var moods := {"agresivo": h["ataca"], "defensivo": h["guarda"]}
+	return {"actitud": favorite(moods, 0.65, 20.0), "curandero": h["bebe"] >= 3.0}
+
+
+const MOOD_TEXT := {"agresivo": "eres de atacar sin parar: van a esperarte y devolver el golpe",
+	"defensivo": "eres de cubrirte y esperar: van a apretarte y a romperte la guardia"}
+
+
 ## Tus puntos débiles: en qué situación te dan una y otra vez.
 const WEAK := ["rodando", "cansado", "espalda"]
 
@@ -147,6 +160,7 @@ static func lore(habits: Dictionary, reports: float) -> Dictionary:
 	var out := traits(habits)
 	out.merge(style(habits))
 	out.merge(weaknesses(habits))
+	out.merge(attitude(habits))
 	out["k"] = clampf(reports / FULL, 0.0, 1.0)
 	if out["k"] <= 0.0:
 		return blank()
@@ -157,7 +171,8 @@ static func lore(habits: Dictionary, reports: float) -> Dictionary:
 static func blank() -> Dictionary:
 	return {"arma": "", "esquivador": false, "muralla": false, "desviador": false, "tirador": false, "habilidad": "",
 		"pesado": false, "bebedor": false, "elemento": "", "lado": "", "combo": "", "rango": "",
-		"debil_rodando": false, "debil_cansado": false, "debil_espalda": false, "k": 0.0}
+		"debil_rodando": false, "debil_cansado": false, "debil_espalda": false,
+		"actitud": "", "curandero": false, "k": 0.0}
 
 
 ## En palabras, para avisar al jugador.
@@ -182,6 +197,11 @@ static func describe(lore_data: Dictionary) -> Array:
 		var found: String = lore_data.get(key, "")
 		if STYLE_TEXT[key].has(found):
 			out.append("saben que %s" % STYLE_TEXT[key][found])
+	var mood: String = lore_data.get("actitud", "")
+	if MOOD_TEXT.has(mood):
+		out.append("saben que %s" % MOOD_TEXT[mood])
+	if lore_data.get("curandero", false):
+		out.append("saben que te curas a menudo: irán por ti cuando bebas")
 	for key in WEAK_TEXT:
 		if lore_data.get(key, false):
 			out.append("saben que %s" % WEAK_TEXT[key])

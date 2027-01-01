@@ -259,7 +259,7 @@ func _test_seals() -> void:
 
 
 func _test_ash_and_chain() -> void:
-	var arena := _arena("CENIZA", 12)
+	var arena := _arena("CENIZA", 20)
 	arena.build()
 	var boss := _boss()
 	arena.run.boss = boss
