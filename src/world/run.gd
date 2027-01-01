@@ -1,6 +1,7 @@
 ## Un asalto a la fortaleza: mapa, jugadores, enemigos, memoria y reglas.
 extends Node
 
+const Luxury = preload("res://src/core/luxury.gd")
 const Waves = preload("res://src/world/waves.gd")
 const Hitch = preload("res://src/core/hitch.gd")
 const Reactions = preload("res://src/core/reactions.gd")
@@ -118,6 +119,7 @@ var ready_done := false
 var boss
 var waves  # modo Oleadas (solo en quien manda la partida)
 var horde := false
+var blessed := false  # empezó de cero: valieron las bendiciones
 var raged := false
 var step_t := 0.0
 var step_from := Vector3.ZERO
@@ -200,6 +202,9 @@ func _ready() -> void:
 			lifted.append(friend)
 	if saved:
 		_restore(saved)
+	blessed = not saved and daily == ""
+	if blessed:
+		_bless()
 	if horde:
 		_start_horde()
 	else:
@@ -259,6 +264,8 @@ func _ready_client() -> void:
 		_mark_open(id, false)
 	ready_done = true
 	_welcome()
+	if world_data.get("bendito", false) == true:
+		_spend_blessings()
 	if horde:
 		sealed = true
 		fortress.seal(map["boss"], true)
@@ -339,6 +346,7 @@ func _add_player(look: Dictionary, slot: int, is_local: bool, loadout: Dictionar
 	p.hero = look
 	p.local = is_local
 	p.net_id = "p%d" % slot
+	p.worn = Profile.clean(loadout)["puesto"]
 	_add(p, Fortress.center(map["start"]) + Vector3([0.0, 2.0, -2.0, 4.0][slot % 4], 0, 4))
 	Profile.apply(p, loadout)
 	if not client and chronicle:
@@ -355,6 +363,22 @@ func _add_player(look: Dictionary, slot: int, is_local: bool, loadout: Dictionar
 	p.died.connect(_on_player_died)
 	players.append(p)
 	return p
+
+
+## Las bendiciones compradas en La Forja: cada uno recibe las suyas al empezar.
+func _bless() -> void:
+	for i in players.size():
+		var loadout: Dictionary = _my_profile() if i == 0 else guests[i - 1]["perfil"]
+		var ids: Array = Profile.clean(loadout)["bendiciones"]
+		Luxury.bless(players[i], ids)
+		_next_offer(players[i])
+	_spend_blessings()
+
+
+func _spend_blessings() -> void:
+	if profile and not profile.data["bendiciones"].is_empty():
+		profile.data["bendiciones"] = []
+		profile.save()
 
 
 ## Mete a todos en la sala del comandante y cierra las rejas.
@@ -385,7 +409,7 @@ func _world() -> Dictionary:
 	for guest in guests:
 		team.append({"slot": guest["slot"], "heroe": guest["hero"], "perfil": guest["perfil"]})
 	return {"semilla": seed_text, "nivel": level, "cronica": chronicle.data.duplicate(true), "enemigos": list,
-		"jugadores": team, "abiertos": _opened(), "pactos": pacts.duplicate(), "eventos": events.state(), "oleadas": horde}
+		"jugadores": team, "abiertos": _opened(), "pactos": pacts.duplicate(), "eventos": events.state(), "oleadas": horde, "bendito": blessed}
 
 
 func _entry(f) -> Dictionary:

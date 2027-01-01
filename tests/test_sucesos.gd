@@ -204,7 +204,8 @@ func _forge() -> void:
 	for id in Profile.UPGRADES:
 		while profile.can_buy(id):
 			profile.buy(id)
-		_check(profile.rank(id) == Profile.UPGRADES[id][2], "no se completa " + id)
+		if id != "temple":  # no tiene fin: se compra mientras alcance la ceniza
+			_check(profile.rank(id) == Profile.UPGRADES[id][2], "no se completa " + id)
 	profile.equip("armas", 0, "guadana")
 	_check(not "guadana" in profile.data["armas"], "se equipa un arma bloqueada")
 	profile.reach(10)

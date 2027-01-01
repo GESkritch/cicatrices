@@ -2,6 +2,7 @@
 extends RefCounted
 
 ## El color propio de cada arma; con un elemento encima, manda el del elemento.
+const Luxury = preload("res://src/core/luxury.gd")
 const WEAPON := {"espada": Color(0.35, 0.75, 1.0), "martillo": Color(1.0, 0.7, 0.2), "lanza": Color(0.4, 1.0, 0.8),
 	"dagas": Color(0.75, 0.45, 1.0), "mandoble": Color(1.0, 0.45, 0.35), "hacha": Color(1.0, 0.55, 0.15),
 	"guadana": Color(0.85, 0.2, 0.55), "mayal": Color(0.95, 0.85, 0.3), "estoque": Color(0.7, 0.95, 1.0),
@@ -15,6 +16,8 @@ static func spawn(parent: Node, fighter, finisher: bool) -> void:
 	var arc := deg_to_rad(float(fighter.weapon["arco"]) + (40.0 if finisher else 0.0))
 	var mine: bool = fighter.team == 0
 	var color: Color = WEAPON.get(fighter.weapon_id, Color(0.35, 0.75, 1.0)) if mine else Color(1.0, 0.3, 0.15)
+	if mine and "worn" in fighter and Luxury.color(fighter.worn, "estela") != null:
+		color = Luxury.color(fighter.worn, "estela")
 	if mine and ELEMENT.has(str(fighter.element)):
 		color = ELEMENT[str(fighter.element)]
 	var height := 1.2

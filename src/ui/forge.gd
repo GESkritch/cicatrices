@@ -1,6 +1,7 @@
 ## La Forja: gastas la ceniza en mejoras que duran y eliges qué armas y habilidades llevas.
 extends Control
 
+const Luxury = preload("res://src/core/luxury.gd")
 const Style = preload("res://src/ui/style.gd")
 const Icons = preload("res://src/ui/icons.gd")
 const Bar = preload("res://src/ui/bar.gd")
@@ -59,6 +60,7 @@ func _ability_keys() -> Array:
 class Card extends Button:
 	const Icons = preload("res://src/ui/icons.gd")
 	const Style = preload("res://src/ui/style.gd")
+	const Profile = preload("res://src/core/profile.gd")
 	var icon_id := ""
 	var title := ""
 	var text_line := ""
@@ -66,6 +68,8 @@ class Card extends Button:
 	var ranks := 0
 	var price := 0
 	var affordable := false
+	var status := ""  # si no está vacío, sale en vez del precio
+	var pips := true
 
 	func _draw() -> void:
 		var font := get_theme_default_font()
@@ -73,10 +77,14 @@ class Card extends Button:
 		Icons.draw(self, icon_id, Rect2(14, 18, 46, 46), Style.GOLD if maxed or affordable else Style.DIM)
 		draw_string(font, Vector2(76, 28), title, HORIZONTAL_ALIGNMENT_LEFT, 280, 19, Style.BONE)
 		draw_string(font, Vector2(76, 50), text_line, HORIZONTAL_ALIGNMENT_LEFT, 348, 13, Style.DIM)
-		for i in ranks:
+		if ranks > 20:  # sin límite: no caben las marcas
+			draw_string(font, Vector2(76, 70), "Rango %d · +%.1f%%" % [rank, Profile.temple_bonus(rank) * 100.0], HORIZONTAL_ALIGNMENT_LEFT, 200, 14, Style.GOLD)
+		for i in (ranks if ranks <= 20 and pips else 0):
 			var pip := Rect2(76 + i * 24, 62, 18, 7)
 			draw_rect(pip, Style.GOLD if i < rank else Color(0.3, 0.26, 0.22))
-		if maxed:
+		if status != "":
+			draw_string(font, Vector2(size.x - 144, 45), status, HORIZONTAL_ALIGNMENT_RIGHT, 128, 15, Style.GOLD)
+		elif maxed:
 			draw_string(font, Vector2(size.x - 144, 45), "COMPLETA", HORIZONTAL_ALIGNMENT_RIGHT, 128, 16, Style.GOLD)
 		else:
 			var color := Color(1.0, 0.72, 0.38) if affordable else Color(0.55, 0.42, 0.34)
@@ -180,7 +188,7 @@ func _ready() -> void:
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 8)
 	box.add_child(bar)
-	for pair in [["mejoras", "Mejoras"], ["armas", "Armas"], ["habilidades", "Habilidades"]]:
+	for pair in [["mejoras", "Mejoras"], ["armas", "Armas"], ["habilidades", "Habilidades"], ["vitrina", "Bendiciones y lujos"]]:
 		var button := _button(pair[1], show_tab.bind(pair[0]))
 		button.custom_minimum_size = Vector2(210, 38)
 		tabs[pair[0]] = button
@@ -245,6 +253,8 @@ func show_tab(which: String) -> void:
 			_weapons_tab()
 		"habilidades":
 			_abilities_tab()
+		"vitrina":
+			_showcase()
 
 
 func _upgrades() -> void:
@@ -266,7 +276,7 @@ func _upgrades() -> void:
 		card.mouse_filter = Control.MOUSE_FILTER_PASS
 		card.icon_id = data[4]
 		card.title = data[0]
-		card.text_line = data[1] + " por rango"
+		card.text_line = data[1] + ("" if id == "temple" else " por rango")
 		card.rank = profile.rank(id)
 		card.ranks = data[2]
 		card.price = Profile.cost(id, card.rank) if card.rank < card.ranks else 0
@@ -284,6 +294,76 @@ func buy(id: String) -> void:
 		info.text = "%s mejorada." % Profile.UPGRADES[id][0]
 	elif profile.rank(id) < Profile.UPGRADES[id][2]:
 		info.text = "Te faltan %d de ceniza para %s." % [Profile.cost(id, profile.rank(id)) - profile.ash(), Profile.UPGRADES[id][0]]
+
+
+func _showcase() -> void:
+	info.text = "Las bendiciones se gastan en tu próximo asalto u Oleadas (no en el Reto diario ni en PvP). Los lujos son para siempre y tus amigos los ven."
+	var scroll := ScrollContainer.new()
+	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(scroll)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 8)
+	scroll.add_child(list)
+	var grid := _section(list, "Bendiciones (se gastan)")
+	for id in Luxury.BLESSINGS:
+		var item: Array = Luxury.BLESSINGS[id]
+		var armed: bool = id in profile.data["bendiciones"]
+		_offer(grid, id, item[3], item[0], item[1], item[2], armed or profile.ash() >= item[2], "LISTA" if armed else "", pray)
+	for slot in Luxury.SLOTS:
+		grid = _section(list, Luxury.SLOTS[slot])
+		for id in Luxury.ITEMS:
+			var item: Array = Luxury.ITEMS[id]
+			if item[0] != slot:
+				continue
+			var owned: bool = id in profile.data["lujos"]
+			var on: bool = profile.data["puesto"].get(slot, "") == id
+			var icon: String = {"aura": "ira", "estela": "filo", "mascota": "memoria", "titulo": "copa"}[slot]
+			_offer(grid, id, icon, item[1], ("Púlsalo para quitarlo" if on else "Púlsalo para ponértelo") if owned else "Púlsalo para comprarlo",
+				item[2], owned or profile.ash() >= item[2], ("PUESTO" if on else "TUYO") if owned else "", wear)
+
+
+func _section(into: Control, title: String) -> GridContainer:
+	into.add_child(Style.label(title.to_upper(), 16, Style.GOLD, true))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 12)
+	grid.add_theme_constant_override("v_separation", 8)
+	into.add_child(grid)
+	return grid
+
+
+func _offer(into: Control, id: String, icon: String, title: String, line: String, price: int, affordable: bool, status: String, action: Callable) -> void:
+	var card := Card.new()
+	card.custom_minimum_size = Vector2(540, 74)
+	card.mouse_filter = Control.MOUSE_FILTER_PASS
+	card.icon_id = icon
+	card.title = title
+	card.text_line = line
+	card.ranks = 1  # así, sin estado, sale el precio
+	card.pips = false
+	card.price = price
+	card.affordable = affordable
+	card.status = status
+	card.pressed.connect(action.bind(id), CONNECT_DEFERRED)
+	cards[id] = card
+	into.add_child(card)
+
+
+func pray(id: String) -> void:
+	var item: Array = Luxury.BLESSINGS[id]
+	var done: bool = profile.pray(id)
+	if done:
+		show_tab("vitrina")
+	info.text = "%s: lista para tu próximo asalto." % item[0] if done or id in profile.data["bendiciones"] \
+		else "Te faltan %d de ceniza." % (item[2] - profile.ash())
+
+
+func wear(id: String) -> void:
+	if profile.wear(id):
+		show_tab("vitrina")
+	else:
+		info.text = "Te faltan %d de ceniza." % (Luxury.ITEMS[id][2] - profile.ash())
 
 
 func _weapons_tab() -> void:

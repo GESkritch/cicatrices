@@ -2,12 +2,14 @@
 ## maestría, logros y pactos. Va aparte de la crónica: borrar la crónica no borra lo desbloqueado.
 extends RefCounted
 
+const Luxury = preload("res://src/core/luxury.gd")
 const Weapons = preload("res://src/core/weapons.gd")
 const Abilities = preload("res://src/actors/abilities.gd")
 const Logros = preload("res://src/core/logros.gd")
 const Pacts = preload("res://src/core/pacts.gd")
 
 const PATH := "user://perfil.json"
+const TEMPLE_TOP := 0.10
 
 ## id: [nombre, qué hace cada rango, rangos, precio del primero, dibujo]
 const UPGRADES := {
@@ -27,6 +29,7 @@ const UPGRADES := {
 	"regateo": ["Regateo", "El mercader te cobra un 10% menos", 3, 110, "bolsa"],
 	"herencia": ["Herencia", "Empiezas cada asalto eligiendo una mejora", 2, 450, "herencia"],
 	"brasa": ["Brasa guardada", "Una vez por asalto, un golpe mortal no te mata", 1, 900, "fenix"],
+	"temple": ["Temple sin fin", "Algo de daño y vida, cada vez menos (tope +10%)", 999, 600, "filo"],
 }
 const DEFAULT_ABILITIES := ["onda", "remate", "embate", "saeta"]
 
@@ -37,7 +40,8 @@ var data := defaults()
 static func defaults() -> Dictionary:
 	return {"ceniza": 0, "total": 0, "nivel": 1, "forja": {}, "armas": Weapons.BASIC.duplicate(),
 		"habilidades": DEFAULT_ABILITIES.duplicate(), "maestria": {}, "logros": [], "estadisticas": {},
-		"pactos": [], "trofeos": [], "diario": {}}
+		"pactos": [], "trofeos": [], "diario": {},
+		"lujos": [], "puesto": {}, "bendiciones": []}
 
 
 static func _int(v, top: int) -> int:
@@ -73,6 +77,19 @@ static func clean(d) -> Dictionary:
 			if key is String and key.length() <= 32 and out["estadisticas"].size() < 64:
 				out["estadisticas"][key] = _int(d["estadisticas"][key], 100000000)
 	out["pactos"] = Pacts.clean(d.get("pactos"))
+	if d.get("lujos") is Array:
+		for id in d["lujos"]:
+			if id is String and Luxury.ITEMS.has(id) and not id in out["lujos"]:
+				out["lujos"].append(id)
+	if d.get("puesto") is Dictionary:
+		for slot in Luxury.SLOTS:
+			var id = d["puesto"].get(slot)
+			if id is String and Luxury.ITEMS.has(id) and Luxury.ITEMS[id][0] == slot:
+				out["puesto"][slot] = id
+	if d.get("bendiciones") is Array:
+		for id in d["bendiciones"]:
+			if id is String and Luxury.BLESSINGS.has(id) and not id in out["bendiciones"]:
+				out["bendiciones"].append(id)
 	out["oleadas"] = _int(d.get("oleadas"), 100000)  # tu mejor marca
 	if d.get("diario") is Dictionary:
 		for day in d["diario"]:
@@ -186,6 +203,36 @@ func buy(id: String) -> bool:
 	return true
 
 
+## Compra un lujo o, si ya es tuyo, te lo pones y te lo quitas.
+func wear(id: String) -> bool:
+	if not Luxury.ITEMS.has(id):
+		return false
+	var slot: String = Luxury.ITEMS[id][0]
+	if not id in data["lujos"]:
+		var price: int = Luxury.ITEMS[id][2]
+		if ash() < price:
+			return false
+		data["ceniza"] = ash() - price
+		data["lujos"].append(id)
+		data["puesto"][slot] = id
+	elif data["puesto"].get(slot, "") == id:
+		data["puesto"].erase(slot)
+	else:
+		data["puesto"][slot] = id
+	save()
+	return true
+
+
+## Una bendición de cada clase como mucho, para el próximo asalto.
+func pray(id: String) -> bool:
+	if not Luxury.BLESSINGS.has(id) or id in data["bendiciones"] or ash() < Luxury.BLESSINGS[id][2]:
+		return false
+	data["ceniza"] = ash() - Luxury.BLESSINGS[id][2]
+	data["bendiciones"].append(id)
+	save()
+	return true
+
+
 ## Pone un arma o habilidad en una ranura; si ya estaba en otra, se intercambian.
 func equip(kind: String, slot: int, id: String) -> void:
 	var list: Array = data[kind]
@@ -237,12 +284,13 @@ func record(added: Dictionary, high := {}) -> Array:
 ## Lo que se manda al anfitrión en una partida con un amigo.
 func summary() -> Dictionary:
 	return {"nivel": level(), "forja": data["forja"].duplicate(), "armas": data["armas"].duplicate(),
-		"habilidades": data["habilidades"].duplicate(), "maestria": data["maestria"].duplicate()}
+		"habilidades": data["habilidades"].duplicate(), "maestria": data["maestria"].duplicate(),
+		"puesto": data["puesto"].duplicate(), "bendiciones": data["bendiciones"].duplicate()}
 
 
 ## Mejoras de La Forja que cuentan al pelear (no las de ceniza ni las de compras).
 const COMBAT := ["vigor", "aguante", "filo", "coraza", "furia", "frascos", "alquimia", "presteza", "ejecutor",
-	"reflejos_f", "ligereza", "brasa", "herencia"]
+	"reflejos_f", "ligereza", "brasa", "herencia", "temple"]
 
 
 ## Refuerzo de sala: para ese asalto, el invitado pelea como mínimo con las mejoras de combate
@@ -259,6 +307,11 @@ static func lift(guest: Dictionary, host: Dictionary) -> Dictionary:
 ## Con amigos se avanza como mucho un nivel por victoria, aunque el anfitrión vaya muy por delante.
 func guest_reach(won_level: int) -> int:
 	return mini(won_level, level()) + 1
+
+
+## El rango sin límite rinde cada vez menos y nunca llega al +10%: así no rompe el equilibrio.
+static func temple_bonus(ranks: int) -> float:
+	return TEMPLE_TOP * ranks / (ranks + 15.0)
 
 
 ## Aplica La Forja y el equipo a un jugador recién creado.
@@ -285,6 +338,10 @@ static func apply(p, profile: Dictionary) -> void:
 	p.discount = 0.1 * forge.get("regateo", 0)
 	p.rebirth += int(forge.get("brasa", 0))
 	p.inheritance = int(forge.get("herencia", 0))
+	var temple := temple_bonus(int(forge.get("temple", 0)))
+	p.damage_mult += temple
+	p.max_hp *= 1.0 + temple
+	p.hp = p.max_hp
 	p.mastery = d["maestria"].duplicate()
 	p.weapons = d["armas"].duplicate()
 	p.slots = d["habilidades"].duplicate()

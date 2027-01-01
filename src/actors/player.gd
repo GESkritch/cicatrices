@@ -1,6 +1,7 @@
 ## El jugador: teclado y ratón + cámara en tercera persona.
 extends "res://src/actors/fighter.gd"
 
+const LuxFx = preload("res://src/actors/luxfx.gd")
 const SPINS := {"torbellino": 5, "onda": 1, "juicio": 2}  # vueltas completas
 const Abilities = preload("res://src/actors/abilities.gd")
 const Settings = preload("res://src/core/settings.gd")
@@ -16,6 +17,7 @@ const NAME_COLORS := [Color(0.55, 0.85, 1.0), Color(0.6, 1.0, 0.6), Color(1.0, 0
 const ELEMENT_COLORS := {"fuego": Color(1.0, 0.45, 0.1), "hielo": Color(0.5, 0.85, 1.0), "rayo": Color(0.95, 0.9, 0.35),
 	"veneno": Color(0.45, 0.95, 0.25)}
 
+var worn := {}  # lujos puestos: hueco -> id
 var riposte_t := 0.0  # acabas de parar un golpe
 var step_t := 0.0  # acabas de esquivar
 var frenzy := 0
@@ -91,6 +93,10 @@ var roots_t := 1.0  # Raíces
 func _ready() -> void:
 	super()
 	Looks.ring(self)
+	if not worn.is_empty():
+		var lux := LuxFx.new()
+		add_child(lux)
+		lux.setup(worn, 3.1)
 	team = 0
 	display_name = str(hero.get("nombre", "Tú"))
 	max_hp = 120.0
