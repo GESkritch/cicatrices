@@ -685,12 +685,12 @@ func show_target(info: Dictionary) -> void:
 
 
 ## Barra grande del comandante, solo mientras dura su combate.
-func show_boss(name: String, ratio: float, known: Array = []) -> void:
+func show_boss(name: String, ratio: float, known := "") -> void:
 	boss_box.visible = name != ""
 	boss_name.text = name
 	boss_bar.ratio = ratio
-	boss_lore.text = "Te ha leído: " + "; ".join(known) if not known.is_empty() else ""
-	boss_lore.visible = not known.is_empty()
+	boss_lore.text = "Te ha leído: " + known if known != "" else ""
+	boss_lore.visible = known != ""
 
 
 ## Letrero grande en el centro: aparece, se queda un momento y se va.

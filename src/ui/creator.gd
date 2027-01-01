@@ -111,10 +111,15 @@ func _button(text: String, action: Callable, width: int) -> Button:
 func _step(option: Array, direction: int) -> void:
 	var list: Array = option[2]
 	hero[option[0]] = list[posmod(list.find(hero[option[0]]) + direction, list.size())]
+	# El yelmo tapa el pelo y el tocado: al elegirlos se quita para que se vea el cambio.
+	var covered: bool = option[0] == "tocado" and hero["casco"] != "ninguno"
+	covered = covered or (option[0] in ["pelo", "color_pelo"] and hero["casco"] == "yelmo")
+	if covered:
+		hero["casco"] = "ninguno"
 	_refresh()
 
 
 func _refresh() -> void:
 	for key in values:
-		values[key].text = Hero.label(hero[key])
+		values[key].text = "Natural" if key == "pelo" and hero[key] == "ninguno" else Hero.label(hero[key])
 	changed.emit(hero)

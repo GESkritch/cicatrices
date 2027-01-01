@@ -289,9 +289,9 @@ func _welcome() -> void:
 		hud.message_local("Aquí resisten el %s y temen el %s: busca su brasero." % [theme["resiste"], theme["teme"]])
 	if theme["aviso"] != "":
 		hud.message_local(theme["aviso"])
-	var known: Array = Habits.describe(lore)
-	if not known.is_empty():
-		hud.message_local("Ya te conocen: %s." % "; ".join(known))
+	var known := Habits.brief(lore)
+	if known != "":
+		hud.message_local("Ya te conocen: %s." % known)
 	if not pacts.is_empty():
 		hud.message_local("Pactos activos: %s (+%d%% de ceniza)." % [
 			", ".join(pacts.map(func(id): return Pacts.DATA[id][0])), roundi(Pacts.bonus(pacts) * 100.0)])
@@ -866,10 +866,10 @@ func _on_enemy_escaped(foe) -> void:
 	var kept: Dictionary = chronicle.fled(foe.data)
 	dead[kept["id"]] = true
 	_report()
-	var known: Array = Habits.describe(lore)
+	var known := Habits.brief(lore)
 	hud.banner("%s HA DADO PARTE" % kept["nombre"].to_upper(), Color(1.0, 0.5, 0.25))
 	hud.message("%s escapó y contó lo que vio. %s." % [kept["nombre"],
-		"Ahora " + "; ".join(known) if not known.is_empty() else "Todavía no sacan nada en claro"])
+		"Ahora saben: " + known if known != "" else "Todavía no sacan nada en claro"])
 	var home: Vector2i = foe.home
 	_remove(foe)
 	_check_cleared(home)
@@ -1447,7 +1447,7 @@ func _chest_reward(p, id: String) -> void:
 func _read_note(p) -> void:
 	sfx.play("desvio")
 	_boss_lesson()
-	var known: Array = Habits.describe(lore)
+	var known := Habits.brief(lore)
 	var targets: Array = chronicle.living().filter(func(e): return not e["sabe_debilidad"])
 	targets.sort_custom(func(a, b): return (a["id"] == chronicle.data["comandante"]) and b["id"] != chronicle.data["comandante"])
 	if not targets.is_empty():
@@ -1460,8 +1460,8 @@ func _read_note(p) -> void:
 	else:
 		_reward(25 + 5 * level)
 		hud.message("El pergamino ya no dice nada nuevo, pero la ceniza que lo envolvía sirve.")
-	if not known.is_empty():
-		tell(p, "También hay un informe sobre ti: %s." % "; ".join(known))
+	if known != "":
+		tell(p, "También hay un informe sobre ti: %s." % known)
 
 
 ## Los pergaminos también enseñan a enfrentarse al comandante: su aviso se alarga.
@@ -2461,9 +2461,9 @@ func _defeat() -> void:
 		if last_killer.get("invocado", false):
 			last_killer = {}
 	summary = chronicle.player_died(last_killer)
-	var known: Array = Habits.describe(chronicle.lore())
-	if not known.is_empty():
-		summary += "\nAhora %s." % "; ".join(known)
+	var known := Habits.brief(chronicle.lore())
+	if known != "":
+		summary += "\nAhora saben: %s." % known
 	end_t = 3.2
 	if profile:
 		profile.save()
@@ -2795,7 +2795,7 @@ func _process(_delta: float) -> void:
 		ash.position = player.global_position + Vector3(0, 6.0, 0)
 	var fight: bool = sealed and boss != null and is_instance_valid(boss) and boss.is_alive()
 	hud.show_boss("%s, %s" % [boss.display_name, BossForms.FORMS[boss.form()]["titulo"]] if fight else "", boss.hp / boss.max_hp if fight else 0.0,
-		Habits.describe(boss.lore()) if fight else [])
+		Habits.brief(boss.lore()) if fight else "")
 	var info: Dictionary = map["rooms"].get(room, {})
 	hud.minimap.chests = things.chest_cells()
 	hud.minimap.lair = events.lair_cell()

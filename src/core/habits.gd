@@ -175,6 +175,45 @@ static func blank() -> Dictionary:
 		"actitud": "", "curandero": false, "k": 0.0}
 
 
+const BRIEF_STYLE := {
+	"lado": {"izq": "ruedas a la izquierda", "der": "ruedas a la derecha", "atras": "ruedas atrás", "encima": "ruedas encima"},
+	"combo": {"entero": "cierras los combos", "corto": "pegas y sales"},
+	"rango": {"lejos": "peleas de lejos", "cerca": "peleas pegado"},
+}
+
+
+## Lo mismo que `describe`, en pocas palabras y en una línea, para leerlo en plena pelea.
+static func brief(lore_data: Dictionary, most := 4) -> String:
+	var out: Array = []
+	var weapon: String = lore_data.get("arma", "")
+	if Weapons.DATA.has(weapon):
+		out.append("tu %s" % Weapons.DATA[weapon]["nombre"].to_lower())
+	var skill: String = lore_data.get("habilidad", "")
+	if Abilities.DATA.has(skill):
+		out.append("tu %s" % Abilities.DATA[skill]["nombre"])
+	for pair in [["esquivador", "tus esquivas"], ["desviador", "tus desvíos"], ["muralla", "tu bloqueo"],
+			["tirador", "tus disparos"], ["pesado", "tus golpes fuertes"]]:
+		if lore_data.get(pair[0], false):
+			out.append(pair[1])
+	if lore_data.get("bebedor", false) or lore_data.get("curandero", false):
+		out.append("tus curas")
+	for key in BRIEF_STYLE:
+		var found: String = lore_data.get(key, "")
+		if BRIEF_STYLE[key].has(found):
+			out.append(BRIEF_STYLE[key][found])
+	for pair in [["agresivo", "atacas sin parar"], ["defensivo", "te cubres y esperas"]]:
+		if lore_data.get("actitud", "") == pair[0]:
+			out.append(pair[1])
+	for pair in [["debil_rodando", "esquivas pronto"], ["debil_cansado", "te cansas"], ["debil_espalda", "tu espalda"]]:
+		if lore_data.get(pair[0], false):
+			out.append(pair[1])
+	var element: String = lore_data.get("elemento", "")
+	if element != "":
+		out.append("tu %s" % element)
+	var text := " · ".join(out.slice(0, most))
+	return text + (" · +%d" % (out.size() - most) if out.size() > most else "")
+
+
 ## En palabras, para avisar al jugador.
 static func describe(lore_data: Dictionary) -> Array:
 	var out: Array = []
