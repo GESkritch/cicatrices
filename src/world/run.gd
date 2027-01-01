@@ -644,6 +644,8 @@ func _spawn(data: Dictionary, cell: Vector2i, offset: Vector3, as_boss := false)
 		data.erase("es_comandante")
 	foe.setup(data, chronicle.tactics(data), level)
 	foe.max_hp *= hp_factor
+	if as_boss or data.get("subjefe", false):
+		foe.max_hp *= Levels.crowd_boss(players.size())
 	foe.hp = foe.max_hp
 	foe.damage_mult *= damage_factor
 	foe.base_speed *= float(Levels.theme(level)["paso"])
@@ -726,10 +728,7 @@ func _spawn_enemies() -> void:
 		var amount := rr.randi_range(sizes[0], sizes[1])
 		if "guardias" in chronicle.data["fortaleza"]["rasgos"]:
 			amount += 1
-		if players.size() >= 3:
-			amount += 1
-		if players.size() >= 2 and rr.randf() < 0.5 and level >= 3:
-			amount += 1
+		amount += mini(players.size() - 1, 2)  # en grupo, salas más llenas
 		if "horda" in pacts:
 			amount += 2
 		if cell in placed.values():
@@ -939,7 +938,7 @@ func may_attack(who) -> bool:
 		# Los saltos y embestidas también ocupan turno.
 		if f != who and f.team != 0 and f.state in ["ataque", "especial"] and f.special != "aullido" and not f.dueling():
 			busy += 1
-	return busy < players.size() + Levels.attackers(level)
+	return busy < players.size() + Levels.attackers(level) + (1 if players.size() >= 3 else 0)
 
 
 func escape_point(who, from: Vector3) -> Vector3:

@@ -355,11 +355,16 @@ static func boss_pause(level: int, players := 1) -> float:
 
 ## Con compañeros, la fortaleza se pone más brava: vida y daño de todos.
 static func crowd_hp(players: int, level := FINAL) -> float:
-	return 1.0 + lerpf(0.48, 0.65, settled(level)) * (players - 1)
+	return 1.0 + lerpf(0.6, 0.8, settled(level)) * (players - 1)
 
 
 static func crowd_damage(players: int, level := FINAL) -> float:
-	return 1.0 + 0.08 * (players - 1) * lerpf(0.5, 1.0, settled(level))
+	return 1.0 + 0.11 * (players - 1) * lerpf(0.5, 1.0, settled(level))
+
+
+## Comandante y lugarteniente aguantan todavía más: todos pegan al mismo a la vez.
+static func crowd_boss(players: int) -> float:
+	return 1.0 + 0.15 * (players - 1)
 
 
 ## La bestia legendaria de este nivel ("" si no hay): fija cada cinco niveles y,
