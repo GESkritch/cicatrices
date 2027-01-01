@@ -5,6 +5,7 @@ extends "res://src/actors/fighter.gd"
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
 const Relations = preload("res://src/core/relations.gd")
 const Foes = preload("res://src/core/foes.gd")
+const Chronicle = preload("res://src/core/chronicle.gd")
 const Levels = preload("res://src/core/levels.gd")
 const Body = preload("res://src/actors/body.gd")
 const BeastModel = preload("res://src/actors/beast_model.gd")
@@ -51,6 +52,7 @@ var rival_target  # rival que acaba de golpearme
 var grudge_t := 0.0
 var sight := 11.0
 var cooldown := 1.0
+var seen_cast := ""
 var seen_swing := -1
 var block_hold := 0.0
 var strafe := 1.0
@@ -367,9 +369,6 @@ func element_mult(element: String) -> float:
 		out = 0.85
 	elif WEAK_TO.get(kind(), "") == element or (affix("acorazado") and element == "rayo"):
 		out = 1.35
-	var known := lore()
-	if known.get("elemento", "") == element:
-		out *= 1.0 - 0.3 * float(known["k"])
 	return out
 
 
@@ -377,11 +376,7 @@ func incoming_mult(attacker, used: String) -> float:
 	if not attacker or attacker.team != 0:
 		return 0.6 if attacker and attacker == duel else 1.0  # entre ellos el duelo dura
 	var mult := 1.0
-	var known := lore()
-	if known.get("arma", "") == used:
-		mult *= 1.0 - 0.25 * float(known["k"])
-	if skill_hit != "" and known.get("habilidad", "") == skill_hit:
-		mult *= 1.0 - 0.3 * float(known["k"])
+	# Lo que aprenden de ti cambia cómo pelean (ver `_counter`), nunca cuánto daño les haces.
 	var strength: String = data["fortaleza"]
 	if (strength == "coraza" and used == "espada") or (strength == "cuero" and used == "lanza") \
 			or (strength == "inquebrantable" and used == "martillo") \
@@ -505,6 +500,7 @@ func _behave(t, to: Vector3, dist: float, delta: float) -> void:
 	if state == "libre" or (state == "ataque" and state_t < windup_time() * 0.6):
 		face(to, delta, turn_speed())
 	_react(t, dist)
+	_read_skill(t, dist)
 	if state != "libre":
 		return
 	set_block(block_hold > 0.0)
@@ -732,20 +728,57 @@ func _react(t, dist: float) -> void:
 	seen_swing = t.swing_id  # decide una sola vez por cada golpe
 	var roll := rng.randf()
 	var dodge: float = tactics["esquiva"]
+	var block: float = tactics["bloqueo"]
 	var known := lore()
 	if known.get("pesado", false) and not t.move.is_empty():
 		dodge += 0.45 * float(known["k"])  # ven venir tus golpes fuertes
+	var studied: bool = known.get("arma", "") == t.weapon_id
+	var lesson := _counter(t)
+	if not lesson.is_empty():
+		if lesson[0] == "bloqueo":
+			block += float(lesson[1]) * float(known["k"])
+		elif lesson[0] == "esquiva":
+			dodge += float(lesson[1]) * float(known["k"])
+	if known.get("elemento", "") != "" and known.get("elemento", "") == str(t.get("base_element")):
+		dodge += 0.2 * float(known["k"])  # no quieren que tu elemento los toque
 	if roll < dodge:
-		try_dodge(global_transform.basis.x * (1.0 if rng.randf() < 0.5 else -1.0) - forward())
-	elif roll < dodge + float(tactics["bloqueo"]) and state == "libre":
+		if try_dodge(global_transform.basis.x * (1.0 if rng.randf() < 0.5 else -1.0) - forward()) and studied:
+			cooldown = minf(cooldown, 0.35)  # conocen tu arma: esquivan y devuelven
+	elif roll < dodge + block and state == "libre":
 		block_hold = 0.7
 		set_block(true)
+
+
+## La forma de pelear contra tu arma de siempre: [qué cambian, cuánto], o vacío.
+func _counter(t) -> Array:
+	var held = t.get("weapon_id")
+	if held == null or lore().get("arma", "") != held:
+		return []
+	return Chronicle.WOUND_LESSONS.get(held, [])
+
+
+## Si conocen tu habilidad favorita, se quitan de en medio cuando la sacas.
+func _read_skill(t, dist: float) -> void:
+	var casting: String = t.abilities.current if t.team == 0 and t.state == "especial" and t.get("abilities") else ""
+	if casting == seen_cast:
+		return
+	seen_cast = casting  # decide una sola vez por cada uso
+	var known := lore()
+	if casting == "" or casting != known.get("habilidad", "") or dist > 12.0 or state != "libre":
+		return
+	if rng.randf() < 0.7 * float(known["k"]):
+		try_dodge(global_transform.basis.x * (1.0 if rng.randf() < 0.5 else -1.0))
 
 
 func _decide(to: Vector3, dist: float, delta: float) -> void:
 	var aggression: float = float(tactics["agresion"]) * Levels.aggression(stage) * (1.3 if frenzied else 1.0)
 	var reach: float = weapon["alcance"]
 	var ideal: float = reach * 0.8 * float(tactics["distancia"])
+	var prey = target_fighter()
+	if prey:
+		var lesson := _counter(prey)
+		if not lesson.is_empty() and lesson[0] == "distancia":
+			ideal *= 1.0 + float(lesson[1]) * float(lore()["k"])  # se acercan o se alejan según tu arma
 	var dir := to.normalized()
 	var side := dir.cross(Vector3.UP) * strafe
 	if strafe_t <= 0.0:

@@ -256,6 +256,10 @@ func _level_twelve() -> void:
 	p.stats["arma_espada"] = 15
 	run._count_kill(boss, p)
 	run._victory()
+	await _wait(5)
+	_check(not run.over and run.portal != null, "al ganar debe abrirse un portal sin sacarte")
+	run.player.global_position = run.portal.position + Vector3(0, 0, 1.0)
+	run.use(run.player)
 	await _wait(210)
 	var recorded := Profile.new()
 	recorded.path = PROFILE_PATH

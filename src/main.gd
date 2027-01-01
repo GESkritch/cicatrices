@@ -2,6 +2,7 @@
 extends Node
 
 const Run = preload("res://src/world/run.gd")
+const Portal = preload("res://src/world/portal.gd")
 const Duel = preload("res://src/world/duel.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
@@ -33,6 +34,11 @@ var chronicle := Chronicle.new()
 var run
 var screen := ""
 var ui: CanvasLayer
+var ghost: TextureRect  # la pantalla anterior, que se desvanece encima de la nueva
+var camera_goal := Vector3.ZERO  # la cámara del menú se desliza hasta aquí
+var curtain: ColorRect  # el telón que acompaña cada cambio de pantalla
+var _shown_screen := ""
+var _curtain_tween: Tween
 var backdrop: Node3D
 var statue: Node3D
 var backdrop_camera: Camera3D
@@ -70,6 +76,21 @@ func _ready() -> void:
 			n.theme = look)
 	ui.layer = 5
 	add_child(ui)
+	var top := CanvasLayer.new()
+	top.layer = 20
+	add_child(top)
+	curtain = ColorRect.new()
+	curtain.color = Color(0, 0, 0, 0)
+	curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(curtain)
+	ghost = TextureRect.new()
+	ghost.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ghost.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ghost.visible = false
+	top.add_child(ghost)
+	get_tree().node_added.connect(_liven)
 	music = Music.new()
 	add_child(music)
 	net = Net.new()
@@ -103,7 +124,8 @@ func _show_backdrop() -> void:
 	light.light_color = Color(1.0, 0.75, 0.5)
 	backdrop.add_child(light)
 	var cam := Camera3D.new()
-	cam.position = Vector3(-2.0, 1.8, 8.0)
+	camera_goal = Vector3(-2.0, 1.8, 8.0)
+	cam.position = camera_goal + Vector3(0.0, 0.35, 1.3)  # entra acercándose
 	cam.fov = 45.0
 	backdrop.add_child(cam)
 	cam.current = true
@@ -173,7 +195,13 @@ func _hide_backdrop() -> void:
 
 
 func _process(delta: float) -> void:
+	if screen != _shown_screen:
+		var from := _shown_screen
+		_shown_screen = screen
+		_transition(from)
 	clock += delta
+	if backdrop and is_instance_valid(backdrop_camera):
+		backdrop_camera.position = backdrop_camera.position.lerp(camera_goal, 1.0 - exp(-5.0 * delta))
 	if screen == "menu" and statue and is_instance_valid(statue):
 		statue.rotation.y = PI - 0.3 + 0.3 * sin(clock * 0.45)
 	if backdrop:
@@ -183,6 +211,83 @@ func _process(delta: float) -> void:
 		statue.rotation.y += delta * 0.25
 	if screen == "actualizar" and updater.state == "descargando" and is_instance_valid(update_bar):
 		update_bar.value = updater.progress() * 100.0
+
+
+## Cada cambio de pantalla se funde desde un color, y los paneles entran deslizándose.
+func _transition(from: String) -> void:
+	var color := Color.BLACK
+	var alpha := 0.85
+	var seconds := 0.35
+	if screen == "juego":
+		if from in ["pausa", "mis_mejoras", "combos"]:
+			alpha = 0.4
+			seconds = 0.2
+		else:  # se llega a un sitio nuevo
+			alpha = 1.0
+			seconds = 1.1
+			if run and not run is Duel and run.player:
+				Portal.burst(run, run.player.global_position)
+	elif screen == "pausa":
+		alpha = 0.35
+		seconds = 0.2
+	elif screen == "final" and from == "juego":
+		color = Color(0.09, 0.05, 0.18) if final_screen[0] == "VICTORIA" else Color(0.25, 0.0, 0.0)
+		alpha = 1.0
+		seconds = 1.0
+	if _curtain_tween:
+		_curtain_tween.kill()
+	curtain.color = Color(color, alpha)
+	_curtain_tween = curtain.create_tween()
+	_curtain_tween.tween_property(curtain, "color:a", 0.0, seconds).set_ease(Tween.EASE_IN)
+	_dissolve(from)
+	if screen != "juego":
+		var order := 0
+		for button in ui.find_children("*", "BaseButton", true, false):
+			button.modulate.a = 0.0
+			button.create_tween().tween_property(button, "modulate:a", 1.0, 0.22).set_delay(minf(order * 0.03, 0.4))
+			order += 1
+		for panel in ui.get_children():
+			if panel is Container:
+				var home: Vector2 = panel.position
+				panel.position = home + Vector2(-46, 0)
+				panel.create_tween().tween_property(panel, "position", home, 0.3).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+
+
+## Funde la imagen de la pantalla que se deja (la última dibujada) sobre la que llega: sin cortes.
+func _dissolve(from: String) -> void:
+	# Al salir del asalto manda el color del telón (portal o derrota).
+	if DisplayServer.get_name() == "headless" or from == "" or (from == "juego" and screen == "final"):
+		return
+	var image := get_viewport().get_texture().get_image()
+	if image == null or image.is_empty():
+		return
+	ghost.texture = ImageTexture.create_from_image(image)
+	ghost.visible = true
+	ghost.modulate.a = 1.0
+	ghost.pivot_offset = ghost.size / 2.0
+	ghost.scale = Vector2.ONE
+	var tween := ghost.create_tween().set_parallel()
+	tween.tween_property(ghost, "modulate:a", 0.0, 0.3)
+	tween.tween_property(ghost, "scale", Vector2.ONE * 1.05, 0.3).set_ease(Tween.EASE_OUT)
+	tween.chain().tween_callback(ghost.hide)
+
+
+## Todo botón responde: crece al pasar por encima y se hunde al pulsarlo.
+func _liven(node: Node) -> void:
+	if not node is BaseButton:
+		return
+	var button: BaseButton = node
+	var grow := func(size: float, seconds: float):
+		if button.is_inside_tree():
+			button.pivot_offset = button.size / 2.0
+			button.create_tween().tween_property(button, "scale", Vector2.ONE * size, seconds) \
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	button.mouse_entered.connect(grow.bind(1.04, 0.14))
+	button.mouse_exited.connect(grow.bind(1.0, 0.14))
+	button.focus_entered.connect(grow.bind(1.04, 0.14))
+	button.focus_exited.connect(grow.bind(1.0, 0.14))
+	button.button_down.connect(grow.bind(0.94, 0.07))
+	button.button_up.connect(grow.bind(1.04, 0.18))
 
 
 func _clear() -> void:
@@ -462,7 +567,7 @@ func show_creator() -> void:
 	_clear()
 	var creator = Creator.new()
 	creator.hero = hero.duplicate()
-	backdrop_camera.position = Vector3(-1.3, 1.5, 5.0)  # más cerca para ver los detalles
+	camera_goal = Vector3(-1.3, 1.5, 5.0)  # más cerca para ver los detalles
 	statue.rotation.y = PI
 	creator.changed.connect(func(look):
 		hero = look.duplicate()
@@ -796,6 +901,8 @@ func _capture() -> void:
 
 
 func _end_run() -> void:
+	if run and not run is Duel:
+		run.settle()
 	get_tree().paused = false
 	net.run = null
 	if run:

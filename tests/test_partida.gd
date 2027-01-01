@@ -77,7 +77,10 @@ func _physics_process(_delta: float) -> bool:
 			run.player.brain = func(_p): pass
 			run.player.global_position = Fortress.center(run.map["boss"]) + Vector3(0, 0, 2)
 	if phase == "ganar":
-		if frames % 30 == 0 and not run.over:
+		if frames % 30 == 0 and run.won and run.portal:
+			run.player.global_position = run.portal.position
+			run.use(run.player)
+		elif frames % 30 == 0 and not run.over and not run.won:
 			_next_room()
 		if run.boss and is_instance_valid(run.boss) and run.boss.state == "especial":
 			boss_attacks += 1

@@ -109,7 +109,13 @@ func _physics_process(_delta: float) -> bool:
 		_check(run.player.is_alive(), "el compañero no lo levanta")
 		run.boss.hp = 1.0
 		run.boss.take_hit(friend, 500.0, {"sin_bloqueo": true})
-		_check(run.over, "matar al comandante no termina la partida")
+		_check(run.won and not run.over, "al caer el comandante no debe sacarlos")
+	if t == 700:
+		_check(run.portal != null, "no se abre el portal")
+		for p in run.players:
+			p.global_position = run.portal.position + Vector3(0, 0, 1.2)
+		run.use(run.players[0])
+		_check(run.over, "cruzar el portal no termina la partida")
 	return false
 
 

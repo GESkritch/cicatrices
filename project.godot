@@ -3,7 +3,7 @@ config_version=5
 [application]
 
 config/name="Cicatrices"
-config/version="4.1.4"
+config/version="4.2.0"
 run/main_scene="res://main.tscn"
 config/icon="res://assets/icon.svg"
 

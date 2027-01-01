@@ -1,6 +1,7 @@
 ## Peleas entre ellos, el que huye a contarlo, cofres, habilidades, armas y La Forja.
 extends SceneTree
 
+const Habits = preload("res://src/core/habits.gd")
 const Run = preload("res://src/world/run.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
 const Fortress = preload("res://src/world/fortress.gd")
@@ -76,6 +77,12 @@ func _informer() -> void:
 	await _until(func(): return gone.get_ref() == null, 900)
 	_check(not is_instance_valid(foe), "el soplón no escapa")
 	_check(run.lore.get("esquivador", false) and run.lore.get("arma", "") == "espada", "no aprenden de ti: %s" % run.lore)
+	var studied = run._spawn(run._soldier("estudioso", rng, "soldado"), cell, Vector3(0, 0, -3))
+	var known_hit: float = studied.incoming_mult(p, "espada")
+	var known_lore: Dictionary = run.lore
+	run.lore = Habits.blank()
+	_check(is_equal_approx(known_hit, studied.incoming_mult(p, "espada")), "lo aprendido no debe quitarte daño")
+	run.lore = known_lore
 	run.free()
 
 

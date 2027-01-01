@@ -5,6 +5,7 @@ const Player = preload("res://src/actors/player.gd")
 const Enemy = preload("res://src/actors/enemy.gd")
 const Boss = preload("res://src/actors/boss.gd")
 const Fortress = preload("res://src/world/fortress.gd")
+const Portal = preload("res://src/world/portal.gd")
 const Things = preload("res://src/world/things.gd")
 const Zone = preload("res://src/world/zone.gd")
 const Hud = preload("res://src/ui/hud.gd")
@@ -116,6 +117,8 @@ var time := 0.0
 var spike_hit_t := 0.0
 var end_t := -1.0
 var won := false
+var portal: Node3D  # se abre al caer el comandante; el asalto acaba al cruzarlo
+var finished := false  # ya se apuntaron los resultados
 var over := false
 var sealed := false
 var altar_cell := Vector2i(999, 999)
@@ -370,6 +373,11 @@ func _restore(saved: Dictionary) -> void:
 
 func store() -> void:
 	if client or over or not player.is_alive():
+		return
+	if won:  # ya no hay asalto que reanudar: solo se guarda lo que pase mientras exploran
+		chronicle.save()
+		if profile:
+			profile.save()
 		return
 	chronicle.data["asalto"] = {"formato": Chronicle.RUN_FORMAT, "semilla": seed_text, "vida": player.hp, "vida_max": player.max_hp,
 		"dano": player.damage_mult, "brasa": player.rebirth, "frascos": player.abilities.flasks, "mejoras": player.boons.duplicate(),
@@ -1013,6 +1021,12 @@ func price_of(p, id: String) -> int:
 func use(p) -> void:
 	if client or over or not p.is_alive():
 		return
+	if near_portal(p):
+		if players.all(func(each): return not each.is_alive() or near_portal(each, 6.0)):
+			leave()
+		else:
+			tell(p, "Acérquense todos al portal para cruzarlo juntos.")
+		return
 	if events.use(p):
 		store()
 		return
@@ -1507,7 +1521,10 @@ func remove_guest(slot: int) -> void:
 	friend.queue_free()
 	hud.message("%s salió de la partida." % gone)
 	if not over and not players.any(func(p): return p.is_alive()):
-		_defeat()
+		if won:
+			leave()
+		else:
+			_defeat()
 
 
 func snapshot() -> Dictionary:
@@ -1655,6 +1672,10 @@ func on_event(name: String, args: Array) -> void:
 		"cicatriz":
 			if by_id.has(args[0]) and not by_id[args[0]] in players:
 				by_id[args[0]].model._scars([args[1]])
+		"portal":
+			_show_portal(args[0])
+		"salida":
+			_depart()
 		"fin":
 			over = true
 			if player and args[2].has(player.net_id):
@@ -1923,12 +1944,10 @@ func _count_kill(foe, killer) -> void:
 
 func _victory() -> void:
 	won = true
-	end_t = 3.2
 	for p in players:
 		if not p.is_alive():
-			p.revive(1.0)
-		p.max_hp = 100000.0
-		p.hp = 100000.0
+			p.revive(p.max_hp)
+		p.hp = p.max_hp
 	chronicle.data.erase("brasa_caida")
 	_reward(40 + 10 * level)
 	for p in players:
@@ -1942,10 +1961,59 @@ func _victory() -> void:
 	if not news.is_empty():
 		summary += "\n" + "\n".join(news)
 	hud.banner("COMANDANTE CAÍDO", Color(0.95, 0.76, 0.32))
-	over = true
 	if profile:  # si se cierra el juego antes de la pantalla final, no se pierde nada
 		profile.reach(chronicle.level())
 		profile.save()
+	_open_portal.call_deferred()
+
+
+## Con el comandante caído, sus guardias se deshacen, suben las rejas y se abre la salida.
+func _open_portal() -> void:
+	var cell: Vector2i = map["boss"]
+	for f in fighters.duplicate():
+		if not f in players and f != boss and f.home == cell and f.is_alive():
+			relay("fuera", [f.net_id])
+			_remove(f)
+	var at := Fortress.center(cell)
+	_show_portal(at)
+	relay("portal", [at])
+	hud.message("Se abre un portal. Crúzalo con %s cuando quieras irte, o sigue explorando." % Keys.label("usar"))
+
+
+func _show_portal(at: Vector3) -> void:
+	won = true
+	fortress.seal(map["boss"], false)
+	portal = Portal.new()
+	portal.position = at
+	add_child(portal)
+	sfx.play("desvio")
+
+
+func near_portal(p, reach := 2.8) -> bool:
+	return portal != null and p.global_position.distance_to(portal.position) <= reach
+
+
+## Cruzar el portal: se ve cómo se los traga y después sale el resumen.
+func leave() -> void:
+	if over or not won:
+		return
+	over = true
+	end_t = 1.6
+	relay("salida", [])
+	_depart()
+
+
+func _depart() -> void:
+	sfx.play("golpazo")
+	if portal:
+		portal.swallow()
+	for p in players:
+		p.frozen = true
+		if portal and p.is_alive():
+			Portal.burst(self, p.global_position)
+			var tween: Tween = p.model.create_tween().set_parallel()
+			tween.tween_property(p.model, "scale", Vector3.ONE * 0.05, 1.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+			tween.tween_property(p.model, "rotation:y", p.model.rotation.y + TAU * 2.0, 1.1).set_ease(Tween.EASE_IN)
 
 
 func _on_player_died(fallen, killer) -> void:
@@ -1956,6 +2024,9 @@ func _on_player_died(fallen, killer) -> void:
 	if killer and not killer in players:
 		last_killer = killer.data
 		hud.say(killer.display_name, "Recordaré tu cara.")
+	if won and not players.any(func(p): return p.is_alive()):
+		leave()  # la victoria ya es suya: caer explorando solo los saca
+		return
 	if players.any(func(p): return p.is_alive()):
 		revive[fallen] = 0.0
 		hud.message("%s ha caído. Quédense a su lado para levantarlo." % fallen.display_name)
@@ -2061,7 +2132,11 @@ func _cull(delta: float) -> void:
 			f.visible = busy
 
 
-func _finish() -> void:
+## `show` falso: se sale por el menú tras ganar; se apunta lo hecho sin pantalla final.
+func _finish(show := true) -> void:
+	if finished:
+		return
+	finished = true
 	summary += "\n\nNivel %d · %d:%02d · Enemigos vencidos: %d · Salas limpiadas: %d\nCeniza ganada: %d" % [
 		level, int(time) / 60, int(time) % 60, kills, cleared.size(), player.ash]
 	for p in players:
@@ -2076,13 +2151,20 @@ func _finish() -> void:
 		if won:
 			record["nivel"] = chronicle.level()
 		done[p.net_id] = record
-	relay("fin", [won, summary, earned, done])
+	if show:
+		relay("fin", [won, summary, earned, done])
 	if profile:
 		if won:
 			profile.reach(chronicle.level())
 		summary += _record(done.get(player.net_id, {}))
 		profile.save()
-	ended.emit(won, summary)
+	if show:
+		ended.emit(won, summary)
+
+
+func settle() -> void:
+	if won and not client:
+		_finish(false)
 
 
 ## Apunta lo hecho en el perfil de este PC y anuncia logros y maestrías nuevas.
@@ -2274,7 +2356,9 @@ func _process(_delta: float) -> void:
 	if altar:
 		altar.get_node("brillo").visible = not used.has(altar_cell)
 	var prompt := ""
-	if player.is_alive():
+	if player.is_alive() and near_portal(player) and not over:
+		prompt = "[%s] Cruzar el portal y terminar el nivel" % Keys.label("usar")
+	elif player.is_alive():
 		prompt = events.prompt(player)
 		if prompt == "":
 			prompt = braziers.prompt(player)

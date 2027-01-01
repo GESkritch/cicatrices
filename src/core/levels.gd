@@ -39,11 +39,11 @@ static func settled(level: int) -> float:
 
 ## Descuento de vida y de golpes a los enemigos mientras se aprende.
 static func early_hp(level: int) -> float:
-	return lerpf(0.82, 1.0, settled(level))
+	return lerpf(0.92, 1.0, settled(level))
 
 
 static func early_damage(level: int) -> float:
-	return lerpf(0.72, 1.0, settled(level))
+	return lerpf(0.86, 1.0, settled(level))
 
 
 static func hp(level: int) -> float:
@@ -69,8 +69,6 @@ static func warning(level: int) -> float:
 
 ## Cuántos enemigos pueden atacar a la vez, además de uno por jugador.
 static func attackers(level: int) -> int:
-	if level < 3:
-		return 0
 	if level < 6:
 		return 1
 	return 2 if level < 14 else 3
@@ -155,11 +153,11 @@ static func boss_pause(level: int, players := 1) -> float:
 
 ## Con compañeros, la fortaleza se pone más brava: vida y daño de todos.
 static func crowd_hp(players: int, level := FINAL) -> float:
-	return 1.0 + lerpf(0.35, 0.65, settled(level)) * (players - 1)
+	return 1.0 + lerpf(0.48, 0.65, settled(level)) * (players - 1)
 
 
 static func crowd_damage(players: int, level := FINAL) -> float:
-	return 1.0 + 0.08 * (players - 1) * settled(level)
+	return 1.0 + 0.08 * (players - 1) * lerpf(0.5, 1.0, settled(level))
 
 
 ## La bestia legendaria de este nivel ("" si no hay): fija cada cinco niveles y,

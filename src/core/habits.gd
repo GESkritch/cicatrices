@@ -116,7 +116,7 @@ static func blank() -> Dictionary:
 static func describe(lore_data: Dictionary) -> Array:
 	var out: Array = []
 	if lore_data.get("arma", "") != "" and Weapons.DATA.has(lore_data["arma"]):
-		out.append("esperan tu %s (les hace menos)" % Weapons.DATA[lore_data["arma"]]["nombre"].to_lower())
+		out.append("conocen tu %s: saben cubrirse, esquivarte y ponerse a la distancia que te incomoda" % Weapons.DATA[lore_data["arma"]]["nombre"].to_lower())
 	if lore_data.get("esquivador", false) or lore_data.get("desviador", false):
 		out.append("saben que te adelantas: fintan antes de pegar")
 	if lore_data.get("muralla", false):
@@ -125,12 +125,12 @@ static func describe(lore_data: Dictionary) -> Array:
 		out.append("saben que disparas: se te echan encima")
 	var skill: String = lore_data.get("habilidad", "")
 	if skill != "" and Abilities.DATA.has(skill):
-		out.append("esperan tu %s (les hace menos)" % Abilities.DATA[skill]["nombre"])
+		out.append("conocen tu %s: se apartan cuando la lanzas" % Abilities.DATA[skill]["nombre"])
 	if lore_data.get("pesado", false):
 		out.append("ven venir tus golpes fuertes y se apartan")
 	if lore_data.get("bebedor", false):
 		out.append("saben que bebes cuando apuras: se te lanzan encima")
 	var element: String = lore_data.get("elemento", "")
 	if element != "":
-		out.append("se protegen de tu %s (les hace menos)" % element)
+		out.append("le temen a tu %s: lo esquivan más" % element)
 	return out
