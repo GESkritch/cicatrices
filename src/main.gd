@@ -3,6 +3,7 @@ extends Node
 
 const Run = preload("res://src/world/run.gd")
 const Portal = preload("res://src/world/portal.gd")
+const Tutorial = preload("res://src/ui/tutorial.gd")
 const Duel = preload("res://src/world/duel.gd")
 const Chronicle = preload("res://src/core/chronicle.gd")
 const EnemyGen = preload("res://src/core/enemy_gen.gd")
@@ -468,7 +469,9 @@ func show_main() -> void:
 	pairs.add_theme_constant_override("v_separation", 5)
 	box.add_child(pairs)
 	for b in [["Los capitanes", show_enemies.bind(show_main)], ["Logros", show_achievements.bind(show_main)],
-			["Historial", show_history.bind(show_main)], ["Cómo jugar", func(): _panel("Cómo jugar", _help_text(), [["Volver", show_main]])],
+			["Historial", show_history.bind(show_main)], ["Cómo jugar", func(): _panel("Cómo jugar", _help_text(), [["Repetir el tutorial en el próximo asalto", func():
+				Settings.put("tutorial_visto", false)
+				show_main()], ["Volver", show_main]])],
 			["Opciones", show_options.bind(show_main)]]:
 		var small := _menu_button(b[0], b[1])
 		small.custom_minimum_size = Vector2(167, 32)
@@ -665,6 +668,8 @@ func _on_world(world: Dictionary) -> void:
 	music.play("asalto")
 	add_child(run)
 	net.run = run
+	if not run is Duel:
+		_teach()
 	_capture()
 
 
@@ -892,7 +897,18 @@ func start(seed_text: String, resume: bool, together := false, pvp := false) -> 
 	if not resume and not pvp:
 		chronicle.log_event("Asaltas %s." % chronicle.data["fortaleza"]["nombre"])
 		run.store()
+	if not pvp:
+		_teach()
 	_capture()
+
+
+## La primera vez, un minitutorial acompaña el asalto.
+func _teach() -> void:
+	if DisplayServer.get_name() == "headless" or Settings.get_value("tutorial_visto"):
+		return
+	var lesson := Tutorial.new()
+	lesson.player = run.player
+	run.add_child(lesson)
 
 
 func _capture() -> void:

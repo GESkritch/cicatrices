@@ -7,7 +7,7 @@ const DIFFICULTY := {"fácil": [0.85, 0.75], "normal": [1.1, 1.15], "difícil": 
 
 static var values := {
 	"musica": true, "vol_musica": 7, "vol_efectos": 8, "sensibilidad": 5,
-	"pantalla_completa": false, "temblor": true, "dificultad": "normal", "calidad": "alta", "fps": "según tu pantalla", "estilo": "sombrío", "pistas_vistas": "", "controles": "",
+	"pantalla_completa": false, "temblor": true, "dificultad": "normal", "calidad": "alta", "fps": "según tu pantalla", "estilo": "sombrío", "pistas_vistas": "", "controles": "", "tutorial_visto": false,
 }
 static var loaded := false
 

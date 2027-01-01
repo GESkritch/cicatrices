@@ -3,6 +3,8 @@
 extends "res://src/actors/enemy.gd"
 
 const Habits = preload("res://src/core/habits.gd")
+const Forms = preload("res://src/actors/boss_forms.gd")
+const MORPH_TIME := 2.2
 
 ## radio/dano en el momento del golpe; todos se evitan esquivando o saliendo de la marca.
 const ATTACKS := {
@@ -48,6 +50,11 @@ var wave: MeshInstance3D
 var wave_hit := {}
 var cross_turn := 0.0
 var marked  # el jugador al que sigue la marca
+var phase := 1
+var morph_t := 0.0  # transformándose: ni pega ni se le puede tocar
+var sig_t := 0.0  # para el ataque propio de su forma
+var sig_turn := 0
+var orbit: Node3D  # lo que gira a su alrededor ya transformado
 var follow_slot := -1  # puesto del jugador al que sigue la marca dibujada (-1: quieta)
 var last_attack := ""
 ## Lo que lee de ti ahora.
@@ -134,6 +141,81 @@ func _remember(part: Dictionary) -> void:
 			total[group][id] = float(total[group].get(id, 0.0)) + part[group][id]
 
 
+func form() -> int:
+	return Forms.index(stage)
+
+
+func untouchable() -> bool:
+	return morph_t > 0.0 or super()
+
+
+func _transform() -> void:
+	phase = 2
+	morph_t = MORPH_TIME
+	sig_t = 1.2
+	wish = Vector3.ZERO
+	var info: Dictionary = Forms.FORMS[form()]
+	base_speed *= float(info["velocidad"])
+	damage_mult *= 1.08
+	# La onda los aparta: tienen un respiro para ver en qué se ha convertido.
+	for p in world.players:
+		var away: Vector3 = p.global_position - global_position
+		away.y = 0
+		if p.is_alive() and away.length() < 7.0:
+			p.knock = away.normalized() * 9.0
+	world.shockwave(global_position, 6.0)
+	world.sound("golpazo")
+	world.hud.banner("%s, %s" % [display_name.to_upper(), str(info["titulo"]).to_upper()], info["color"])
+	world.hud.message(info["aviso"])
+	world.relay("fase", [form()])
+	show_phase(form())
+
+
+## Lo que se ve al transformarse (también en los PC de los invitados).
+func show_phase(shape: int) -> void:
+	if orbit or shape < 0 or shape >= Forms.FORMS.size():
+		return
+	phase = 2
+	var info: Dictionary = Forms.FORMS[shape]
+	var color: Color = info["color"]
+	var grow: Tween = model.create_tween()
+	grow.tween_property(model, "scale", model.scale * float(info["tamano"]), MORPH_TIME * 0.8) \
+		.set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	orbit = Node3D.new()
+	add_child(orbit)
+	var glow := Body.material(color, 2.2)
+	for i in 6:
+		var turn := TAU * i / 6.0
+		var shard := Body.box(orbit, Vector3(0.16, 0.5, 0.16), Vector3(cos(turn) * 1.35, 1.0 + 0.5 * (i % 2), sin(turn) * 1.35), glow)
+		shard.rotation.z = 0.5
+	var light := OmniLight3D.new()
+	light.light_color = color
+	light.light_energy = 2.0
+	light.omni_range = 7.0
+	light.position.y = 1.8
+	orbit.add_child(light)
+	for i in 3:
+		world.sparks(global_position + Vector3(0, 0.5 + i, 0), color, 40, 7.0)
+	play_morph()
+
+
+func play_morph() -> void:
+	model.play("Cheer", 0.8)
+
+
+func _signature(delta: float) -> void:
+	sig_t -= delta
+	if sig_t > 0.0 or state != "libre":
+		return
+	sig_t = 7.0 * Levels.boss_pause(stage, world.players.size())
+	var shape := form()
+	if stage > Forms.FORMS.size() and sig_turn % 2 == 1:
+		shape = Forms.index(stage + 2 + (stage - 1) / Forms.FORMS.size())
+	Forms.signature(self, shape, sig_turn)
+	sig_turn += 1
+	cooldown = maxf(cooldown, 0.9)
+
+
 func _unflinching(amount: float) -> bool:
 	return amount < 60.0 * Levels.hp(stage)
 
@@ -158,11 +240,21 @@ func stun(time: float) -> void:
 
 
 func think(delta: float) -> void:
+	# Mientras se transforma no hace nada, ni siquiera lo que haría su cabeza de soldado.
+	if morph_t > 0.0:
+		morph_t -= delta
+		wish = Vector3.ZERO
+		return
 	if not brain_off and awake and not fleeing and not dueling():
 		_sidestep()
 	super(delta)
 	if brain_off or not awake or fleeing or dueling():
 		return
+	if phase == 1 and state == "libre" and hp <= max_hp * 0.5:
+		_transform()
+		return
+	if phase == 2:
+		_signature(delta)
 	# Contra varios no se toma respiros.
 	cooldown -= delta * 0.25 * (world.players.size() - 1)
 	punish_cd -= delta
@@ -549,6 +641,9 @@ func die(killer) -> void:
 
 
 func _animate(delta: float) -> void:
+	if orbit:
+		orbit.rotation.y += delta * 2.4
+		orbit.visible = state != "muerto"
 	if wave:
 		wave.visible = false
 	# La marca que persigue a alguien se mueve igual en todos los PC.

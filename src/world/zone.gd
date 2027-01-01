@@ -98,7 +98,7 @@ func _light_column(color: Color) -> void:
 	mesh.top_radius = 0.22
 	mesh.bottom_radius = 0.22
 	mesh.height = 4.5
-	var mat := Body.material(color, 3.0)
+	var mat := Body.material(Color(color, 0.4), 0.9)  # visible sin encandilar
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	var column := MeshInstance3D.new()
 	column.mesh = mesh

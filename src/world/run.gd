@@ -1672,6 +1672,9 @@ func on_event(name: String, args: Array) -> void:
 		"cicatriz":
 			if by_id.has(args[0]) and not by_id[args[0]] in players:
 				by_id[args[0]].model._scars([args[1]])
+		"fase":
+			if boss:
+				boss.show_phase(int(args[0]))
 		"portal":
 			_show_portal(args[0])
 		"salida":
