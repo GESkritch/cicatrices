@@ -182,7 +182,7 @@ static func event(name: String, a: Array) -> bool:
 			and a[5] is String and a[5].length() <= 8000
 	match name:
 		"saeta": return a[3] in ["saeta", "flecha", "brasa", "jabalina", "sol", "red", "roca"]
-		"charco": return a[3] in ["", "lento", "veneno", "fuego", "rayo"] and a[4] is int and a[4] in [0, 1]
+		"charco": return a[3] in ["", "lento", "veneno", "fuego", "rayo"] and a[4] is int and a[4] in [-1, 0, 1]
 		"zona": return a[4] in ["", "lento", "veneno", "fuego", "rayo"]
 		"marca": return a[0] != "" and a[0] in SPECIALS
 		"sabe": return a[1] in ["sabe_debilidad", "sabe_fortaleza"]

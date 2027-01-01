@@ -97,6 +97,7 @@ var hero: Dictionary = {}
 var guests: Array = []  # anfitrión: [{"slot", "hero", "perfil"}]
 var level := 1  # nivel de campaña
 var lore: Dictionary = {}  # lo que la fortaleza sabe de tu estilo
+var danger_t := 6.0  # para el peligro de la zona
 var feinted := {}  # en el invitado: a quién le amagan, según el anfitrión
 var habits := Habits.empty()  # lo que has hecho en este asalto
 var damage_factor := 1.0
@@ -242,7 +243,8 @@ func _build() -> void:
 	fortress.theme = Levels.theme(level)["estilo"]
 	fortress.build(map, seed_text, chronicle.data["fortaleza"]["rasgos"])
 	fortress.cover(Levels.theme(level)["suelo"])
-	fortress.furnish(seed_text, Levels.theme(level)["adorno"])
+	var zone_look: Dictionary = Levels.theme(level)
+	fortress.furnish(seed_text, zone_look["adorno"], zone_look["aire"], zone_look["antorcha"])
 	things = Things.new()
 	add_child(things)
 	things.build(map, seed_text, fortress)
@@ -944,6 +946,32 @@ func _note_hurt(attacker, p) -> void:
 	from.y = 0
 	if from.length() < 5.0 and p.forward().dot(from.normalized()) < -0.25:
 		observe(p, "cae_espalda")
+
+
+## El peligro propio de la zona. Solo cae mientras hay pelea, avisa antes y también daña a los enemigos.
+func _zone_danger(delta: float) -> void:
+	var kind: String = Levels.theme(level)["peligro"]
+	if kind == "" or over or won:
+		return
+	danger_t -= delta
+	if danger_t > 0.0:
+		return
+	danger_t = 4.5
+	var hurt: float = (9.0 + 0.7 * minf(level, 30.0))
+	for p in players:
+		if not p.is_alive() or not _closest_foe(p, 14.0):
+			continue
+		var at: Vector3 = p.global_position + Vector3(randf_range(-3.0, 3.0), 0, randf_range(-3.0, 3.0))
+		match kind:
+			"rayos":
+				zone(p.global_position, 1.8, 1.3, hurt, true, "", "rayo")
+				zone(at, 1.8, 1.7, hurt, true, "", "rayo")
+			"fuego":
+				zone(at, 2.4, 1.5, hurt, true, "", "fuego")
+			"escarcha":
+				zone(at, 2.4, 1.4, hurt * 0.6, true, "", "lento")
+			"veneno":
+				patch(at, 1.8, 6.0, hurt * 0.4, "veneno", -1)  # -1: daña a todos
 
 
 ## Hacia dónde rueda respecto del enemigo que tiene delante.
@@ -2428,6 +2456,7 @@ func _physics_process(delta: float) -> void:
 		_enter(cell)
 	if not client:
 		_watch_style(delta)
+		_zone_danger(delta)
 	var spikes: bool = fortress.set_spikes(time)
 	if client:  # los demás se dibujan un pelín atrasados, para tapar los saltos de la red
 		var behind := net_stamp - RENDER_DELAY - render_time

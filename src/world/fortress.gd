@@ -343,24 +343,21 @@ func cover(color: Color) -> void:
 
 
 ## Lo que solo se ve en esa zona: cactus, juncos, hielo... y lo que flota en el aire.
-func furnish(seed_text: String, kind: String) -> void:
-	if kind == "":
-		return
+func furnish(seed_text: String, kind: String, air: String, tint: Color) -> void:
 	var r := SeedUtil.rng(seed_text, "zona")
 	for cell in map["rooms"]:
 		var type: String = map["rooms"][cell]["type"]
-		if type in ["entrada", "trono"]:
-			decor.air(cell, center(cell), kind)
+		decor.air(cell, center(cell), air)
+		if kind == "" or type in ["entrada", "trono"]:
 			continue
 		for i in 6:
 			var far := r.randf_range(6.6, 8.2) * (1.0 if r.randf() < 0.5 else -1.0)
 			var along := r.randf_range(3.4, 7.4) * (1.0 if r.randf() < 0.5 else -1.0)
 			var at: Vector3 = center(cell) + (Vector3(far, 0, along) if r.randf() < 0.5 else Vector3(along, 0, far))
 			if free_at(at, 0.7):
-				var tall: float = decor.prop(at, kind, r)
+				var tall: float = decor.prop(at, kind, r, tint)
 				if tall > 0.0:
 					_solid(at + Vector3(0, tall / 2.0, 0), Vector3(0.6, tall, 0.6))
-		decor.air(cell, center(cell), kind)
 
 
 func light_around(cell: Vector2i) -> void:

@@ -646,7 +646,7 @@ func _cone(at: Vector3, bottom: float, top: float, height: float, mat: Material,
 
 
 ## Un adorno de la zona. Devuelve su alto si estorba el paso (0 si se puede pisar).
-func prop(at: Vector3, kind: String, r: RandomNumberGenerator) -> float:
+func prop(at: Vector3, kind: String, r: RandomNumberGenerator, tint := Color.WHITE) -> float:
 	var size := r.randf_range(0.8, 1.25)
 	match kind:
 		"arena":  # cactus y dunas
@@ -693,6 +693,58 @@ func prop(at: Vector3, kind: String, r: RandomNumberGenerator) -> float:
 			_cone(at, 0.32 * size, 0.12 * size, 2.2 * size, _mat(Color(0.16, 0.12, 0.24)))
 			_cone(at + Vector3(0, 2.25 * size, 0), 0.16, 0.01, 0.35, _mat(Color(0.7, 0.45, 1.0), 2.2))
 			return 2.0
+		"arboles":  # troncos secos
+			var bark := _mat(Color(0.24, 0.17, 0.11))
+			_cone(at, 0.26 * size, 0.12 * size, 2.4 * size, bark)
+			for i in 4:
+				_cone(at + Vector3(0, r.randf_range(1.2, 2.0) * size, 0), 0.08, 0.02, 1.0 * size, bark,
+					Vector3(r.randf_range(-65, 65), 0, r.randf_range(-65, 65)))
+			return 2.0
+		"ruinas":  # columnas rotas y cascotes
+			var stone := _mat(Color(0.55, 0.52, 0.46))
+			var tall := r.randf_range(0.6, 2.2)
+			_cone(at, 0.38, 0.34, tall, stone)
+			_cone(at + Vector3(0.6, 0, 0.3), 0.22, 0.14, 0.24, stone, Vector3(0, 0, 14))
+			return tall
+		"tumbas":  # lápidas torcidas
+			var slab := _mat(Color(0.36, 0.38, 0.4))
+			Body.box(f, Vector3(0.62, 0.9 * size, 0.16), at + Vector3(0, 0.45 * size, 0), slab, Vector3(0, r.randf_range(-20, 20), r.randf_range(-9, 9)))
+			Body.box(f, Vector3(0.7, 0.14, 1.0), at + Vector3(0, 0.07, 0.4), _mat(Color(0.22, 0.2, 0.18)))
+			return 0.9
+		"cristales":  # racimos del color de la zona
+			var gem := _mat(Color(tint.r, tint.g, tint.b, 0.9), 1.4)
+			for i in 5:
+				var off := Vector3(r.randf_range(-0.4, 0.4), 0, r.randf_range(-0.4, 0.4))
+				_cone(at + off, 0.17 * size, 0.01, r.randf_range(0.4, 1.4), gem, Vector3(r.randf_range(-32, 32), 0, r.randf_range(-32, 32)))
+			return 1.0
+		"hongos":  # setas grandes y pequeñas
+			for i in 3:
+				var off := Vector3(r.randf_range(-0.45, 0.45), 0, r.randf_range(-0.45, 0.45)) * float(i)
+				var high: float = (1.3 - i * 0.38) * size
+				_cone(at + off, 0.12, 0.09, high, _mat(Color(0.8, 0.76, 0.66)))
+				_cone(at + off + Vector3(0, high - 0.05, 0), 0.52 - i * 0.12, 0.04, 0.34, _mat(Color(tint.r, tint.g, tint.b), 1.1))
+			return 1.4
+		"flores":  # matas en flor
+			for i in 8:
+				var off := Vector3(r.randf_range(-0.8, 0.8), 0, r.randf_range(-0.8, 0.8))
+				var high := r.randf_range(0.2, 0.55)
+				_cone(at + off, 0.03, 0.02, high, _mat(Color(0.2, 0.42, 0.18)))
+				_cone(at + off + Vector3(0, high, 0), 0.04, 0.17, 0.12, _mat(Color(0.86, 0.1, 0.2) if i % 3 else Color(0.95, 0.8, 0.85), 0.5))
+		"cajas":  # cajas y barriles
+			var wood := _mat(Color(0.46, 0.29, 0.13))
+			if r.randf() < 0.5:
+				Body.box(f, Vector3.ONE * 0.62, at + Vector3(0, 0.31, 0), wood, Vector3(0, r.randf_range(0, 45), 0))
+				Body.box(f, Vector3.ONE * 0.42, at + Vector3(0, 0.83, 0), wood, Vector3(0, r.randf_range(0, 45), 0))
+				return 1.0
+			_cone(at, 0.34, 0.3, 0.9, wood)
+			_cone(at + Vector3(0, 0.62, 0), 0.35, 0.35, 0.07, _mat(Color(0.18, 0.18, 0.2)))
+			return 0.9
+		"raices":  # raíces que salen del suelo
+			var root := _mat(Color(0.3, 0.2, 0.09))
+			for i in 7:
+				var off := Vector3(r.randf_range(-0.55, 0.55), 0, r.randf_range(-0.55, 0.55))
+				_cone(at + off, 0.14 * size, 0.02, r.randf_range(0.5, 1.5), root, Vector3(r.randf_range(-48, 48), 0, r.randf_range(-48, 48)))
+			return 0.9
 	return 0.0
 
 
@@ -711,5 +763,13 @@ func air(cell: Vector2i, c: Vector3, kind: String) -> void:
 		"brasas", "ceniza":
 			var spark := Color(1.0, 0.45, 0.08) if kind == "brasas" else Color(0.72, 0.6, 0.95, 0.8)
 			_ambient_particles(cell, c + Vector3(0, 0.4, 0), spark, 40, wide, Vector3.UP, 25.0, 0.3, 1.0, Vector3(0, 0.2, 0), 4.0, Vector3(0.05, 0.05, 0.05))
+		"hojas":
+			_ambient_particles(cell, c + Vector3(0, 4.0, 0), Color(0.75, 0.52, 0.14), 34, wide, Vector3(0.6, -1, 0), 30.0, 0.4, 1.1, Vector3(0.2, -0.3, 0), 4.5, Vector3(0.14, 0.02, 0.09))
+		"petalos":
+			_ambient_particles(cell, c + Vector3(0, 4.0, 0), Color(1.0, 0.55, 0.68), 45, wide, Vector3(0.4, -1, 0.2), 35.0, 0.3, 0.9, Vector3(0, -0.25, 0), 5.0, Vector3(0.09, 0.015, 0.07))
+		"luciernagas":
+			_ambient_particles(cell, c + Vector3(0, 1.4, 0), Color(0.95, 1.0, 0.45), 22, wide, Vector3.UP, 180.0, 0.2, 0.6, Vector3.ZERO, 4.0, Vector3(0.07, 0.07, 0.07))
+		"polvo":
+			_ambient_particles(cell, c + Vector3(0, 1.6, 0), Color(0.75, 0.68, 0.55, 0.55), 40, wide, Vector3(1, 0, 0), 90.0, 0.05, 0.25, Vector3.ZERO, 5.0, Vector3(0.05, 0.05, 0.05))
 		"huesos":
 			_ambient_particles(cell, c + Vector3(0, 1.0, 0), Color(0.4, 1.0, 0.65, 0.5), 18, wide, Vector3.UP, 60.0, 0.1, 0.3, Vector3.ZERO, 4.0, Vector3(0.12, 0.12, 0.12))
