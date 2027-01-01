@@ -55,6 +55,7 @@ var sight := 11.0
 var cooldown := 1.0
 var seen_cast := ""
 var health: Node3D
+var tags: Array = []  # nombre y anillos: sobran en un cadáver
 var seen_swing := -1
 var block_hold := 0.0
 var strafe := 1.0
@@ -219,6 +220,7 @@ func dress() -> void:
 		ring.material_override = Body.material(Foes.AFFIXES[id]["color"], 2.0)
 		ring.position.y = 0.08
 		add_child(ring)
+		tags.append(ring)
 		ring_radius += 0.2
 	var label := Label3D.new()
 	var named: bool = data["capitan"] or data.get("es_comandante", false)
@@ -235,6 +237,7 @@ func dress() -> void:
 	var height: float = LABEL_HEIGHT.get(job, 2.7)
 	label.position.y = 3.2 if data.get("es_comandante", false) else (height + (0.4 if affix("gigante") else 0.0))
 	add_child(label)
+	tags.append(label)
 	if not data.get("es_comandante", false) and kind() != "sello":
 		health = HealthBar.new()
 		health.position.y = label.position.y - 0.32
@@ -621,6 +624,13 @@ func _animate(delta: float) -> void:
 	super(delta)
 	_show_effects()
 	_show_health()
+	_show_tags(state != "muerto")
+
+
+func _show_tags(alive: bool) -> void:
+	for tag in tags:
+		if is_instance_valid(tag):  # el sello quita su nombre
+			tag.visible = alive
 
 
 ## La vida sobre cada enemigo cercano (el comandante ya tiene su barra grande).
@@ -708,6 +718,11 @@ func die(killer) -> void:
 	if warning_mark:
 		warning_mark.visible = false
 	super(killer)
+	# Muerto ya no se anima: lo que lleva encima hay que esconderlo aquí.
+	_show_tags(false)
+	for extra in [health, bubble, wound_mark]:
+		if extra:
+			extra.visible = false
 
 
 # --- huida y combate básico ---
