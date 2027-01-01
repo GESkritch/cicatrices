@@ -1538,9 +1538,15 @@ func snapshot() -> Dictionary:
 	return {"f": states, "j": extra, "t": time}
 
 
+const RENDER_DELAY := 0.1
+var net_stamp := 0.0
+var render_time := 0.0
+
+
 func apply_snapshot(state: Dictionary) -> void:
 	if not (state.get("f") is Dictionary and state.get("j") is Dictionary and Check.number(state.get("t"))):
 		return
+	net_stamp = float(state["t"])
 	var by_id := {}
 	for f in fighters:
 		by_id[f.net_id] = f
@@ -2006,6 +2012,9 @@ func _physics_process(delta: float) -> void:
 	if cell != room and map["rooms"].has(cell):
 		_enter(cell)
 	var spikes: bool = fortress.set_spikes(time)
+	if client:  # los demás se dibujan un pelín atrasados, para tapar los saltos de la red
+		var behind := net_stamp - RENDER_DELAY - render_time
+		render_time += delta + (behind if absf(behind) > 0.5 else behind * 0.05)
 	_cull(delta)
 	if client or over:
 		return

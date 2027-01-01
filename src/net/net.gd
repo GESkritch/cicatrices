@@ -71,7 +71,6 @@ var _ping_stamps := {}
 var _event_queue: Array = []
 var _state_cache := {}
 var _state_repeat := {}
-var _full_snapshot_t := 0.0
 var _network_hooks := false
 
 
@@ -352,7 +351,6 @@ func begin_run() -> Array:
 	_event_queue.clear()
 	_state_cache.clear()
 	_state_repeat.clear()
-	_full_snapshot_t = 0.0
 	for id in _slot_to_id.values():
 		if _peer_present(id):
 			_run_state.rpc_id(id, true)
@@ -563,16 +561,17 @@ func _send_snapshot() -> void:
 		all_j = converted
 	if not all_j is Dictionary:
 		return
-	var now := Time.get_ticks_msec() / 1000.0
-	var full := now - _full_snapshot_t >= 1.0
-	if full:
-		_full_snapshot_t = now
+	# Lo que no cambia se repasa por turnos (todo cada ~1,5 s), sin mandarlo de golpe.
+	var turn := Engine.get_physics_frames() / 2
+	var index := 0
 	var changed: Dictionary = {}
 	for fighter_id in all_f:
 		if not fighter_id is String:
 			continue
 		var fighter_state = all_f[fighter_id]
 		var encoded := var_to_bytes(_change_key(fighter_state))
+		index += 1
+		var full := index % 45 == turn % 45
 		if fighter_id.begins_with("p") or full or not _state_cache.has(fighter_id) or _state_cache[fighter_id] != encoded:
 			_state_repeat[fighter_id] = 3
 			_state_cache[fighter_id] = encoded
@@ -583,8 +582,6 @@ func _send_snapshot() -> void:
 		if not all_f.has(fighter_id):
 			_state_cache.erase(fighter_id)
 			_state_repeat.erase(fighter_id)
-	if full:
-		changed = all_f.duplicate(true)
 	var wire_fighters := {}
 	for fighter_id in changed:
 		var fighter_state = changed[fighter_id]
@@ -593,13 +590,19 @@ func _send_snapshot() -> void:
 			fighter_state.append("")
 			fighter_state.append(0)
 		wire_fighters[fighter_id] = fighter_state
-	var packet := Codec.encode({"t": float(state["t"]), "f": wire_fighters, "j": all_j})
-	if packet.is_empty():
-		return
-	for player_slot in _participants.keys():
-		var id: int = _slot_to_id.get(player_slot, 0)
-		if id and _peer_present(id):
-			_snapshot.rpc_id(id, packet)
+	# En trozos chicos: un paquete grande se parte, y si se pierde un pedazo se pierde entero.
+	var ids: Array = wire_fighters.keys()
+	for start in range(0, maxi(ids.size(), 1), 16):
+		var chunk := {}
+		for fighter_id in ids.slice(start, start + 16):
+			chunk[fighter_id] = wire_fighters[fighter_id]
+		var packet := Codec.encode({"t": float(state["t"]), "f": chunk, "j": all_j if start == 0 else {}})
+		if packet.is_empty():
+			return
+		for player_slot in _participants.keys():
+			var id: int = _slot_to_id.get(player_slot, 0)
+			if id and _peer_present(id):
+				_snapshot.rpc_id(id, packet)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -805,6 +808,7 @@ func _be_patient(id: int) -> void:
 	var other := enet.get_peer(id)
 	if other:
 		other.set_timeout(32, 30000, 60000)
+		other.throttle_configure(5000, 32, 0)  # no tirar paquetes porque el ping oscile
 
 
 func _on_peer_left(id: int) -> void:

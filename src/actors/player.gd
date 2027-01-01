@@ -520,6 +520,10 @@ func _show_element() -> void:
 
 
 ## En el PC del invitado su propio personaje responde al instante y luego se corrige con lo que dice el anfitrión.
+func _interpolates() -> bool:
+	return not local and super()
+
+
 func _puppet_step(delta: float) -> void:
 	if not local or state != "libre":
 		history.clear()

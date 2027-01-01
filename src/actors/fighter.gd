@@ -56,6 +56,7 @@ var dodge_dir := Vector3.ZERO
 var regen_delay := 0.0
 var knock := Vector3.ZERO
 var flash_t := 0.0
+var samples: Array = []  # invitado: [hora del anfitrión, posición, giro]
 var fx_done := false  # la estela del golpe actual ya se dibujó
 var react_t := 0.0  # reacción breve al bloquear o desviar
 var react_anim := ""
@@ -710,6 +711,14 @@ func net_state() -> Array:
 func net_apply(a: Array) -> void:
 	net_pos = a[0]
 	net_rot = a[1]
+	var stamp = world.get("net_stamp") if world else null
+	if stamp != null:
+		if not samples.is_empty() and stamp - samples[-1][0] > 0.2:  # estaba quieto: no arrastrarlo
+			samples.append([stamp - 0.05, samples[-1][1], samples[-1][2]])
+		if samples.is_empty() or stamp > samples[-1][0]:
+			samples.append([stamp, a[0], a[1]])
+		if samples.size() > 12:
+			samples.pop_front()
 	var next: String = a[2]
 	if next == "muerto" and state != "muerto":
 		die(null)
@@ -740,14 +749,34 @@ func net_apply(a: Array) -> void:
 	apply_flags(int(a[17]))
 
 
+func _interpolates() -> bool:
+	return world != null and world.get("render_time") != null
+
+
 func _puppet_step(delta: float) -> void:
 	var before := global_position
-	if global_position.distance_to(net_pos) > 4.0:
-		global_position = net_pos
-		before = net_pos
+	var goal := net_pos
+	var turn := net_rot
+	var smooth := 18.0
+	if _interpolates() and not samples.is_empty():
+		var now: float = world.render_time
+		while samples.size() > 2 and samples[1][0] <= now:
+			samples.pop_front()
+		goal = samples[0][1]
+		turn = samples[0][2]
+		if samples.size() > 1:
+			var k := clampf((now - samples[0][0]) / maxf(samples[1][0] - samples[0][0], 0.001), 0.0, 1.0)
+			goal = samples[0][1].lerp(samples[1][1], k)
+			turn = lerp_angle(samples[0][2], samples[1][2], k)
+		smooth = 30.0
+	elif not _interpolates():
+		smooth = 10.0  # mi propio personaje al atacar o esquivar: sin tirón hacia atrás
+	if global_position.distance_to(goal) > 4.0:
+		global_position = goal
+		before = goal
 	else:
-		global_position = global_position.lerp(net_pos, minf(1.0, delta * 18.0))
-	rotation.y = lerp_angle(rotation.y, net_rot, minf(1.0, delta * 18.0))
+		global_position = global_position.lerp(goal, minf(1.0, delta * smooth))
+	rotation.y = lerp_angle(rotation.y, turn, minf(1.0, delta * smooth))
 	motion = (global_position - before) / delta
 	if state == "muerto":
 		return
