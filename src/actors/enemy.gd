@@ -371,7 +371,7 @@ func chill(strength: float) -> bool:
 
 
 func element_immune(element: String) -> bool:
-	if IMMUNE_TO.get(kind(), "") == element:
+	if IMMUNE_TO.get(kind(), "") == element or Levels.theme(stage)["resiste"] == element:
 		return true
 	return data.get("afijos", []).any(func(id): return AFFIX_IMMUNE.get(id, "") == element)
 
@@ -380,8 +380,8 @@ func element_immune(element: String) -> bool:
 func element_mult(element: String) -> float:
 	var out := 1.0
 	if element_immune(element):
-		out = 0.85
-	elif WEAK_TO.get(kind(), "") == element or (affix("acorazado") and element == "rayo"):
+		out = 0.7 if Levels.theme(stage)["resiste"] == element else 0.85
+	elif Levels.theme(stage)["teme"] == element or WEAK_TO.get(kind(), "") == element or (affix("acorazado") and element == "rayo"):
 		out = 1.25
 	return out
 
@@ -778,6 +778,9 @@ func _react(t, dist: float) -> void:
 			dodge += float(lesson[1]) * float(known["k"])
 	if known.get("elemento", "") != "" and known.get("elemento", "") == str(t.get("base_element")):
 		dodge += 0.2 * float(known["k"])  # no quieren que tu elemento los toque
+	var guard := _guard_against(t)
+	dodge += float(guard[0]) * 0.75
+	block += float(guard[1]) * 0.75
 	var style := _style_of(t)
 	if style["combo"] == "entero" and t.combo_step >= 1:
 		dodge += 0.35 * float(style["k"])  # esperan a que cierres el combo y se apartan
@@ -797,13 +800,53 @@ func _react(t, dist: float) -> void:
 func _style_of(t) -> Dictionary:
 	if t and t.team == 0 and world and world.has_method("style_of"):
 		return world.style_of(t)
-	return {"lado": "", "combo": "", "rango": "", "debil_rodando": false, "debil_cansado": false, "debil_espalda": false, "k": 0.0}
+	return {"lado": "", "combo": "", "rango": "", "debil_rodando": false, "debil_cansado": false, "debil_espalda": false, "arma": "", "habilidad": "", "k": 0.0}
+
+
+## Si ya conocen el arma que lleva en la mano (por la crónica o por lo visto en este asalto).
+func knows_weapon(t) -> bool:
+	var held = t.get("weapon_id")
+	return held != null and (lore().get("arma", "") == held or _style_of(t).get("arma", "") == held)
+
+
+## Contra lo que tiene de especial cada arma: [cuánto más esquivan, cuánto más se cubren].
+func _guard_against(t) -> Array:
+	if t.team != 0 or not t.get("abilities") or not knows_weapon(t):
+		return [0.0, 0.0]
+	var big: bool = not t.move.is_empty()
+	match str(t.weapon_id):
+		"espada", "estoque":
+			if t.riposte_t > 0.0:
+				return [0.5, 0.0]  # acabas de parar: se apartan antes del contragolpe
+		"dagas":
+			if t.frenzy >= 4:
+				return [0.3, 0.2]  # cortan tu racha
+		"sable":
+			if t.step_t > 0.0:
+				return [0.0, 0.4]
+		"martillo":
+			if int(get_meta("mareo", 0)) >= 1:
+				return [0.4, 0.0]  # no se dejan marear
+		"hacha":
+			if hp < max_hp * 0.45:
+				return [0.35, 0.0]
+		"mandoble", "alabarda":
+			if big or t.combo_step >= int(t.weapon["combo"]) - 1:
+				return [0.35, 0.0]
+		"lanza", "ballesta", "baculo":
+			return [0.25, 0.0]  # no se quedan en línea
+		"guadana", "mayal":
+			return [0.25, 0.0]
+		"guanteletes":
+			if t.combo_step >= 2:
+				return [0.3, 0.2]
+	return [0.0, 0.0]
 
 
 ## La forma de pelear contra tu arma de siempre: [qué cambian, cuánto], o vacío.
 func _counter(t) -> Array:
 	var held = t.get("weapon_id")
-	if held == null or lore().get("arma", "") != held:
+	if held == null or not knows_weapon(t):
 		return []
 	return Chronicle.WOUND_LESSONS.get(held, [])
 
@@ -815,9 +858,10 @@ func _read_skill(t, dist: float) -> void:
 		return
 	seen_cast = casting  # decide una sola vez por cada uso
 	var known := lore()
-	if casting == "" or casting != known.get("habilidad", "") or dist > 12.0 or state != "libre":
+	var liked: String = _style_of(t).get("habilidad", "")
+	if casting == "" or (casting != known.get("habilidad", "") and casting != liked) or dist > 12.0 or state != "libre":
 		return
-	if rng.randf() < 0.7 * float(known["k"]):
+	if rng.randf() < 0.7 * maxf(float(known["k"]), 0.75 if casting == liked else 0.0):
 		try_dodge(global_transform.basis.x * (1.0 if rng.randf() < 0.5 else -1.0))
 
 

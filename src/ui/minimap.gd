@@ -29,7 +29,8 @@ func _draw() -> void:
 	var known := visited.duplicate()
 	for c in visited:
 		for d in map["rooms"][c]["doors"]:
-			if not known.has(c + d):
+			var ahead: Vector2i = c + d - current
+			if not known.has(c + d) and absi(ahead.x) + absi(ahead.y) <= 2:
 				known[c + d] = false
 	var mid := size / 2
 	for c in known:
@@ -37,7 +38,8 @@ func _draw() -> void:
 		if absf(p.x - mid.x) > mid.x - 10 or absf(p.y - mid.y) > mid.y - 10:
 			continue
 		var col := Color(0.7, 0.7, 0.75) if visited.has(c) else Color(0.35, 0.35, 0.4)
-		if c == map["boss"]:
+		# La del jefe solo se reconoce cuando la tienes al lado.
+		if c == map["boss"] and (visited.has(c) or absi(c.x - current.x) + absi(c.y - current.y) <= 1):
 			col = Color(0.8, 0.15, 0.15)
 		if c == current:
 			col = Color(0.3, 0.6, 1.0)

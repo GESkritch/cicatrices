@@ -25,6 +25,7 @@ const Settings = preload("res://src/core/settings.gd")
 const Levels = preload("res://src/core/levels.gd")
 const Foes = preload("res://src/core/foes.gd")
 const Habits = preload("res://src/core/habits.gd")
+const SIGHT := 54.0  # hasta dónde se ve: dos salas por delante
 const Perf = preload("res://src/core/perf.gd")
 const Profile = preload("res://src/core/profile.gd")
 const Check = preload("res://src/net/check.gd")
@@ -238,8 +239,10 @@ func _build() -> void:
 	fortress.banner = {"carmesí": "banner_red", "esmeralda": "banner_green", "turquesa": "banner_blue", "violeta": "banner_blue",
 		"ocre": "banner_yellow", "óxido": "banner_brown", "hueso": "banner_white", "ceniza": "banner_white"}[chronicle.data["fortaleza"]["color"]]
 	fortress.torch_color = Levels.theme(level)["antorcha"]
-	fortress.theme = clampi((level - 1) / 3, 0, 3)
+	fortress.theme = Levels.theme(level)["estilo"]
 	fortress.build(map, seed_text, chronicle.data["fortaleza"]["rasgos"])
+	fortress.cover(Levels.theme(level)["suelo"])
+	fortress.furnish(seed_text, Levels.theme(level)["adorno"])
 	things = Things.new()
 	add_child(things)
 	things.build(map, seed_text, fortress)
@@ -276,6 +279,10 @@ func _welcome() -> void:
 	var news: Array = Levels.news(level)
 	for i in mini(ceili(news.size() / 3.0), 3):
 		hud.message_local(" · ".join(news.slice(i * 3, i * 3 + 3)))
+	if theme["teme"] != "":
+		hud.message_local("Aquí resisten el %s y temen el %s: busca su brasero." % [theme["resiste"], theme["teme"]])
+	if theme["aviso"] != "":
+		hud.message_local(theme["aviso"])
 	var known: Array = Habits.describe(lore)
 	if not known.is_empty():
 		hud.message_local("Ya te conocen: %s." % "; ".join(known))
@@ -297,6 +304,8 @@ func _add_player(look: Dictionary, slot: int, is_local: bool, loadout: Dictionar
 	p.net_id = "p%d" % slot
 	_add(p, Fortress.center(map["start"]) + Vector3([0.0, 2.0, -2.0, 4.0][slot % 4], 0, 4))
 	Profile.apply(p, loadout)
+	p.st_regen *= float(Levels.theme(level)["aliento"])
+	p.base_speed *= float(Levels.theme(level)["paso"])
 	if "sequia" in pacts:
 		p.abilities.max_flasks = maxi(p.abilities.max_flasks - 1, 0)
 		p.abilities.flasks = p.abilities.max_flasks
@@ -478,7 +487,11 @@ func _environment() -> void:
 	e.glow_intensity = 0.6
 	e.fog_enabled = true
 	e.fog_light_color = theme["niebla"]
-	e.fog_density = 0.016 if grim else 0.008
+	# Niebla por distancia: la sala de al lado se ve bien, la segunda apenas y más allá nada.
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_depth_begin = 22.0 if grim else 28.0
+	e.fog_depth_end = SIGHT
+	e.fog_density = 1.0
 	env.environment = e
 	add_child(env)
 	var moon := DirectionalLight3D.new()
@@ -518,6 +531,7 @@ func _spawn(data: Dictionary, cell: Vector2i, offset: Vector3, as_boss := false)
 	foe.max_hp *= hp_factor
 	foe.hp = foe.max_hp
 	foe.damage_mult *= damage_factor
+	foe.base_speed *= float(Levels.theme(level)["paso"])
 	if "prisa" in pacts:
 		foe.base_speed *= 1.12
 		foe.attack_speed *= 1.12
@@ -535,6 +549,10 @@ func _spawn(data: Dictionary, cell: Vector2i, offset: Vector3, as_boss := false)
 func _soldier(id: String, r: RandomNumberGenerator, job := "") -> Dictionary:
 	var data := EnemyGen.make(seed_text, id, false, 0)
 	var kind: String = job if job != "" else Foes.pick(r, level)
+	if job == "" and r.randf() < 0.35:  # cada zona tiene lo suyo
+		var local: Array = Levels.theme(level)["fauna"].filter(func(id): return Foes.DATA.has(id) and Foes.DATA[id]["nivel"] <= level)
+		if not local.is_empty():
+			kind = local[r.randi_range(0, local.size() - 1)]
 	data["tipo"] = kind
 	if Foes.DATA[kind]["cuerpo"] != "":
 		data["cuerpo"] = Foes.DATA[kind]["cuerpo"]
@@ -879,6 +897,11 @@ func note(p, kind: String, key := "") -> void:
 	if client or not p in players:
 		return
 	Habits.note(habits, kind, key)
+	if kind in ["arma", "habilidad"]:
+		if not personal.has(p.net_id):
+			personal[p.net_id] = Habits.empty()
+		Habits.note(personal[p.net_id], kind, key)
+		_notice_favorite(p, kind)
 	if sealed and boss and is_instance_valid(boss):
 		Habits.note(boss.seen, kind, key)
 
@@ -943,6 +966,25 @@ func _closest_foe(p, reach: float):
 	return best
 
 
+## El arma y la habilidad que más repite alguien, en cuanto se nota.
+func favorites(p) -> Dictionary:
+	var seen: Dictionary = personal.get(p.net_id, {})
+	if seen.is_empty():
+		return {"arma": "", "habilidad": ""}
+	return {"arma": Habits.favorite(seen["armas"], 0.6, 12.0), "habilidad": Habits.favorite(seen["habilidades"], 0.45, 5.0)}
+
+
+func _notice_favorite(p, kind: String) -> void:
+	var found: String = favorites(p)[kind]
+	var mark := "%s %s %s" % [p.net_id, kind, found]
+	if found == "" or noticed.has(mark):
+		return
+	noticed[mark] = true
+	var data: Dictionary = Weapons.DATA if kind == "arma" else Abilities.DATA
+	if data.has(found):
+		tell(p, "Los enemigos lo notan: ya saben defenderse de tu %s." % str(data[found]["nombre"]).to_lower())
+
+
 func observe(p, kind: String) -> void:
 	if not personal.has(p.net_id):
 		personal[p.net_id] = Habits.empty()
@@ -983,6 +1025,11 @@ func style_of(p) -> Dictionary:
 	if feinted.has(p.net_id):
 		out["debil_rodando"] = true
 		k = maxf(k, 0.75)
+	var liked := favorites(p)
+	for key in liked:
+		out[key] = liked[key] if liked[key] != "" or p != player else str(lore.get(key, ""))
+		if out[key] != "":
+			k = maxf(k, 0.75)
 	out["k"] = k
 	return out
 

@@ -70,7 +70,7 @@ static func merge(known: Dictionary, seen: Dictionary) -> Dictionary:
 	return out
 
 
-static func _favorite(counts: Dictionary, share: float, least: float) -> String:
+static func favorite(counts: Dictionary, share: float, least: float) -> String:
 	var total := 0.0
 	var best := ""
 	for id in counts:
@@ -88,7 +88,7 @@ static func style(habits: Dictionary) -> Dictionary:
 		rolls[side] = h["rueda_" + side]
 	var combos := {"entero": h["combo_entero"], "corto": h["combo_corto"]}
 	var range_kept := {"lejos": h["lejos"], "cerca": h["cerca"]}
-	return {"lado": _favorite(rolls, 0.45, 6.0), "combo": _favorite(combos, 0.65, 8.0), "rango": _favorite(range_kept, 0.65, 16.0)}
+	return {"lado": favorite(rolls, 0.45, 6.0), "combo": favorite(combos, 0.65, 8.0), "rango": favorite(range_kept, 0.65, 16.0)}
 
 
 ## Tus puntos débiles: en qué situación te dan una y otra vez.
@@ -130,15 +130,15 @@ static func traits(habits: Dictionary) -> Dictionary:
 		if id in ["saeta", "meteoro"]:
 			shots += h["habilidades"][id]
 	return {
-		"habilidad": _favorite(h["habilidades"], 0.45, 8.0),
+		"habilidad": favorite(h["habilidades"], 0.45, 8.0),
 		"pesado": h["fuerte"] >= 8.0 and h["fuerte"] >= h["golpe"] * 0.3,
 		"bebedor": h["frasco"] >= 3.0,
-		"arma": _favorite(h["armas"], 0.6, 20.0),
+		"arma": favorite(h["armas"], 0.6, 20.0),
 		"esquivador": h["esquiva"] >= 14.0 and h["esquiva"] >= defense * 0.65,
 		"muralla": h["bloqueo"] >= 10.0 and h["bloqueo"] >= defense * 0.45,
 		"desviador": h["desvio"] >= 7.0,
 		"tirador": shots >= 6.0 and shots >= skills * 0.35,
-		"elemento": _favorite(h["elementos"], 0.55, 14.0),
+		"elemento": favorite(h["elementos"], 0.55, 14.0),
 	}
 
 

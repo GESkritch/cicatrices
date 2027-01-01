@@ -38,6 +38,10 @@ func _initialize() -> void:
 			_check(Boons.fits(id, ["onda", "saeta", "manto", "meteoro"]), "mejora de habilidad no equipada: " + id)
 			_check(id not in ["remate_fuego", "carga_doble", "grito_vital", "hab_rayo_poder"], "se coló " + id)
 	var Habits = load("res://src/core/habits.gd")
+	var tools: Dictionary = Habits.empty()
+	for i in 20:
+		Habits.note(tools, "arma", "dagas")
+	_check(Habits.favorite(tools["armas"], 0.6, 12.0) == "dagas", "no reconoce tu arma de siempre")
 	var vistas: Dictionary = Habits.empty()
 	for i in 10:
 		Habits.note(vistas, "rueda_izq")

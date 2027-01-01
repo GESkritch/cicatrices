@@ -17,6 +17,7 @@ var banner_color := Color(0.6, 0.1, 0.1)
 var spikes := {}  # celda -> [posiciones]
 var spike_nodes: Array = []
 var banner := "banner_red"
+var decor  # adornos de las salas
 var lights := {}  # celda -> [luces], solo se encienden cerca del jugador
 var effects := {}  # celda -> [fuegos y motas], igual que las luces
 var torch_color := Color(1.0, 0.6, 0.25)
@@ -37,7 +38,7 @@ static func cell_of(pos: Vector3) -> Vector2i:
 
 func build(map_data: Dictionary, seed_text: String, traits: Array = []) -> void:
 	map = map_data
-	var decor = Decor.new()
+	decor = Decor.new()
 	decor.f = self
 	decor.theme = theme
 	decor.outside(map)
@@ -319,6 +320,47 @@ func _torch(cell: Vector2i, pos: Vector3, yaw: float) -> void:
 	if not lights.has(cell):
 		lights[cell] = []
 	lights[cell].append(light)
+
+
+## El suelo de la zona: arena, agua, nieve... una capa fina sobre las losas.
+func cover(color: Color) -> void:
+	if color.a <= 0.0:
+		return
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.12 if color.b > color.r else 0.95  # el agua y el hielo brillan
+	mat.render_priority = -1
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(SIZE - 0.7, SIZE - 0.7)
+	plane.material = mat
+	for cell in map["rooms"]:
+		var floor_layer := MeshInstance3D.new()
+		floor_layer.mesh = plane
+		floor_layer.position = center(cell) + Vector3(0, 0.062, 0)
+		floor_layer.visibility_range_end = FAR + SIZE * 0.35
+		add_child(floor_layer)
+
+
+## Lo que solo se ve en esa zona: cactus, juncos, hielo... y lo que flota en el aire.
+func furnish(seed_text: String, kind: String) -> void:
+	if kind == "":
+		return
+	var r := SeedUtil.rng(seed_text, "zona")
+	for cell in map["rooms"]:
+		var type: String = map["rooms"][cell]["type"]
+		if type in ["entrada", "trono"]:
+			decor.air(cell, center(cell), kind)
+			continue
+		for i in 6:
+			var far := r.randf_range(6.6, 8.2) * (1.0 if r.randf() < 0.5 else -1.0)
+			var along := r.randf_range(3.4, 7.4) * (1.0 if r.randf() < 0.5 else -1.0)
+			var at: Vector3 = center(cell) + (Vector3(far, 0, along) if r.randf() < 0.5 else Vector3(along, 0, far))
+			if free_at(at, 0.7):
+				var tall: float = decor.prop(at, kind, r)
+				if tall > 0.0:
+					_solid(at + Vector3(0, tall / 2.0, 0), Vector3(0.6, tall, 0.6))
+		decor.air(cell, center(cell), kind)
 
 
 func light_around(cell: Vector2i) -> void:

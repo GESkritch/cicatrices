@@ -330,6 +330,7 @@ func _build_center() -> void:
 
 	banner_label = _label(Control.PRESET_CENTER, Rect2(-640, -155, 1280, 100), 58, HORIZONTAL_ALIGNMENT_CENTER)
 	banner_label.add_theme_font_override("font", Style.serif())
+	banner_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART  # los consejos largos, en dos líneas
 	banner_label.add_theme_constant_override("outline_size", 14)
 	banner_label.modulate.a = 0.0
 
@@ -701,6 +702,7 @@ func banner(text: String, color: Color) -> void:
 
 func banner_local(text: String, color: Color) -> void:
 	banner_label.text = text
+	banner_label.add_theme_font_size_override("font_size", 58 if text.length() < 34 else 32)
 	banner_label.add_theme_color_override("font_color", color)
 	banner_t = 3.4
 	create_tween().tween_property(banner_label, "modulate:a", 1.0, 0.6)

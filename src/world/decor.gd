@@ -626,3 +626,90 @@ func outside(map: Dictionary) -> void:
 			Body.box(tower, size, Vector3.ZERO, rock)
 			if r.randf() < 0.25 and d.y != 1:
 				Body.box(tower, Vector3(0.3, 0.55, 0.05), Vector3(0, height * 0.12, size.z / 2.0 + 0.03), _mat(_fire_color(), 1.8))
+
+
+# --- lo propio de cada zona ---
+
+func _cone(at: Vector3, bottom: float, top: float, height: float, mat: Material, tilt := Vector3.ZERO) -> void:
+	var mesh := CylinderMesh.new()
+	mesh.bottom_radius = bottom
+	mesh.top_radius = top
+	mesh.height = height
+	mesh.radial_segments = 7
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = mat
+	node.position = at + Vector3(0, height / 2.0, 0)
+	node.rotation_degrees = tilt
+	node.visibility_range_end = 50.0
+	f.add_child(node)
+
+
+## Un adorno de la zona. Devuelve su alto si estorba el paso (0 si se puede pisar).
+func prop(at: Vector3, kind: String, r: RandomNumberGenerator) -> float:
+	var size := r.randf_range(0.8, 1.25)
+	match kind:
+		"arena":  # cactus y dunas
+			if r.randf() < 0.55:
+				var green := _mat(Color(0.2, 0.46, 0.22))
+				_cone(at, 0.24 * size, 0.2 * size, 1.9 * size, green)
+				for s in [-1.0, 1.0]:
+					Body.box(f, Vector3(0.4, 0.14, 0.14), at + Vector3(s * 0.32, 0.85 * size + s * 0.15, 0), green)
+					_cone(at + Vector3(s * 0.48, 0.85 * size + s * 0.15, 0), 0.1, 0.08, 0.55 * size, green)
+				return 1.6
+			_cone(at, 1.1 * size, 0.1, 0.34 * size, _mat(Color(0.82, 0.64, 0.32)))
+		"juncos":  # juncos y hongos venenosos
+			if r.randf() < 0.6:
+				var reed := _mat(Color(0.42, 0.52, 0.12))
+				for i in 9:
+					var off := Vector3(r.randf_range(-0.5, 0.5), 0, r.randf_range(-0.5, 0.5))
+					_cone(at + off, 0.035, 0.012, r.randf_range(0.6, 1.5), reed, Vector3(r.randf_range(-12, 12), 0, r.randf_range(-12, 12)))
+			else:
+				_cone(at, 0.16 * size, 0.13 * size, 0.8 * size, _mat(Color(0.75, 0.72, 0.55)))
+				_cone(at + Vector3(0, 0.75 * size, 0), 0.6 * size, 0.05, 0.4 * size, _mat(Color(0.65, 0.95, 0.2), 0.8))
+				return 1.1
+		"hielo":  # agujas de hielo
+			var ice := _mat(Color(0.7, 0.9, 1.0, 0.8), 0.5)
+			for i in 4:
+				var off := Vector3(r.randf_range(-0.35, 0.35), 0, r.randf_range(-0.35, 0.35))
+				_cone(at + off, 0.22 * size, 0.01, r.randf_range(0.7, 2.0), ice, Vector3(r.randf_range(-18, 18), 0, r.randf_range(-18, 18)))
+			return 1.4
+		"agua":  # pilotes rotos y nenúfares
+			if r.randf() < 0.45:
+				_cone(at, 0.3 * size, 0.26 * size, r.randf_range(0.5, 1.6), _mat(Color(0.25, 0.3, 0.32)))
+				return 1.0
+			for i in 5:
+				var off := Vector3(r.randf_range(-0.9, 0.9), 0.06, r.randf_range(-0.9, 0.9))
+				_cone(at + off, r.randf_range(0.18, 0.34), 0.18, 0.03, _mat(Color(0.14, 0.46, 0.26)))
+		"brasas":  # rocas al rojo
+			_cone(at, 0.55 * size, 0.2 * size, 0.7 * size, _mat(Color(0.13, 0.07, 0.06)))
+			_cone(at + Vector3(0, 0.6 * size, 0), 0.2 * size, 0.02, 0.18, _mat(Color(1.0, 0.35, 0.03), 2.5))
+			return 0.8
+		"huesos":  # estacas con calaveras
+			_cone(at, 0.05, 0.05, 1.5 * size, _mat(Color(0.2, 0.14, 0.1)))
+			_cone(at + Vector3(0, 1.45 * size, 0), 0.17, 0.13, 0.28, _mat(Color(0.78, 0.74, 0.6)))
+			return 1.5
+		"ceniza":  # obeliscos violeta
+			_cone(at, 0.32 * size, 0.12 * size, 2.2 * size, _mat(Color(0.16, 0.12, 0.24)))
+			_cone(at + Vector3(0, 2.25 * size, 0), 0.16, 0.01, 0.35, _mat(Color(0.7, 0.45, 1.0), 2.2))
+			return 2.0
+	return 0.0
+
+
+## Lo que flota en el aire de la sala.
+func air(cell: Vector2i, c: Vector3, kind: String) -> void:
+	var wide := Vector3(8.5, 1.2, 8.5)
+	match kind:
+		"arena":
+			_ambient_particles(cell, c + Vector3(0, 1.4, 0), Color(0.95, 0.76, 0.42, 0.75), 55, wide, Vector3(1, 0, 0.2), 8.0, 2.5, 4.5, Vector3.ZERO, 3.0, Vector3(0.16, 0.025, 0.025))
+		"juncos":
+			_ambient_particles(cell, c + Vector3(0, 0.5, 0), Color(0.6, 0.95, 0.2, 0.7), 26, wide, Vector3.UP, 20.0, 0.1, 0.4, Vector3.ZERO, 4.0, Vector3(0.09, 0.09, 0.09))
+		"hielo":
+			_ambient_particles(cell, c + Vector3(0, 4.0, 0), Color(0.95, 0.98, 1.0), 90, wide, Vector3.DOWN, 25.0, 0.5, 1.0, Vector3(0.2, -0.2, 0), 4.5, Vector3(0.06, 0.06, 0.06))
+		"agua":
+			_ambient_particles(cell, c + Vector3(0, 5.0, 0), Color(0.55, 0.82, 1.0, 0.7), 60, wide, Vector3.DOWN, 2.0, 4.0, 6.0, Vector3(0, -4.0, 0), 1.0, Vector3(0.02, 0.3, 0.02))
+		"brasas", "ceniza":
+			var spark := Color(1.0, 0.45, 0.08) if kind == "brasas" else Color(0.72, 0.6, 0.95, 0.8)
+			_ambient_particles(cell, c + Vector3(0, 0.4, 0), spark, 40, wide, Vector3.UP, 25.0, 0.3, 1.0, Vector3(0, 0.2, 0), 4.0, Vector3(0.05, 0.05, 0.05))
+		"huesos":
+			_ambient_particles(cell, c + Vector3(0, 1.0, 0), Color(0.4, 1.0, 0.65, 0.5), 18, wide, Vector3.UP, 60.0, 0.1, 0.3, Vector3.ZERO, 4.0, Vector3(0.12, 0.12, 0.12))

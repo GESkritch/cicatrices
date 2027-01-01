@@ -119,6 +119,7 @@ func _ready() -> void:
 	rig.add_child(arm)
 	camera = Camera3D.new()
 	camera.fov = 70.0
+	camera.far = 60.0  # con la niebla de run.gd no se ven las salas lejanas
 	camera.near = 0.2  # más precisión a lo lejos: menos parpadeos entre cosas juntas
 	arm.add_child(camera)
 	camera.current = true

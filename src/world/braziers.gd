@@ -1,6 +1,7 @@
 ## Braseros de elemento: encienden tus armas hasta acabar el nivel. Uno o dos por fortaleza.
 extends Node3D
 
+const Levels = preload("res://src/core/levels.gd")
 const Body = preload("res://src/actors/body.gd")
 const Fortress = preload("res://src/world/fortress.gd")
 const SeedUtil = preload("res://src/core/seed_util.gd")
@@ -25,6 +26,10 @@ func build(map: Dictionary, seed_text: String, level: int, taken: Array, fortres
 		var swap = order[i]
 		order[i] = order[j]
 		order[j] = swap
+	var feared: String = Levels.theme(level)["teme"]
+	if feared in order:  # el que aquí hace falta está siempre
+		order.erase(feared)
+		order.push_front(feared)
 	for i in (1 if level < 5 else 2):
 		if pool.is_empty():
 			return

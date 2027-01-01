@@ -10,14 +10,33 @@ const EnemyGen = preload("res://src/core/enemy_gen.gd")
 
 const FINAL := 30  # hasta aquí cada nivel trae algo nuevo; después sigue sin fin
 
-## Cada cinco niveles cambia el ambiente.
+## Cada nivel es una zona distinta, con su color y su suelo. En casi todas los enemigos aguantan un
+## elemento y temen otro: hay que cambiar de brasero. "estilo" elige los adornos (decor.gd).
 const THEMES := [
-	{"nombre": "Las Murallas", "niebla": Color(0.1, 0.085, 0.075), "ambiente": Color(0.5, 0.47, 0.5), "antorcha": Color(1.0, 0.6, 0.25), "luna": Color(0.82, 0.8, 0.82)},
-	{"nombre": "Las Catacumbas", "niebla": Color(0.04, 0.11, 0.08), "ambiente": Color(0.4, 0.55, 0.47), "antorcha": Color(0.45, 0.95, 0.6), "luna": Color(0.65, 0.9, 0.75)},
-	{"nombre": "La Forja Negra", "niebla": Color(0.17, 0.05, 0.02), "ambiente": Color(0.62, 0.42, 0.36), "antorcha": Color(1.0, 0.36, 0.1), "luna": Color(1.0, 0.68, 0.55)},
-	{"nombre": "El Pantano Podrido", "niebla": Color(0.08, 0.1, 0.03), "ambiente": Color(0.5, 0.55, 0.36), "antorcha": Color(0.75, 0.95, 0.3), "luna": Color(0.8, 0.88, 0.6)},
-	{"nombre": "Las Cumbres Heladas", "niebla": Color(0.1, 0.13, 0.18), "ambiente": Color(0.55, 0.66, 0.82), "antorcha": Color(0.55, 0.8, 1.0), "luna": Color(0.8, 0.9, 1.0)},
-	{"nombre": "El Trono de Ceniza", "niebla": Color(0.09, 0.07, 0.14), "ambiente": Color(0.55, 0.52, 0.7), "antorcha": Color(0.75, 0.6, 1.0), "luna": Color(0.82, 0.8, 1.0)},
+	{"nombre": "Las Murallas", "niebla": Color(0.1, 0.085, 0.075), "ambiente": Color(0.5, 0.47, 0.5), "antorcha": Color(1.0, 0.6, 0.25), "luna": Color(0.82, 0.8, 0.82),
+		"estilo": 0, "suelo": Color(0, 0, 0, 0), "resiste": "", "teme": "", "adorno": "", "fauna": [],
+		"aliento": 1.0, "paso": 1.0, "aviso": ""},
+	{"nombre": "Las Dunas Muertas", "niebla": Color(0.3, 0.2, 0.08), "ambiente": Color(0.75, 0.62, 0.4), "antorcha": Color(1.0, 0.72, 0.3), "luna": Color(1.0, 0.9, 0.62),
+		"estilo": 0, "suelo": Color(0.85, 0.66, 0.33, 0.75), "resiste": "fuego", "teme": "hielo", "adorno": "arena", "fauna": ["bombardero", "lobo", "serpiente", "lancero"],
+		"aliento": 0.8, "paso": 1.0, "aviso": "El calor te ahoga: recuperas resistencia más lento."},
+	{"nombre": "El Pantano Podrido", "niebla": Color(0.08, 0.12, 0.02), "ambiente": Color(0.46, 0.58, 0.3), "antorcha": Color(0.7, 0.95, 0.25), "luna": Color(0.76, 0.9, 0.52),
+		"estilo": 3, "suelo": Color(0.22, 0.36, 0.05, 0.55), "resiste": "veneno", "teme": "fuego", "adorno": "juncos", "fauna": ["serpiente", "arana", "rata", "chaman"],
+		"aliento": 1.0, "paso": 1.0, "aviso": ""},
+	{"nombre": "Las Cumbres Heladas", "niebla": Color(0.16, 0.21, 0.3), "ambiente": Color(0.6, 0.72, 0.9), "antorcha": Color(0.55, 0.8, 1.0), "luna": Color(0.82, 0.92, 1.0),
+		"estilo": 4, "suelo": Color(0.86, 0.93, 1.0, 0.65), "resiste": "hielo", "teme": "fuego", "adorno": "hielo", "fauna": ["lobo", "oso", "criomante", "jabali"],
+		"aliento": 1.0, "paso": 1.0, "aviso": ""},
+	{"nombre": "Las Cisternas Inundadas", "niebla": Color(0.02, 0.11, 0.18), "ambiente": Color(0.35, 0.55, 0.75), "antorcha": Color(0.35, 0.85, 1.0), "luna": Color(0.6, 0.85, 1.0),
+		"estilo": 1, "suelo": Color(0.05, 0.34, 0.55, 0.62), "resiste": "fuego", "teme": "rayo", "adorno": "agua", "fauna": ["serpiente", "rata", "lancero", "escudero"],
+		"aliento": 1.0, "paso": 0.9, "aviso": "El agua frena a todos: cuesta más escapar."},
+	{"nombre": "La Forja Negra", "niebla": Color(0.17, 0.05, 0.02), "ambiente": Color(0.62, 0.42, 0.36), "antorcha": Color(1.0, 0.36, 0.1), "luna": Color(1.0, 0.68, 0.55),
+		"estilo": 2, "suelo": Color(0.35, 0.07, 0.02, 0.45), "resiste": "fuego", "teme": "hielo", "adorno": "brasas", "fauna": ["bruto", "portabrasas", "bombardero"],
+		"aliento": 1.0, "paso": 1.0, "aviso": ""},
+	{"nombre": "Las Catacumbas", "niebla": Color(0.04, 0.11, 0.08), "ambiente": Color(0.4, 0.55, 0.47), "antorcha": Color(0.45, 0.95, 0.6), "luna": Color(0.65, 0.9, 0.75),
+		"estilo": 1, "suelo": Color(0.03, 0.09, 0.07, 0.4), "resiste": "veneno", "teme": "fuego", "adorno": "huesos", "fauna": ["nigromante", "espectro", "rata", "asesino"],
+		"aliento": 1.0, "paso": 1.0, "aviso": ""},
+	{"nombre": "El Trono de Ceniza", "niebla": Color(0.09, 0.07, 0.14), "ambiente": Color(0.55, 0.52, 0.7), "antorcha": Color(0.75, 0.6, 1.0), "luna": Color(0.82, 0.8, 1.0),
+		"estilo": 5, "suelo": Color(0.22, 0.14, 0.34, 0.4), "resiste": "rayo", "teme": "veneno", "adorno": "ceniza", "fauna": ["caballero", "gargola", "hechicero", "segador"],
+		"aliento": 1.0, "paso": 1.0, "aviso": ""},
 ]
 
 const BossForms = preload("res://src/actors/boss_forms.gd")
@@ -126,7 +145,7 @@ static func branches(level: int) -> Array:
 
 
 static func theme_index(level: int) -> int:
-	return clampi((level - 1) / 5, 0, THEMES.size() - 1)
+	return posmod(level - 1, THEMES.size())
 
 
 static func theme(level: int) -> Dictionary:
