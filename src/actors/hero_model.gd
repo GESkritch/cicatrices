@@ -121,19 +121,19 @@ static func _head(model, skeleton: Skeleton3D, look: Dictionary) -> void:
 	var covered: bool = look["casco"] in ["gorro de piel", "sombrero de mago"] or (look["casco"] == "ninguno" and look["tocado"] == "capucha")
 	var bald: bool = covered or style in ["calvo", "cresta", "rapado"]
 	if source == "encapuchado" and not bald and style == "ninguno":
-		_tint(model, _graft(skeleton, source, "Rogue_Head_Hooded"), Color.WHITE)
+		var hooded := _graft(skeleton, source, "Rogue_Head_Hooded")
+		_tint(model, hooded, Color.WHITE)
+		_remember_face(model, hooded)
 		return
 	if source == "encapuchado":
 		source = "picaro"
-	# El bárbaro es el único cráneo liso: sobre él no asoma nada bajo gorros ni peinados rapados.
-	if bald:
-		source = "barbaro"
 	var mesh := _graft(skeleton, source, "%s_Head" % PREFIX[source])
 	if not mesh:
 		return
 	model.meshes.append(mesh)
 	var natural: bool = style == "ninguno" and not covered
-	# La cabeza del caballero con yelmo y el aspecto de fábrica se quedan como vienen.
+	_remember_face(model, mesh)
+	# El aspecto de fábrica se queda como viene.
 	if natural and tone == "original" and source != "barbaro":
 		return
 	var hair: Color = Hero.HAIR_COLORS.get(tone, NATURAL_HAIR[look["cabeza"]])
@@ -142,41 +142,100 @@ static func _head(model, skeleton: Skeleton3D, look: Dictionary) -> void:
 		scalp = SKIN.lerp(hair, 0.55)
 	elif not covered and not style in ["ninguno", "calvo", "cresta"]:
 		scalp = hair
-	_paint(mesh, hair, scalp, style)
+	_paint(mesh, hair, scalp, style, bald)
+	_remember_face(model, mesh)
+	# La barba de fábrica pintada de piel tapa la boca del bárbaro: se le dibuja una.
+	if source == "barbaro":
+		var lips := Body.material(Color(0.45, 0.2, 0.17))
+		for x in [-0.07, 0.0, 0.07]:
+			_stick(model, x, 0.14 + absf(x) * 0.25, Vector3(0.08, 0.035, 0.03), lips, x * 260.0)
 
 
 ## Reparte los triángulos en: como vienen, pelo, piel y cuero cabelludo.
-static func _paint(mesh: MeshInstance3D, hair: Color, scalp: Color, style: String) -> void:
+static func _paint(mesh: MeshInstance3D, hair: Color, scalp: Color, style: String, flatten: bool) -> void:
 	var arrays: Array = mesh.mesh.surface_get_arrays(0)
 	var material := mesh.get_active_material(0)
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var kinds := _classify(mesh, arrays, material)
 	var groups := [PackedInt32Array(), PackedInt32Array(), PackedInt32Array(), PackedInt32Array()]
+	var skin_uv := Vector2.ZERO
+	var best := INF
 	for t in kinds.size():
 		var kind: int = kinds[t]
 		var group := 0
 		match kind:
+			AS_IS, SCALP_SKIN:
+				# La piel de la mejilla sirve de muestra para repintar.
+				var middle := (points[indices[t * 3]] + points[indices[t * 3 + 1]] + points[indices[t * 3 + 2]]) / 3.0
+				var far := middle.distance_to(Vector3(0.28, HEAD_Y + 0.25, 0.4))
+				if far < best:
+					best = far
+					skin_uv = uvs[indices[t * 3]]
+				if kind == SCALP_SKIN and scalp != SKIN:
+					group = 3
 			BROW:
 				group = 1
 			BEARD:
-				continue  # la barba de fábrica sobra: se elige aparte
+				group = 2
 			OWN_HAIR:
-				group = 2 if style == "calvo" else 1
-			SCALP_SKIN:
-				group = 0 if scalp == SKIN else 3
+				group = 2 if style == "calvo" or (flatten and style != "rapado") else 1
 			SCALP_HAIR:
 				group = 3
 		for j in 3:
 			groups[group].append(indices[t * 3 + j])
-	var materials := [material, Body.material(hair, 0.0), Body.material(SKIN), Body.material(scalp)]
+	# Bajo un gorro o sin pelo, el volumen del peinado de fábrica se aplasta contra el cráneo.
+	if flatten:
+		var center := Vector3(0, HEAD_Y + 0.45, 0)
+		var radius := Vector3(0.47, 0.54, 0.47)
+		for t in kinds.size():
+			if kinds[t] != OWN_HAIR:
+				continue
+			for j in 3:
+				var i := indices[t * 3 + j]
+				var far := ((points[i] - center) / radius).length()
+				if far > 1.0:
+					points[i] = center + (points[i] - center) / far
+		arrays[Mesh.ARRAY_VERTEX] = points
+	var flat_uvs := uvs.duplicate()
+	flat_uvs.fill(skin_uv)
+	var materials := [material, Body.material(hair), material, Body.material(scalp)]
 	var painted := ArrayMesh.new()
 	for g in 4:
 		if groups[g].is_empty():
 			continue
 		arrays[Mesh.ARRAY_INDEX] = groups[g]
+		arrays[Mesh.ARRAY_TEX_UV] = flat_uvs if g == 2 else uvs
 		painted.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		painted.surface_set_material(painted.get_surface_count() - 1, materials[g])
 	mesh.mesh = painted
+
+
+## Guarda los triángulos de la cara para pegar las marcas justo sobre la piel.
+static func _remember_face(model, mesh: MeshInstance3D) -> void:
+	var triangles := PackedVector3Array()
+	for s in mesh.mesh.get_surface_count():
+		var arrays: Array = mesh.mesh.surface_get_arrays(s)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		for i in arrays[Mesh.ARRAY_INDEX]:
+			triangles.append(points[i] - Vector3(0, HEAD_Y, 0))
+	model.set_meta("cara", triangles)
+
+
+## Hasta dónde llega la cara por delante en ese punto (coordenadas del hueso de la cabeza).
+static func _front(model, x: float, y: float) -> float:
+	var triangles: PackedVector3Array = model.get_meta("cara", PackedVector3Array())
+	var best := -INF
+	for t in range(0, triangles.size(), 3):
+		var hit = Geometry3D.ray_intersects_triangle(Vector3(x, y, 2.0), Vector3(0, 0, -1), triangles[t], triangles[t + 1], triangles[t + 2])
+		if hit != null:
+			best = maxf(best, hit.z)
+	return best if best > -INF else 0.45
+
+
+static func _stick(model, x: float, y: float, size: Vector3, mat: Material, roll := 0.0) -> void:
+	Body.box(model.head, size, Vector3(x, y, _front(model, x, y) + 0.008), mat, Vector3(0, 0, roll))
 
 
 static var _kinds := {}
@@ -233,7 +292,7 @@ static func _classify(mesh: MeshInstance3D, arrays: Array, material: Material) -
 			var top: bool = y > 0.7 or (middle.z < -0.1 and y > 0.34)
 			if not skin:
 				# Lo que no es piel es pelo, salvo la barba (delante y abajo).
-				kind = BEARD if y < 0.3 and middle.z > 0.0 else OWN_HAIR
+				kind = BEARD if key == "Barbarian" and y < 0.3 and middle.z > 0.0 else OWN_HAIR
 			elif top:
 				kind = SCALP_SKIN
 		else:
@@ -485,7 +544,7 @@ static func _hair(model, look: Dictionary) -> void:
 			_ball(head, Vector3(0, -0.18, 0.4), Vector3(0.44, 0.5, 0.24), mat)
 		"bigote":
 			for side in [-1.0, 1.0]:
-				Body.box(head, Vector3(0.18, 0.065, 0.07), Vector3(side * 0.09, 0.19, 0.46), mat, Vector3(0, 0, side * -18))
+				_stick(model, side * 0.09, 0.2, Vector3(0.18, 0.065, 0.06), mat, side * -18)
 		"trenzada":
 			_ball(head, Vector3(0, 0.05, 0.34), Vector3(0.66, 0.3, 0.32), mat)
 			for i in 4:
@@ -498,18 +557,21 @@ static func _face(model, look: Dictionary) -> void:
 	var head: Node3D = model.head
 	match look["marca"]:
 		"tajo":
-			Body.box(head, Vector3(0.05, 0.46, 0.03), Vector3(0.2, 0.38, 0.47), Body.material(Color(0.65, 0.06, 0.07)), Vector3(0, 0, 28))
+			var cut := Body.material(Color(0.65, 0.06, 0.07))
+			for i in 7:
+				_stick(model, 0.31 - i * 0.032, 0.18 + i * 0.062, Vector3(0.045, 0.085, 0.025), cut, 28)
 		"pintura de guerra":
 			var paint := Body.material(Color(0.55, 0.05, 0.06))
 			for side in [-1.0, 1.0]:
 				for i in 2:
-					Body.box(head, Vector3(0.18, 0.05, 0.03), Vector3(side * 0.28, 0.23 - i * 0.09, 0.45), paint, Vector3(0, side * 22.0, side * 14.0))
+					for j in 3:
+						_stick(model, side * (0.21 + j * 0.06), 0.23 - i * 0.09 + j * 0.015, Vector3(0.075, 0.045, 0.025), paint, side * 14.0)
 		"parche":
 			var black := Body.material(Color(0.04, 0.035, 0.04))
-			_ball(head, Vector3(-0.2, 0.36, 0.45), Vector3(0.24, 0.22, 0.09), black)
+			_ball(head, Vector3(-0.2, 0.36, _front(model, -0.2, 0.36)), Vector3(0.24, 0.22, 0.09), black)
 			var strap := _ring(head, 0.47, 0.5, Vector3(0, 0.46, -0.01), black)
 			strap.rotation_degrees.z = -14.0
 	if EYE_COLORS.has(look["ojos"]):
 		var glow := Body.material(EYE_COLORS[look["ojos"]], 1.6)
 		for x in [-0.2, 0.2]:
-			_ball(head, Vector3(x, 0.365, 0.45), Vector3(0.11, 0.13, 0.05), glow)
+			_ball(head, Vector3(x, 0.365, _front(model, x, 0.365)), Vector3(0.11, 0.13, 0.05), glow)
